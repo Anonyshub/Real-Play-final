@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0E4A46"/><stop offset="1" stop-color="#061221"/></linearGradient>
+    <radialGradient id="glow" cx=".72" cy=".22" r=".62"><stop offset="0" stop-color="#22C55E" stop-opacity=".34"/><stop offset="1" stop-color="#22C55E" stop-opacity="0"/></radialGradient>
+    <pattern id="p" width="44" height="44" patternUnits="userSpaceOnUse"><path d="M44 0H0V44" fill="none" stroke="#22C55E" stroke-opacity=".11" stroke-width="1.5"/></pattern>
+  </defs>
+  <rect width="800" height="600" fill="url(#g)"/>
+  <rect width="800" height="600" fill="url(#p)"/>
+  <rect width="800" height="600" fill="url(#glow)"/>
+  <path d="M-20 430 L190 330 L330 382 L470 270 L650 388 L820 320" fill="none" stroke="#22C55E" stroke-opacity=".3" stroke-width="3"/>
+  <path d="M-20 480 L190 380 L330 432 L470 320 L650 438 L820 370" fill="none" stroke="#FFFFFF" stroke-opacity=".07" stroke-width="2"/>
+  <g transform="translate(636 168)" fill="none" stroke="#22C55E" stroke-width="3" stroke-opacity=".42">
+    <circle r="99"/><circle r="58"/><path d="M-140 0H140M0 -140V140"/>
+  </g>
+  <g transform="translate(104 108)">
+    <rect width="66" height="26" rx="4" fill="#061221" fill-opacity=".55" stroke="#22C55E" stroke-opacity=".5" stroke-width="1.5"/>
+    <path d="M14 17h6l4-9 4 18 4-9h9" fill="none" stroke="#22C55E" stroke-width="2"/>
+  </g>
+  <g fill="#22C55E" fill-opacity=".55">
+    <rect x="56" y="500" width="54" height="4" rx="2"/><rect x="56" y="514" width="26" height="4" rx="2"/>
+  </g>
+</svg>

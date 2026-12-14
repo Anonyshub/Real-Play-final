@@ -19,6 +19,8 @@ const path = require('path');
 process.env.DATA_BACKEND = 'memory';
 process.env.OTP_DEBUG = 'true';
 process.env.JWT_SECRET = 'phase1-test-secret';
+// Legacy deposit tests exercise the manual flow, so enable the flag here.
+process.env.MANUAL_DEPOSITS = 'true';
 
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
@@ -457,6 +459,34 @@ async function uidOf(phone) {
       assert.strictEqual(bonuses.length, 1);
       assert.strictEqual(bonuses[0].amount, 10);
       assert.ok(Number(referrer.walletBalance) >= 10);
+    }),
+
+    t('manual wallet adjustment is audited and idempotent per request', async () => {
+      const before = Number((await repo.db.get('users', userA.user.id)).walletBalance || 0);
+      const reqId = 'test-adjust-0001';
+      const first = await request('POST', '/api/admin/users/' + userA.user.id + '/wallet-adjust',
+        { amount: 125, reason: 'Phase 1 test credit', request_id: reqId }, adminToken);
+      assert.strictEqual(first.status, 200, JSON.stringify(first.body));
+      assert.strictEqual(first.body.balance, before + 125);
+      const second = await request('POST', '/api/admin/users/' + userA.user.id + '/wallet-adjust',
+        { amount: 125, reason: 'Phase 1 test credit', request_id: reqId }, adminToken);
+      assert.strictEqual(second.status, 200, JSON.stringify(second.body));
+      assert.strictEqual(second.body.already, true);
+      assert.strictEqual(second.body.balance, before + 125, 'replay must not double-credit');
+
+      const rows = await repo.db.query('walletTx', {
+        where: [{ field: 'userId', op: '==', value: userA.user.id }],
+        orderBy: [{ field: 'createdAt', dir: 'desc' }], limit: 50,
+      });
+      const adj = rows.filter((r) => r.method === 'manual_adjustment');
+      assert.strictEqual(adj.length, 1);
+      assert.strictEqual(adj[0].reason, 'Phase 1 test credit');
+      assert.ok(adj[0].adminUsername, 'admin username recorded');
+
+      const noReason = await request('POST', '/api/admin/users/' + userA.user.id + '/wallet-adjust',
+        { amount: 5, reason: '', request_id: 'test-adjust-0002' }, adminToken);
+      assert.strictEqual(noReason.status, 400);
+      assert.ok(/reason/i.test(noReason.body.error));
     }),
   ];
 

@@ -24,6 +24,39 @@ const COLL = {
 
 const RANK_PRIZE_SHARE = [0.40, 0.20, 0.12, 0.08, 0.05];
 
+// Original placeholder art. No third-party game art is bundled.
+const GAME_SEED = [
+  { title: 'BR Full Map', subtitle: 'Full-map battle royale', image: 'br-full-map' },
+  { title: 'CS 1v1 / 2v2', subtitle: 'Close-range duels', image: 'cs-1v1-2v2' },
+  { title: 'BR Survival', subtitle: 'Last squad standing', image: 'br-survival' },
+  { title: 'LW 1v1 / 2v2', subtitle: 'Lone wolf duels', image: 'lw-1v1-2v2' },
+  { title: 'BR Survival 2', subtitle: 'Survival, second cut', image: 'br-survival-2' },
+  { title: 'CS Onetap', subtitle: 'One shot, one kill', image: 'cs-onetap' },
+  { title: 'LW Lose', subtitle: 'Lose and you are out', image: 'lw-lose' },
+  { title: 'LW 15 Entry', subtitle: 'Low-entry lone wolf', image: 'lw-15-entry' },
+  { title: 'Only UMP Challenge', subtitle: 'UMP only, no exceptions', image: 'only-ump' },
+  { title: 'Free Giveaway', subtitle: 'Free entry, real prizes', image: 'free-giveaway' },
+];
+
+const BANNER_SEED = [
+  { image: 'weekend-clash', order: 1 },
+  { image: 'squad-scrims', order: 2 },
+];
+
+const DEFAULT_SETTINGS = {
+  announcementText: 'Room IDs drop 15 minutes before every match. Join early to lock your slot.',
+  importanceNotice: 'Fair play first. Teaming, hacks or account sharing means an immediate ban and forfeited entry fee.',
+  contact: { whatsapp: '', email: 'support@realplay.example', telegram: '' },
+  faq: [
+    { q: 'How do I join a match?', a: 'Open a game, choose Upcoming, select a match and confirm your in-game name.' },
+    { q: 'When is the room ID released?', a: 'The admin releases room ID and password to joined players shortly before the match starts.' },
+    { q: 'How do winnings reach my wallet?', a: 'Results are verified by the admin, then prize money is credited to your Real-Play wallet.' },
+  ],
+  aboutUs: 'Real-Play runs daily Free Fire and BGMI scrims with clear entry fees, published prize pools and manual room release. Built for players who want scheduled competition, not random lobbies.',
+  privacyPolicy: 'We store your phone number, username, wallet ledger and match entries so we can run tournaments, pay winnings and resolve disputes. We never sell personal data. Phone numbers are hidden from public leaderboards and member lists.',
+  terms: 'One account per player. Entry fees are deducted when you join and are refunded if a match is cancelled. Cheating, teaming or sharing accounts results in a ban and forfeiture of entry fees. Prize decisions are final after admin verification.',
+};
+
 class RepoError extends Error {
   constructor(code, message, status) {
     super(message || code);
@@ -65,6 +98,8 @@ class Repo {
     this.db = driver;
     this._statsCache = null;
     this._settingsCache = null;
+    this._gamesCache = null;
+    this._bannersCache = null;
   }
 
   get backendName() {
@@ -107,6 +142,9 @@ class Repo {
       match_time: fmtDate(t.startTime),
       status: t.status || 'upcoming',
       image_url: t.bannerUrl || null,
+      match_no: t.matchNo || String(t.id).slice(-6).toUpperCase(),
+      room_visible: !!t.roomVisible,
+      rules: t.rules || '',
       result_declared: !!t.resultDeclared,
       created_at: fmtDate(t.createdAt),
     };
@@ -144,6 +182,8 @@ class Repo {
       order_id: t.orderId || null,
       utr: t.utr || null,
       screenshot_url: t.screenshotUrl || null,
+      reason: t.reason || null,
+      admin: t.adminUsername || null,
       created_at: fmtDate(t.createdAt),
     };
   }
@@ -318,6 +358,46 @@ class Repo {
     return rows.map((r) => this.tournamentDto(r, false));
   }
 
+  // One page of a game's contests. Room credentials are attached only for a
+  // joined user and only after the admin has released them.
+  async listGameTournaments(gameId, status, { limit = 10, cursor = null, uid = null } = {}) {
+    if (!gameId) throw new RepoError('GAME_REQUIRED', 'Game required', 400);
+    const normalized = status === 'resulted' ? 'result' : status;
+    const where = [{ field: 'gameId', op: '==', value: String(gameId) }];
+    if (normalized) where.push({ field: 'status', op: '==', value: normalized });
+    const opts = {
+      where,
+      orderBy: [{ field: 'startTime', dir: 'asc' }],
+      limit: limit + 1,
+    };
+    if (cursor) {
+      const d = new Date(cursor);
+      if (!isNaN(d.getTime())) opts.startAfter = d;
+    }
+    const rows = await this.db.query(COLL.tournaments, opts);
+    const hasMore = rows.length > limit;
+    const page = rows.slice(0, limit);
+
+    let joins = new Map();
+    if (uid && page.length) {
+      const docs = await this.db.getMany(COLL.joins, page.map((t) => `${t.id}_${uid}`));
+      joins = new Map(docs.map((j) => [String(j.tournamentId), j]));
+    }
+
+    return {
+      items: page.map((t) => {
+        const join = joins.get(String(t.id));
+        const dto = this.tournamentDto(t, !!(join && t.roomVisible));
+        dto.match_no = t.matchNo || String(t.id).slice(-6).toUpperCase();
+        dto.joined = !!join;
+        if (join) dto.my_result = this.joinDto(join);
+        if (t.resultSummary) dto.result_summary = t.resultSummary;
+        return dto;
+      }),
+      nextCursor: hasMore ? new Date(page[page.length - 1].startTime).toISOString() : null,
+    };
+  }
+
   async getTournament(id) {
     return this.db.get(COLL.tournaments, id);
   }
@@ -407,8 +487,13 @@ class Repo {
         const t = byId.get(j.tournamentId);
         if (!t) return null;
         const dto = this.tournamentDto(t, !!t.roomVisible);
-        dto.game_id = j.inGameName || '';
+        dto.in_game_name = j.inGameName || '';
         dto.join_status = j.status || 'joined';
+        dto.match_no = t.matchNo || String(t.id).slice(-6).toUpperCase();
+        dto.my_kills = Number(j.kills || 0);
+        dto.my_rank = j.rank == null ? null : Number(j.rank);
+        dto.my_prize = Number(j.winnings || 0);
+        if (t.resultSummary) dto.result_summary = t.resultSummary;
         return dto;
       })
       .filter(Boolean);
@@ -456,8 +541,7 @@ class Repo {
   }
 
   // Idempotent credit: second call returns already:true and does not double-credit.
-  async creditOrder(orderId, { utr, source } = {}) {
-    return this.db.runTransaction(async (tx) => {
+  async creditOrder(orderId, { utr, source } = {}) {    return this.db.runTransaction(async (tx) => {
       const order = await tx.get(COLL.walletTx, orderId);
       if (!order) throw new RepoError('ORDER_NOT_FOUND', 'Order not found', 404);
       if (order.status === 'success') return { already: true, amount: Number(order.amount || 0) };
@@ -482,6 +566,48 @@ class Repo {
       if (utr) tx.create(COLL.utrIndex, utr, { txId: orderId });
 
       return { credited: true, amount };
+    });
+  }
+
+  // Admin-only wallet adjustment. requestId makes retries idempotent: the
+  // ledger doc id is fixed, so a duplicate submission returns already:true.
+  async adjustWallet(uid, amount, reason, requestId, adminUsername) {
+    const amt = Math.round(Number(amount) * 100) / 100;
+    if (!Number.isFinite(amt) || amt === 0) {
+      throw new RepoError('INVALID_AMOUNT', 'Enter a non-zero adjustment amount.', 400);
+    }
+    if (Math.abs(amt) > 100000) {
+      throw new RepoError('INVALID_AMOUNT', 'Adjustment must be between -100000 and 100000.', 400);
+    }
+    const text = String(reason || '').trim();
+    if (text.length < 3) {
+      throw new RepoError('REASON_REQUIRED', 'A reason is required for every wallet adjustment.', 400);
+    }
+    const reqId = String(requestId || '').trim();
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(reqId)) {
+      throw new RepoError('REQUEST_ID_REQUIRED', 'A valid request id is required for this adjustment.', 400);
+    }
+    const txId = 'adj_' + reqId;
+    return this.db.runTransaction(async (tx) => {
+      const existing = await tx.get(COLL.walletTx, txId);
+      if (existing) {
+        const u = await tx.get(COLL.users, String(uid));
+        return { already: true, balance: u ? Number(u.walletBalance || 0) : 0 };
+      }
+      const user = await tx.get(COLL.users, String(uid));
+      if (!user) throw new RepoError('USER_NOT_FOUND', 'Player not found', 404);
+      const balance = Number(user.walletBalance || 0);
+      const next = Math.round((balance + amt) * 100) / 100;
+      if (next < 0) {
+        throw new RepoError('INSUFFICIENT_BALANCE', 'That debit is larger than the player balance.', 400);
+      }
+      tx.update(COLL.users, String(uid), { walletBalance: next });
+      tx.create(COLL.walletTx, txId, {
+        userId: String(uid), amount: amt, type: amt > 0 ? 'credit' : 'debit',
+        status: 'success', method: 'manual_adjustment', reason: text,
+        adminUsername: adminUsername || 'admin', createdAt: new Date(),
+      });
+      return { adjusted: true, balance: next };
     });
   }
 
@@ -710,13 +836,15 @@ class Repo {
     if (this._statsCache && Date.now() - this._statsCache.at < 60000) {
       return this._statsCache.value;
     }
-    const [users, tournaments, joins, revenue] = await Promise.all([
+    const [users, tournaments, joins, revenue, liveMatches, pendingWithdrawals] = await Promise.all([
       this.db.count(COLL.users),
       this.db.count(COLL.tournaments),
       this.db.count(COLL.joins),
       this.db.sum(COLL.walletTx, 'amount', [{ field: 'type', op: '==', value: 'debit' }]),
+      this.db.count(COLL.tournaments, [{ field: 'status', op: '==', value: 'ongoing' }]),
+      this.db.count(COLL.withdraws, [{ field: 'status', op: '==', value: 'pending' }]),
     ]);
-    const value = { users, tournaments, joins, revenue };
+    const value = { users, tournaments, joins, revenue: Math.abs(Number(revenue || 0)), liveMatches, pendingWithdrawals };
     this._statsCache = { at: Date.now(), value };
     return value;
   }
@@ -752,10 +880,18 @@ class Repo {
 
   async createTournament(data, createdBy) {
     const id = this.db.genId();
+    let gameTitle = data.game || 'Free Fire';
+    let gameId = data.game_id || null;
+    if (gameId) {
+      const game = await this.db.get(COLL.games, gameId);
+      if (!game) throw new RepoError('GAME_NOT_FOUND', 'Select a valid game', 400);
+      if (game.title) gameTitle = game.title;
+    }
     await this.db.create(COLL.tournaments, id, {
       title: data.title,
-      game: data.game || 'Free Fire',
-      gameId: data.game_id || null,
+      game: gameTitle,
+      gameId,
+      matchNo: Math.floor(100000 + Math.random() * 900000),
       type: data.match_type || 'Solo',
       map: data.map || 'Bermuda',
       entryFee: Number(data.entry_fee || 0),
@@ -777,25 +913,61 @@ class Repo {
     return id;
   }
 
+  async duplicateTournament(id, createdBy) {
+    const t = await this.db.get(COLL.tournaments, id);
+    if (!t) throw new RepoError('NOT_FOUND', 'Not found', 404);
+    return this.createTournament({
+      title: `${t.title || 'Match'} (Copy)`,
+      game_id: t.gameId || null,
+      game: t.game || null,
+      match_type: t.type,
+      map: t.map,
+      entry_fee: t.entryFee,
+      prize_pool: t.prizePool,
+      per_kill: t.perKill,
+      slots_total: t.maxPlayers,
+      match_time: new Date(Date.now() + 2 * 60 * 60 * 1000),
+      status: 'upcoming',
+      image_url: t.bannerUrl || null,
+      rules: t.rules || '',
+    }, createdBy);
+  }
+
   async updateTournament(id, data) {
     const cur = await this.db.get(COLL.tournaments, id);
     if (!cur) throw new RepoError('NOT_FOUND', 'Not found', 404);
     let roomVisible = !!cur.roomVisible;
     if (data.room_visible !== undefined) roomVisible = Number(data.room_visible) === 1;
     if (data.room_id !== undefined && !data.room_id) roomVisible = false;
+
+    let gameId = cur.gameId || null;
+    let gameTitle = cur.game || 'Free Fire';
+    if (data.game_id !== undefined) {
+      if (!data.game_id) throw new RepoError('GAME_REQUIRED', 'Select a game for this match', 400);
+      const game = await this.db.get(COLL.games, data.game_id);
+      if (!game) throw new RepoError('GAME_NOT_FOUND', 'Select a valid game', 400);
+      gameId = data.game_id;
+      gameTitle = game.title || gameTitle;
+    } else if (data.game !== undefined) {
+      gameTitle = data.game;
+    }
+
     await this.db.update(COLL.tournaments, id, {
-      title: data.title,
-      game: data.game,
-      type: data.match_type,
-      map: data.map,
-      entryFee: Number(data.entry_fee || 0),
-      prizePool: Number(data.prize_pool || 0),
-      perKill: Number(data.per_kill || 0),
-      maxPlayers: Number(data.slots_total || 0),
+      title: data.title !== undefined ? data.title : cur.title,
+      game: gameTitle,
+      gameId,
+      type: data.match_type !== undefined ? data.match_type : cur.type,
+      map: data.map !== undefined ? data.map : cur.map,
+      entryFee: data.entry_fee !== undefined ? Number(data.entry_fee || 0) : Number(cur.entryFee || 0),
+      prizePool: data.prize_pool !== undefined ? Number(data.prize_pool || 0) : Number(cur.prizePool || 0),
+      perKill: data.per_kill !== undefined ? Number(data.per_kill || 0) : Number(cur.perKill || 0),
+      maxPlayers: data.slots_total !== undefined ? Number(data.slots_total || 0) : Number(cur.maxPlayers || 0),
       startTime: data.match_time ? parseMatchTime(data.match_time) : cur.startTime,
       status: data.status || cur.status,
-      roomId: data.room_id || '',
-      roomPassword: data.room_password || '',
+      bannerUrl: data.image_url !== undefined ? (data.image_url || null) : (cur.bannerUrl || null),
+      rules: data.rules !== undefined ? (data.rules || '') : (cur.rules || ''),
+      roomId: data.room_id !== undefined ? (data.room_id || '') : (cur.roomId || ''),
+      roomPassword: data.room_password !== undefined ? (data.room_password || '') : (cur.roomPassword || ''),
       roomVisible,
     });
   }
@@ -827,7 +999,30 @@ class Repo {
     const t = await this.db.get(COLL.tournaments, id);
     if (!t) throw new RepoError('NOT_FOUND', 'Not found', 404);
     if (!t.roomId || !t.roomPassword) throw new RepoError('NO_ROOM', 'Set room ID and password first', 400);
-    await this.db.update(COLL.tournaments, id, { roomVisible: true });
+    const firstRelease = !t.roomVisible;
+    await this.db.update(COLL.tournaments, id, {
+      roomVisible: true,
+      roomReleasedAt: t.roomReleasedAt || new Date(),
+    });
+
+    // In-app notification for joined players only. Repeated releases must not
+    // spam the inbox.
+    if (firstRelease) {
+      const joins = await this.db.query(COLL.joins, {
+        where: [{ field: 'tournamentId', op: '==', value: String(id) }],
+        limit: 500,
+      });
+      for (const j of joins) {
+        await this.createNotification({
+          title: 'Room details released',
+          body: `${t.title}: Room ID ${t.roomId} • Password ${t.roomPassword}`,
+          target: 'specific',
+          targetUserId: j.userId,
+          targetMatchId: String(id),
+          sentBy: 'system',
+        });
+      }
+    }
   }
 
   // ------------------------------------------------------ cancel / results
@@ -969,10 +1164,244 @@ class Repo {
       });
     }
 
+    const resultUsers = await this.db.getMany(COLL.users, computed.map((r) => r.userId));
+    const nameById = new Map(resultUsers.map((u) => [String(u.id), u.username || 'Player']));
+    const resultSummary = computed
+      .slice()
+      .sort((a, b) => (a.rank || 999) - (b.rank || 999) || b.kills - a.kills)
+      .slice(0, 3)
+      .map((r) => ({
+        username: nameById.get(String(r.userId)) || 'Player',
+        kills: r.kills,
+        rank: r.rank,
+        winnings: r.winnings,
+      }));
+
     await this.db.update(COLL.tournaments, id, {
-      resultDeclared: true, status: 'result', resultedAt: new Date(),
+      resultDeclared: true, status: 'result', resultedAt: new Date(), resultSummary,
     });
     return { success: true, paid, results: computed };
+  }
+
+  // -------------------------------------------------------- games / banners
+  gameDto(g, upcomingCount = 0) {
+    if (!g) return null;
+    return {
+      id: g.id,
+      title: g.title || '',
+      subtitle: g.subtitle || '',
+      imageUrl: g.imageUrl || '',
+      order: Number(g.order || 0),
+      active: g.active !== false,
+      upcomingCount: Number(upcomingCount || 0),
+    };
+  }
+
+  bannerDto(b) {
+    if (!b) return null;
+    return {
+      id: b.id,
+      imageUrl: b.imageUrl || '',
+      linkUrl: b.linkUrl || '',
+      order: Number(b.order || 0),
+      active: b.active !== false,
+    };
+  }
+
+  _clearContentCache() {
+    this._gamesCache = null;
+    this._bannersCache = null;
+  }
+
+  async listGames({ includeInactive = false } = {}) {
+    if (!includeInactive && this._gamesCache && Date.now() - this._gamesCache.at < 60000) {
+      return this._gamesCache.value;
+    }
+
+    const [rows, upcoming] = await Promise.all([
+      this.db.query(COLL.games, { orderBy: [{ field: 'order', dir: 'asc' }], limit: 100 }),
+      this.db.query(COLL.tournaments, {
+        where: [{ field: 'status', op: '==', value: 'upcoming' }], limit: 500,
+      }),
+    ]);
+
+    const counts = new Map();
+    const titleToId = new Map(rows.map((g) => [String(g.title || ''), String(g.id)]));
+    for (const t of upcoming) {
+      let key = t.gameId ? String(t.gameId) : '';
+      if (!key && t.game) key = titleToId.get(String(t.game)) || '';
+      if (key) counts.set(key, (counts.get(key) || 0) + 1);
+    }
+
+    const games = rows
+      .map((g) => this.gameDto(g, counts.get(String(g.id)) || 0))
+      .filter((g) => includeInactive || g.active)
+      .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+
+    if (!includeInactive) this._gamesCache = { at: Date.now(), value: games };
+    return games;
+  }
+
+  async getGame(id) {
+    return this.db.get(COLL.games, id);
+  }
+
+  async createGame(data) {
+    const title = String((data || {}).title || '').trim();
+    if (!title) throw new RepoError('TITLE_REQUIRED', 'Game title required', 400);
+    const id = this.db.genId();
+    await this.db.create(COLL.games, id, {
+      title,
+      subtitle: String((data || {}).subtitle || '').trim(),
+      imageUrl: String((data || {}).imageUrl || (data || {}).image_url || '').trim(),
+      order: Number((data || {}).order || 0),
+      active: (data || {}).active !== false,
+      createdAt: new Date(),
+    });
+    this._clearContentCache();
+    return id;
+  }
+
+  async updateGame(id, data) {
+    const cur = await this.db.get(COLL.games, id);
+    if (!cur) throw new RepoError('NOT_FOUND', 'Game not found', 404);
+    const patch = {};
+    if (data.title !== undefined) {
+      const title = String(data.title || '').trim();
+      if (!title) throw new RepoError('TITLE_REQUIRED', 'Game title required', 400);
+      patch.title = title;
+    }
+    if (data.subtitle !== undefined) patch.subtitle = String(data.subtitle || '').trim();
+    if (data.imageUrl !== undefined || data.image_url !== undefined) {
+      patch.imageUrl = String(data.imageUrl !== undefined ? data.imageUrl : data.image_url).trim();
+    }
+    if (data.order !== undefined) patch.order = Number(data.order || 0);
+    if (data.active !== undefined) patch.active = !!data.active;
+    if (Object.keys(patch).length) await this.db.update(COLL.games, id, patch);
+    this._clearContentCache();
+    return { success: true };
+  }
+
+  async deleteGame(id) {
+    const cur = await this.db.get(COLL.games, id);
+    if (!cur) throw new RepoError('NOT_FOUND', 'Game not found', 404);
+    await this.db.delete(COLL.games, id);
+    this._clearContentCache();
+    return { success: true };
+  }
+
+  async listBanners({ includeInactive = false } = {}) {
+    if (!includeInactive && this._bannersCache && Date.now() - this._bannersCache.at < 60000) {
+      return this._bannersCache.value;
+    }
+    const rows = await this.db.query(COLL.banners, {
+      orderBy: [{ field: 'order', dir: 'asc' }], limit: 50,
+    });
+    const banners = rows
+      .map((b) => this.bannerDto(b))
+      .filter((b) => includeInactive || b.active)
+      .sort((a, b) => a.order - b.order);
+    if (!includeInactive) this._bannersCache = { at: Date.now(), value: banners };
+    return banners;
+  }
+
+  async createBanner(data) {
+    const imageUrl = String((data || {}).imageUrl || (data || {}).image_url || '').trim();
+    if (!imageUrl) throw new RepoError('IMAGE_REQUIRED', 'Banner image required', 400);
+    const id = this.db.genId();
+    await this.db.create(COLL.banners, id, {
+      imageUrl,
+      linkUrl: String((data || {}).linkUrl || (data || {}).link_url || '').trim(),
+      order: Number((data || {}).order || 0),
+      active: (data || {}).active !== false,
+      createdAt: new Date(),
+    });
+    this._clearContentCache();
+    return id;
+  }
+
+  async updateBanner(id, data) {
+    const cur = await this.db.get(COLL.banners, id);
+    if (!cur) throw new RepoError('NOT_FOUND', 'Banner not found', 404);
+    const patch = {};
+    if (data.imageUrl !== undefined || data.image_url !== undefined) {
+      patch.imageUrl = String(data.imageUrl !== undefined ? data.imageUrl : data.image_url).trim();
+    }
+    if (data.linkUrl !== undefined || data.link_url !== undefined) {
+      patch.linkUrl = String(data.linkUrl !== undefined ? data.linkUrl : data.link_url).trim();
+    }
+    if (data.order !== undefined) patch.order = Number(data.order || 0);
+    if (data.active !== undefined) patch.active = !!data.active;
+    if (Object.keys(patch).length) await this.db.update(COLL.banners, id, patch);
+    this._clearContentCache();
+    return { success: true };
+  }
+
+  async deleteBanner(id) {
+    const cur = await this.db.get(COLL.banners, id);
+    if (!cur) throw new RepoError('NOT_FOUND', 'Banner not found', 404);
+    await this.db.delete(COLL.banners, id);
+    this._clearContentCache();
+    return { success: true };
+  }
+
+  async updateSettings(patch) {
+    const allowed = ['announcementText', 'importanceNotice', 'contact', 'faq', 'aboutUs', 'privacyPolicy', 'terms'];
+    const clean = {};
+    for (const key of allowed) {
+      if (patch && patch[key] !== undefined) clean[key] = patch[key];
+    }
+    if (clean.faq !== undefined && !Array.isArray(clean.faq)) {
+      throw new RepoError('INVALID_FAQ', 'FAQ must be a list', 400);
+    }
+    if (clean.contact !== undefined && (typeof clean.contact !== 'object' || Array.isArray(clean.contact))) {
+      throw new RepoError('INVALID_CONTACT', 'Contact must be an object', 400);
+    }
+    await this.db.set(COLL.settings, 'app', clean, { merge: true });
+    this._settingsCache = null;
+    return this.getSettings();
+  }
+
+  // Idempotent first-boot content. Existing rows are never overwritten.
+  async seedContent() {
+    if (await this.db.count(COLL.games) === 0) {
+      for (let i = 0; i < GAME_SEED.length; i++) {
+        const g = GAME_SEED[i];
+        await this.db.create(COLL.games, this.db.genId(), {
+          title: g.title,
+          subtitle: g.subtitle,
+          imageUrl: `/assets/placeholders/games/${g.image}.svg`,
+          order: i + 1,
+          active: true,
+          createdAt: new Date(),
+        });
+      }
+      this._clearContentCache();
+    }
+    if (await this.db.count(COLL.banners) === 0) {
+      for (const b of BANNER_SEED) {
+        await this.db.create(COLL.banners, this.db.genId(), {
+          imageUrl: `/assets/placeholders/banners/${b.image}.svg`,
+          linkUrl: '',
+          order: b.order,
+          active: true,
+          createdAt: new Date(),
+        });
+      }
+      this._clearContentCache();
+    }
+    if (!(await this.db.get(COLL.settings, 'app'))) {
+      await this.db.set(COLL.settings, 'app', DEFAULT_SETTINGS, { merge: true });
+      this._settingsCache = null;
+    }
+  }
+
+  async adminNotifications(limit = 50) {
+    const rows = await this.db.query(COLL.notifications, {
+      orderBy: [{ field: 'createdAt', dir: 'desc' }],
+      limit: Math.min(Number(limit) || 50, 100),
+    });
+    return rows.map((n) => this.notificationDto(n));
   }
 
   // ---------------------------------------------------------- notifications
@@ -985,6 +1414,7 @@ class Repo {
       targetMatchId: targetMatchId || null,
       sentBy: sentBy || null,
       sentCount: 0,
+      pushStatus: 'pending',
       createdAt: new Date(),
     });
     return id;

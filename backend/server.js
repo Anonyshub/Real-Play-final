@@ -66,6 +66,14 @@ async function start() {
         console.warn('[SECURITY WARNING] No admin seed configured. If Firestore has no admin yet, nobody can log in.');
       }
     }
+    if (typeof loaded.repo.seedContent === 'function') {
+      try {
+        await loaded.repo.seedContent();
+        console.log('[BOOT] Games, banners and app settings ready (seeded only when empty).');
+      } catch (e) {
+        console.error('[BOOT] Content seed failed:', e.message);
+      }
+    }
   }
 
   const app = loaded.app;

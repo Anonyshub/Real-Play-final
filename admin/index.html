@@ -3,322 +3,447 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Real Play - Admin Panel</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@600;700&display=swap" rel="stylesheet">
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-:root{--navy:#0B1426;--navy2:#111E36;--navy3:#1A2B4A;--gold:#C9A86A;--gold2:#E8C08A;--line:#1E3358;--text:#E2E8F0;--muted:#94A3B8;--success:#10B981;--danger:#EF4444;--warn:#F59E0B}
-body{font-family:'Inter',system-ui,-apple-system,sans-serif;background:#0B1426;color:var(--text);min-height:100vh}
-a{color:inherit;text-decoration:none}
-/* login */
-.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;background:radial-gradient(800px 400px at 50% 0%, #1A2B4A 0%, #0B1426 60%)}
-.login-card{width:400px;background:#111E36;border:1px solid #1E3358;border-radius:16px;padding:36px;box-shadow:0 20px 60px rgba(0,0,0,0.5)}
-.logo{display:flex;align-items:center;gap:12px;margin-bottom:28px}
-.logo-mark{width:44px;height:44px;background:linear-gradient(135deg,#C9A86A 0%,#8B6F47 100%);border-radius:11px;display:flex;align-items:center;justify-content:center;font-family:'Manrope',sans-serif;font-weight:700;font-size:18px;color:#0B1426;letter-spacing:-0.5px}
-.logo-text h1{font-family:'Manrope',sans-serif;font-size:20px;font-weight:700;letter-spacing:-0.5px;color:#F1F5F9}
-.logo-text p{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#64748B;font-weight:600;margin-top:1px}
-.login-card h2{font-size:22px;font-weight:600;margin-bottom:6px}
-.login-card .sub{color:var(--muted);font-size:13px;margin-bottom:22px}
-.input{width:100%;background:#0B1426;border:1px solid #1E3358;border-radius:10px;padding:12px 14px;color:#E2E8F0;font-size:14px;outline:none;transition:border .2s}
-.input:focus{border-color:#C9A86A}
-.btn{width:100%;background:linear-gradient(135deg,#C9A86A 0%,#B8935A 100%);color:#0B1426;border:none;border-radius:10px;padding:12px;font-weight:600;font-size:14px;cursor:pointer;transition:opacity .2s}
-.btn:hover{opacity:0.9}
-.btn-ghost{background:#1A2B4A;color:#E2E8F0;border:1px solid #1E3358}
-.btn-sm{padding:7px 12px;font-size:12px;border-radius:8px;width:auto}
-.badge{font-size:10px;letter-spacing:0.6px;text-transform:uppercase;font-weight:600;padding:3px 8px;border-radius:20px}
-.b-upcoming{background:rgba(59,130,246,0.15);color:#60A5FA;border:1px solid rgba(59,130,246,0.25)}
-.b-ongoing{background:rgba(16,185,129,0.15);color:#34D399;border:1px solid rgba(16,185,129,0.25)}
-.b-result{background:rgba(148,163,184,0.15);color:#94A3B8;border:1px solid rgba(148,163,184,0.2)}
-/* layout */
-.app{display:none;min-height:100vh}
-.app.active{display:flex}
-.sidebar{width:260px;background:#0F1B2F;border-right:1px solid #1E3358;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}
-.side-head{padding:22px 20px;border-bottom:1px solid #1E3358}
-.side-nav{padding:14px 10px;flex:1;overflow:auto}
-.nav-item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;font-size:13px;font-weight:500;color:#94A3B8;cursor:pointer;transition:.15s;margin-bottom:2px}
-.nav-item:hover{background:#1A2B4A;color:#E2E8F0}
-.nav-item.active{background:#1A2B4A;color:#C9A86A;border:1px solid rgba(201,168,106,0.2)}
-.nav-item span{font-size:16px;width:20px;text-align:center}
-.side-foot{padding:14px 12px;border-top:1px solid #1E3358}
-.main{flex:1;min-width:0;background:#0B1426}
-.topbar{height:60px;background:#0F1B2F;border-bottom:1px solid #1E3358;display:flex;align-items:center;justify-content:space-between;padding:0 26px;position:sticky;top:0;z-index:10}
-.topbar h2{font-size:16px;font-weight:600}
-.top-actions{display:flex;gap:10px;align-items:center}
-.card{background:#111E36;border:1px solid #1E3358;border-radius:14px;padding:20px}
-.stat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
-.stat .label{font-size:11px;letter-spacing:0.8px;text-transform:uppercase;color:#64748B;font-weight:600}
-.stat .value{font-size:24px;font-weight:700;margin-top:6px;font-family:'Manrope',sans-serif}
-.stat .sub{font-size:12px;color:#64748B;margin-top:4px}
-.table{width:100%;border-collapse:collapse}
-.table th{font-size:10px;letter-spacing:0.7px;text-transform:uppercase;color:#64748B;font-weight:600;text-align:left;padding:10px 12px;border-bottom:1px solid #1E3358}
-.table td{padding:12px;font-size:13px;border-bottom:1px solid rgba(30,51,88,0.6)}
-.table tr:hover td{background:rgba(26,43,74,0.4)}
-.tabs{display:flex;gap:6px;background:#0F1B2F;border:1px solid #1E3358;border-radius:10px;padding:4px;width:fit-content;margin-bottom:16px}
-.tab{padding:7px 14px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;color:#94A3B8}
-.tab.active{background:#1A2B4A;color:#C9A86A;border:1px solid rgba(201,168,106,0.2)}
-.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.form-group{margin-bottom:12px}
-.form-group label{font-size:11px;letter-spacing:0.6px;text-transform:uppercase;color:#94A3B8;font-weight:600;display:block;margin-bottom:6px}
-.modal{position:fixed;inset:0;background:rgba(2,6,16,0.7);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
-.modal.active{display:flex}
-.modal-box{width:560px;max-height:90vh;overflow:auto;background:#111E36;border:1px solid #1E3358;border-radius:16px;padding:22px}
-@media(max-width:900px){.sidebar{position:fixed;left:-260px;z-index:40;transition:.3s}.sidebar.open{left:0}.stat-grid{grid-template-columns:1fr 1fr}.form-grid{grid-template-columns:1fr}}
-/* in-page dialog system (replaces alert/confirm/prompt, which Android WebView auto-dismisses) */
-#toastWrap{position:fixed;left:14px;right:14px;bottom:20px;z-index:9998;display:flex;flex-direction:column;gap:8px;pointer-events:none;max-width:420px;margin-left:auto}
-.toast{background:#111E36;border:1px solid #1E3358;border-left:3px solid #5B9BF5;color:#E2E8F0;border-radius:12px;padding:11px 14px;font-size:13px;line-height:1.45;box-shadow:0 12px 34px rgba(0,0,0,.5);pointer-events:auto;animation:toastIn .18s ease-out}
-.toast.success{border-left-color:#22C55E}
-.toast.error{border-left-color:#EF4444}
-@keyframes toastIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-#uiModal{position:fixed;inset:0;background:rgba(2,6,16,.74);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:20px;z-index:9999}
-#uiModal.active{display:flex}
-.ui-modal-box{width:100%;max-width:430px;background:#111E36;border:1px solid #1E3358;border-radius:16px;padding:20px;box-shadow:0 24px 70px rgba(0,0,0,.6)}
-.ui-modal-box h4{font-size:15px;font-weight:600;margin-bottom:8px}
-.ui-modal-box p{font-size:13px;color:#94A3B8;line-height:1.55;white-space:pre-wrap;word-break:break-word}
-.ui-modal-actions{display:flex;gap:10px;margin-top:16px}
-</style>
+<meta name="theme-color" content="#0A0E14">
+<title>Real-Play Admin — Match Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="admin.css">
 </head>
 <body>
+<svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/></symbol>
+  <symbol id="i-gamepad" viewBox="0 0 24 24"><rect x="2.5" y="7" width="19" height="11" rx="5"/><path d="M7 10v4M5 12h4M16 11h.01M18.5 13.5h.01"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/></symbol>
+  <symbol id="i-megaphone" viewBox="0 0 24 24"><path d="M3 11v2l11 5V6z"/><path d="M14 8a4 4 0 0 1 0 8"/><path d="M6 14v4h3v-3"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 5.5a3.5 3.5 0 0 1 0 7"/><path d="M18 15a6 6 0 0 1 3.5 5"/></symbol>
+  <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 10 12 3l9 7"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h13v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15v-9H5a2 2 0 0 0-2 2"/><circle cx="16.5" cy="15.5" r="1"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="m20 4-9 9"/><path d="M20 14v6H4V4h6"/></symbol>
+  <symbol id="i-logout" viewBox="0 0 24 24"><path d="M10 4H5v16h5"/><path d="M14 8l4 4-4 4"/><path d="M18 12H9"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19z"/><path d="M12 9v5M12 17h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+</svg>
 
 <!-- LOGIN -->
 <div id="loginView" class="login-wrap">
   <div class="login-card">
     <div class="logo">
       <div class="logo-mark">RP</div>
-      <div class="logo-text"><h1>Real Play</h1><p>Admin Console</p></div>
+      <div class="logo-text"><h1>Real-Play</h1><p>Match Control</p></div>
     </div>
-    <h2>Welcome back</h2>
-    <p class="sub">Sign in to manage tournaments, users and payouts.</p>
-    <div class="form-group"><label>Username</label><input id="aUser" class="input" placeholder="Username" autocomplete="username"></div>
-    <div class="form-group"><label>Password</label><input id="aPass" type="password" class="input" placeholder="Password" autocomplete="current-password"></div>
-    <button onclick="adminLogin()" class="btn" style="margin-top:6px" id="loginBtn">Sign In</button>
-    <p id="loginErr" style="color:#EF4444;font-size:13px;margin-top:10px;display:none"></p>
-    <p id="loginStage" style="font-size:11px;color:#64748B;margin-top:10px;display:none"></p>
+    <h2>Operations sign in</h2>
+    <p class="sub">Matches, rooms, results, payouts and content in one console.</p>
+    <div class="form-group"><label for="aUser">Username</label><input id="aUser" class="input" placeholder="Admin username" autocomplete="username"></div>
+    <div class="form-group"><label for="aPass">Password</label><input id="aPass" type="password" class="input" placeholder="Password" autocomplete="current-password"></div>
+    <button onclick="adminLogin()" class="btn btn-block" id="loginBtn">Sign in</button>
+    <p id="loginErr" style="color:#FF8A8D;font-size:12px;margin-top:10px;display:none"></p>
+    <p id="loginStage" style="font-size:10.5px;color:#5F6B7C;margin-top:10px;display:none"></p>
   </div>
 </div>
 
 <!-- APP -->
 <div id="appView" class="app">
-  <div class="sidebar" id="sidebar">
+  <aside class="sidebar" id="sidebar">
     <div class="side-head">
-      <div class="logo" style="margin:0"><div class="logo-mark">RP</div><div class="logo-text"><h1>Real Play</h1><p>Admin Panel</p></div></div>
+      <div class="logo"><div class="logo-mark">RP</div><div class="logo-text"><h1>Real-Play</h1><p>Match Control</p></div></div>
     </div>
-    <div class="side-nav">
-      <div class="nav-item active" onclick="switchTab('dash')"><span>◧</span> Dashboard</div>
-      <div class="nav-item" onclick="switchTab('tournaments')"><span>⚔</span> Tournaments</div>
-      <div class="nav-item" onclick="switchTab('users')"><span>◐</span> Users</div>
-      <div class="nav-item" onclick="switchTab('withdraws')"><span>₹</span> Withdraw Requests</div>
-      <div class="nav-item" onclick="switchTab('deposits')"><span>⬇</span> Deposits / UTR</div>
-      <div class="nav-item" onclick="switchTab('leaderboard')"><span>🏆</span> Leaderboard</div>
-      <div class="nav-item" onclick="switchTab('push')"><span>🔔</span> Push Notification</div>
-      <div class="nav-item" onclick="switchTab('settings')"><span>⚙</span> Settings</div>
-    </div>
+    <nav class="side-nav" aria-label="Admin sections">
+      <div class="nav-group">Overview</div>
+      <div class="nav-item active" data-tab="dash" onclick="switchTab('dash')"><svg class="icon"><use href="#i-grid"/></svg>Dashboard</div>
+      <div class="nav-group">Competition</div>
+      <div class="nav-item" data-tab="tournaments" onclick="switchTab('tournaments')"><svg class="icon"><use href="#i-trophy"/></svg>Matches</div>
+      <div class="nav-item" data-tab="games" onclick="switchTab('games')"><svg class="icon"><use href="#i-gamepad"/></svg>Games</div>
+      <div class="nav-item" data-tab="banners" onclick="switchTab('banners')"><svg class="icon"><use href="#i-image"/></svg>Banners</div>
+      <div class="nav-group">Audience</div>
+      <div class="nav-item" data-tab="push" onclick="switchTab('push')"><svg class="icon"><use href="#i-bell"/></svg>Notifications</div>
+      <div class="nav-item" data-tab="users" onclick="switchTab('users')"><svg class="icon"><use href="#i-users"/></svg>Players</div>
+      <div class="nav-group">Money</div>
+      <div class="nav-item" data-tab="withdraws" onclick="switchTab('withdraws')"><svg class="icon"><use href="#i-wallet"/></svg>Withdrawals</div>
+      <div class="nav-item" id="navDeposits" data-tab="deposits" onclick="switchTab('deposits')"><svg class="icon"><use href="#i-bank"/></svg>Deposits / UTR</div>
+      <div class="nav-item" data-tab="leaderboard" onclick="switchTab('leaderboard')"><svg class="icon"><use href="#i-chart"/></svg>Leaderboard</div>
+      <div class="nav-group">Site</div>
+      <div class="nav-item" data-tab="announcement" onclick="switchTab('announcement')"><svg class="icon"><use href="#i-megaphone"/></svg>Announcement</div>
+      <div class="nav-item" data-tab="settings" onclick="switchTab('settings')"><svg class="icon"><use href="#i-settings"/></svg>Settings</div>
+    </nav>
     <div class="side-foot">
-      <div style="font-size:12px;color:#94A3B8;margin-bottom:8px">UPI: shubhamsehrawatoffical@oksbi</div>
-      <button onclick="logout()" class="btn btn-ghost" style="width:100%">Logout</button>
+      <div class="who" id="sideUser">admin · signed in</div>
+      <button onclick="logout()" class="btn btn-ghost btn-sm btn-block"><svg class="icon"><use href="#i-logout"/></svg>Sign out</button>
     </div>
-  </div>
+  </aside>
 
   <div class="main">
     <div class="topbar">
-      <div style="display:flex;gap:12px;align-items:center">
-        <button onclick="document.getElementById('sidebar').classList.toggle('open')" style="display:none" id="menuBtn" class="btn btn-ghost btn-sm">☰</button>
+      <div class="row">
+        <button onclick="document.getElementById('sidebar').classList.toggle('open')" id="menuBtn" class="btn btn-ghost btn-sm" aria-label="Menu"><svg class="icon"><use href="#i-menu"/></svg></button>
         <h2 id="pageTitle">Dashboard</h2>
       </div>
       <div class="top-actions">
-        <a href="/user/" target="_blank" class="btn btn-ghost btn-sm">Open User App →</a>
-        <button onclick="loadData()" class="btn btn-sm" style="background:#1A2B4A;color:#C9A86A;border:1px solid rgba(201,168,106,0.2)">Refresh</button>
-        <button onclick="refreshWebsite()" class="btn btn-sm" style="background:#1A2B4A;color:#C9A86A;border:1px solid rgba(201,168,106,0.2)" title="Refresh website content">🔄 Web</button>
+        <a href="/user/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm hide-sm">Open user app<svg class="icon"><use href="#i-external"/></svg></a>
+        <button onclick="loadData()" class="btn btn-ghost btn-sm">Refresh</button>
       </div>
     </div>
 
-    <div style="padding:22px">
+    <div class="page">
       <!-- DASH -->
       <div id="tab-dash">
-        <div id="dashErr" class="card" style="display:none;border-color:#EF4444;margin-bottom:14px">
-          <div style="font-size:13px;color:#EF4444;font-weight:600" id="dashErrMsg"></div>
-          <button onclick="loadData()" class="btn btn-sm" style="margin-top:10px">Retry</button>
+        <div id="dashErr" class="note note--warn" style="display:none;margin-bottom:12px">
+          <strong id="dashErrMsg"></strong>
+          <div style="margin-top:6px"><button onclick="loadData()" class="btn btn-sm">Retry</button></div>
         </div>
         <div class="stat-grid">
-          <div class="card stat"><div class="label">Total Users</div><div class="value" id="sUsers">—</div><div class="sub">Registered players</div></div>
-          <div class="card stat"><div class="label">Tournaments</div><div class="value" id="sTours">—</div><div class="sub">All time</div></div>
-          <div class="card stat"><div class="label">Total Joins</div><div class="value" id="sJoins">—</div><div class="sub">Entries sold</div></div>
-          <div class="card stat"><div class="label">Revenue (Entry)</div><div class="value" id="sRev">—</div><div class="sub">Gross collected</div></div>
+          <div class="card stat"><div class="label">Players</div><div class="value" id="sUsers">—</div><div class="sub">Registered accounts</div></div>
+          <div class="card stat stat--live"><div class="label">Live now</div><div class="value" id="sLive">—</div><div class="sub">Ongoing matches</div></div>
+          <div class="card stat stat--alert"><div class="label">Pending payouts</div><div class="value" id="sPending">—</div><div class="sub">Withdrawals to review</div></div>
+          <div class="card stat stat--money"><div class="label">Entry revenue</div><div class="value" id="sRev">—</div><div class="sub">Gross entry fees collected</div></div>
         </div>
-        <div class="card">
-          <h3 style="font-size:14px;margin-bottom:12px">Quick Actions</h3>
-          <div style="display:flex;gap:10px;flex-wrap:wrap">
-            <button onclick="openTournamentModal()" class="btn btn-sm">+ Create Tournament</button>
-            <button onclick="switchTab('withdraws')" class="btn btn-ghost btn-sm">View Withdraws</button>
-            <button onclick="switchTab('users')" class="btn btn-ghost btn-sm">Manage Users</button>
-            <button onclick="switchTab('push')" class="btn" style="background:#F59E0B;color:#0B1426">🔔 Send Push Notification</button>
+
+        <div class="split">
+          <div class="card card--flush">
+            <div class="card-head"><h3>Match control</h3><button onclick="switchTab('tournaments')" class="btn btn-ghost btn-sm">All matches</button></div>
+            <div class="table-wrap">
+              <table class="table" style="min-width:0">
+                <thead><tr><th>Match</th><th>Start</th><th>Slots</th><th>Status</th><th></th></tr></thead>
+                <tbody id="dashRows"><tr><td colspan="5" class="empty-cell">Loading…</td></tr></tbody>
+              </table>
+            </div>
           </div>
-        </div>
-        <div class="card" style="margin-top:14px;background:linear-gradient(135deg,#C9A86A 0%, #8B6F47 100%);border:none">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <div><div style="font-weight:700;color:#0B1426">Push to All Users</div><div style="font-size:11px;color:rgba(11,20,38,0.7)">Send notification to every player's phone</div></div>
-            <button onclick="switchTab('push')" class="btn" style="background:#0B1426;color:#C9A86A">Send Push →</button>
+          <div class="stack">
+            <div class="card">
+              <div class="card-head" style="padding:0 0 12px;border:0"><h3>Run the day</h3></div>
+              <div class="action-grid">
+                <button class="action" onclick="openTournamentModal()"><svg class="icon"><use href="#i-plus"/></svg><span>New match<small>Create and schedule</small></span></button>
+                <button class="action" onclick="switchTab('withdraws')"><svg class="icon"><use href="#i-wallet"/></svg><span>Payouts<small>Review withdrawals</small></span></button>
+                <button class="action" onclick="switchTab('push')"><svg class="icon"><use href="#i-bell"/></svg><span>Notify players<small>Broadcast update</small></span></button>
+                <button class="action" onclick="switchTab('announcement')"><svg class="icon"><use href="#i-megaphone"/></svg><span>Homepage copy<small>Announcement bar</small></span></button>
+              </div>
+            </div>
+            <div class="card">
+              <div class="card-head" style="padding:0 0 10px;border:0"><h3>Ops checklist</h3></div>
+              <div class="stack" style="gap:8px;font-size:11.5px;color:#8A97A8">
+                <div class="row" style="align-items:flex-start"><svg class="icon" style="color:#C8F135;width:15px;height:15px"><use href="#i-check"/></svg><span>Set room ID + password, then release to joined players.</span></div>
+                <div class="row" style="align-items:flex-start"><svg class="icon" style="color:#C8F135;width:15px;height:15px"><use href="#i-check"/></svg><span>Declare kills and ranks after the match. Winnings credit instantly.</span></div>
+                <div class="row" style="align-items:flex-start"><svg class="icon" style="color:#C8F135;width:15px;height:15px"><use href="#i-check"/></svg><span>Approve a withdrawal only after the UPI transfer clears.</span></div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
 
-      <!-- TOURNAMENTS -->
+      <!-- MATCHES -->
       <div id="tab-tournaments" style="display:none">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px">
-          <div class="tabs">
-            <div class="tab active" onclick="filterTours('all',this)">All</div>
-            <div class="tab" onclick="filterTours('upcoming',this)">Upcoming</div>
-            <div class="tab" onclick="filterTours('ongoing',this)">Ongoing</div>
-            <div class="tab" onclick="filterTours('result',this)">Result</div>
-          </div>
-          <button onclick="openTournamentModal()" class="btn btn-sm">+ New Tournament</button>
+        <div class="section-head">
+          <div><h3>Matches</h3><p>Create, schedule, release rooms and declare results.</p></div>
+          <button onclick="openTournamentModal()" class="btn"><svg class="icon"><use href="#i-plus"/></svg>New match</button>
         </div>
-        <div class="card" style="padding:0;overflow:auto">
-          <table class="table">
-            <thead><tr><th>ID</th><th>Tournament</th><th>Entry</th><th>Prize</th><th>Slots</th><th>Time</th><th>Status</th><th>Room</th><th>Action</th></tr></thead>
-            <tbody id="tourRows"></tbody>
-          </table>
+        <div class="tabs" id="tourTabs">
+          <div class="tab active" data-filter="all" onclick="filterTours('all',this)">All</div>
+          <div class="tab" data-filter="upcoming" onclick="filterTours('upcoming',this)">Upcoming</div>
+          <div class="tab" data-filter="ongoing" onclick="filterTours('ongoing',this)">Ongoing</div>
+          <div class="tab" data-filter="result" onclick="filterTours('result',this)">Result</div>
+          <div class="tab" data-filter="cancelled" onclick="filterTours('cancelled',this)">Cancelled</div>
+        </div>
+        <div class="card card--flush">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Match</th><th>Game</th><th>Entry / Prize</th><th>Slots</th><th>Start</th><th>Status</th><th>Room</th><th>Actions</th></tr></thead>
+              <tbody id="tourRows"><tr><td colspan="8" class="empty-cell">Loading…</td></tr></tbody>
+            </table>
+          </div>
+          <div id="tourPager"></div>
+        </div>
+      </div>
+
+      <!-- GAMES -->
+      <div id="tab-games" style="display:none">
+        <div class="section-head">
+          <div><h3>Games</h3><p>Every tile players see on Home. Art is an original placeholder until you upload.</p></div>
+          <button onclick="openGameModal()" class="btn"><svg class="icon"><use href="#i-plus"/></svg>Add game</button>
+        </div>
+        <div id="adminGames" class="admin-grid"></div>
+        <div id="gamePager" style="margin-top:12px"></div>
+      </div>
+
+      <!-- BANNERS -->
+      <div id="tab-banners" style="display:none">
+        <div class="section-head">
+          <div><h3>Banners</h3><p>Home carousel. Keep it to two or three live banners.</p></div>
+          <button onclick="openBannerModal()" class="btn"><svg class="icon"><use href="#i-plus"/></svg>Add banner</button>
+        </div>
+        <div id="adminBanners" class="admin-grid"></div>
+        <div id="bannerPager" style="margin-top:12px"></div>
+      </div>
+
+      <!-- ANNOUNCEMENT / CONTENT -->
+      <div id="tab-announcement" style="display:none">
+        <div class="section-head">
+          <div><h3>Homepage &amp; policy content</h3><p>Shown in the user app. Plain text; line breaks are preserved.</p></div>
+          <button onclick="saveAnnouncement()" class="btn">Save content</button>
+        </div>
+        <div class="split">
+          <div class="card stack">
+            <div class="form-group"><label for="annText">Announcement bar</label><textarea id="annText" class="input" rows="2" placeholder="Room IDs drop 15 minutes before every match."></textarea><p class="form-hint">Scrolls under the header on Home.</p></div>
+            <div class="form-group"><label for="annNotice">Importance notice (Menu toggle)</label><textarea id="annNotice" class="input" rows="3" placeholder="Fair play policy shown from the Menu."></textarea></div>
+            <div class="form-group"><label for="annAbout">About us</label><textarea id="annAbout" class="input" rows="5"></textarea></div>
+            <div class="form-group"><label for="annPrivacy">Privacy policy</label><textarea id="annPrivacy" class="input" rows="5"></textarea></div>
+            <div class="form-group"><label for="annTerms">Terms &amp; conditions</label><textarea id="annTerms" class="input" rows="5"></textarea></div>
+          </div>
+          <div class="stack">
+            <div class="card stack">
+              <div class="card-head" style="padding:0 0 4px;border:0"><h3>Support channels</h3></div>
+              <div class="form-group"><label for="annWa">WhatsApp number or link</label><input id="annWa" class="input" placeholder="+91… or https://wa.me/…"></div>
+              <div class="form-group"><label for="annEmail">Support email</label><input id="annEmail" class="input" type="email" placeholder="support@…"></div>
+              <div class="form-group" style="margin:0"><label for="annTelegram">Telegram handle or link</label><input id="annTelegram" class="input" placeholder="@realplay or https://t.me/…"></div>
+            </div>
+            <div class="card">
+              <div class="card-head" style="padding:0 0 10px;border:0"><h3>FAQ</h3><button onclick="addFaqRow()" class="btn btn-ghost btn-sm"><svg class="icon"><use href="#i-plus"/></svg>Add</button></div>
+              <div id="faqList"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- NOTIFICATIONS -->
+      <div id="tab-push" style="display:none">
+        <div class="section-head"><div><h3>Notifications</h3><p>In-app messages land in the player's bell. Push delivery remains pending until the native app registers a device token.</p></div></div>
+        <div class="split">
+          <div class="card stack">
+            <div class="form-group"><label for="pushTarget">Send to</label>
+              <select id="pushTarget" class="input" onchange="togglePushTarget()">
+                <option value="all">All players</option>
+                <option value="specific">One player</option>
+                <option value="match">Players in a match</option>
+              </select>
+            </div>
+            <div class="form-group" id="pushUserGroup" style="display:none"><label for="pushUserSelect">Player</label><select id="pushUserSelect" class="input"></select></div>
+            <div class="form-group" id="pushMatchGroup" style="display:none"><label for="pushMatchSelect">Match</label><select id="pushMatchSelect" class="input"></select></div>
+            <div class="form-group"><label for="pushTitle">Title</label><input id="pushTitle" class="input" maxlength="80" placeholder="Room details released"></div>
+            <div class="form-group"><label for="pushMsg">Message</label><textarea id="pushMsg" class="input" rows="4" maxlength="500" placeholder="Room ID and password are now visible in My Matches."></textarea></div>
+            <button onclick="sendPush()" class="btn btn-block">Send notification</button>
+          </div>
+          <div class="card">
+            <div class="card-head" style="padding:0 0 10px;border:0"><h3>Recent sends</h3><button onclick="loadPushHistory()" class="btn btn-ghost btn-sm">Reload</button></div>
+            <div id="pushHistory" class="stack" style="gap:8px"></div>
+          </div>
         </div>
       </div>
 
       <!-- USERS -->
       <div id="tab-users" style="display:none">
-        <div class="card" style="padding:0;overflow:auto">
-          <table class="table">
-            <thead><tr><th>ID</th><th>Phone</th><th>Username</th><th>Wallet</th><th>Referral</th><th>Joined</th><th>Action</th></tr></thead>
-            <tbody id="userRows"></tbody>
-          </table>
+        <div class="section-head">
+          <div><h3>Players</h3><p>Wallet, results and bans. Phone numbers stay inside the console.</p></div>
+          <div class="row"><input id="userSearch" class="input" style="width:220px" placeholder="Search phone or username" oninput="searchUsers()"><button onclick="loadUsers()" class="btn btn-ghost">Search</button></div>
+        </div>
+        <div class="card card--flush">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Player</th><th>Phone</th><th>Wallet</th><th>Record</th><th>Joined</th><th>Actions</th></tr></thead>
+              <tbody id="userRows"><tr><td colspan="6" class="empty-cell">Loading…</td></tr></tbody>
+            </table>
+          </div>
+          <div id="userPager"></div>
         </div>
       </div>
 
-      <!-- WITHDRAWS -->
+      <!-- WITHDRAWALS -->
       <div id="tab-withdraws" style="display:none">
-        <div class="card" style="padding:0;overflow:auto">
-          <table class="table">
-            <thead><tr><th>ID</th><th>User</th><th>Amount</th><th>UPI ID</th><th>Status</th><th>Time</th><th>Action</th></tr></thead>
-            <tbody id="wdRows"></tbody>
-          </table>
+        <div class="section-head"><div><h3>Withdrawal requests</h3><p>Pay manually from the owner UPI, then record the transaction ID. Rejections refund automatically.</p></div><button onclick="loadWithdraws()" class="btn btn-ghost">Reload</button></div>
+        <div class="card card--flush">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Request</th><th>Player</th><th>Amount</th><th>UPI ID</th><th>Status</th><th>Requested</th><th>Action</th></tr></thead>
+              <tbody id="wdRows"><tr><td colspan="7" class="empty-cell">Loading…</td></tr></tbody>
+            </table>
+          </div>
+          <div id="wdPager"></div>
         </div>
-        <p style="font-size:11px;color:#64748B;margin-top:8px">Free mode: you transfer manually via PhonePe/GPay to user's UPI, then mark Approved with Txn ID. No auto payout fee.</p>
+        <p class="form-hint" style="margin-top:8px">Owner UPI is configured in the backend environment. No gateway fee is deducted in this flow.</p>
       </div>
 
-      <!-- DEPOSITS / UTR -->
+      <!-- DEPOSITS -->
       <div id="tab-deposits" style="display:none">
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
+        <div class="section-head"><div><h3>Deposits / UTR</h3><p>Verification stays manual unless the bank SMS webhook is configured.</p></div><button onclick="loadDeposits()" class="btn btn-ghost">Reload</button></div>
+        <div class="split">
           <div class="card">
-            <h3 style="font-size:13px;margin-bottom:8px">Simulate Bank SMS (Test Fake UTR Fix)</h3>
-            <p style="font-size:11px;color:#94A3B8">For testing: Enter real bank SMS UTR+amount. Real setup: Install SMS Forwarder on phone linked to shubhamsehrawatoffical@oksbi, forward SMS to <code style="background:#0B1426;padding:2px 4px;border-radius:4px">POST /api/upi-sms-webhook</code></p>
-            <div class="form-group" style="margin-top:10px"><label>UTR (12 digits)</label><input id="simUtr" class="input" placeholder="e.g. 222222222222"></div>
-            <div class="form-group"><label>Amount</label><input id="simAmt" type="number" class="input" placeholder="e.g. 100"></div>
-            <button onclick="simulateSms()" class="btn btn-sm" style="width:100%">Simulate Bank SMS Received</button>
+            <div class="card-head" style="padding:0 0 10px;border:0"><h3>Simulate bank SMS</h3></div>
+            <p class="form-hint" style="margin-bottom:10px">Testing only. Real setup: forward bank SMS to <code class="mono">POST /api/upi-sms-webhook</code>.</p>
+            <div class="form-group"><label for="simUtr">UTR (12 digits)</label><input id="simUtr" class="input" inputmode="numeric" maxlength="12" placeholder="e.g. 222222222222"></div>
+            <div class="form-group"><label for="simAmt">Amount (₹)</label><input id="simAmt" type="number" class="input" placeholder="e.g. 100"></div>
+            <button onclick="simulateSms()" class="btn btn-ghost btn-block">Simulate bank SMS</button>
           </div>
           <div class="card">
-            <h3 style="font-size:13px;margin-bottom:8px">How Fake UTR is Now Blocked</h3>
-            <div style="font-size:11px;color:#94A3B8;line-height:1.6">
-              1. User pays via UPI -> gets 12-digit UTR<br>
-              2. User enters UTR -> status <b style="color:#F59E0B">pending</b> (NOT credited)<br>
-              3. Bank SMS arrives on your phone -> forwarded to <code style="background:#0B1426;padding:2px 4px;border-radius:4px">/api/upi-sms-webhook</code><br>
-              4. Backend matches UTR+amount -> auto-credits wallet<br>
-              5. Fake UTR (no bank SMS) stays pending forever -> not credited. Admin can reject.
+            <div class="card-head" style="padding:0 0 10px;border:0"><h3>How a deposit clears</h3></div>
+            <div class="stack" style="gap:8px;font-size:11.5px;color:#8A97A8">
+              <div>1. Player pays the UPI intent and gets a 12-digit UTR.</div>
+              <div>2. Entering the UTR creates a pending order — no wallet credit yet.</div>
+              <div>3. The matching bank SMS credits the wallet automatically.</div>
+              <div>4. Without a matching SMS the order stays pending; verify manually only after checking the bank statement.</div>
             </div>
           </div>
         </div>
-        <div class="card" style="padding:0;overflow:auto;margin-bottom:14px">
-          <div style="padding:12px;font-weight:600;font-size:13px">Pending Deposits (Screenshot uploaded, AI checking)</div>
-          <table class="table">
-            <thead><tr><th>Order ID</th><th>User</th><th>Amount</th><th>UTR</th><th>Screenshot</th><th>Status</th><th>Time</th><th>Action</th></tr></thead>
-            <tbody id="pendingRows"></tbody>
-          </table>
+        <div class="card card--flush mt">
+          <div class="card-head"><h3>Pending deposits</h3><span class="pill">Screenshot / UTR awaiting verification</span></div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Order</th><th>Player</th><th>Amount</th><th>UTR</th><th>Screenshot</th><th>Status</th><th>Created</th><th>Action</th></tr></thead>
+              <tbody id="pendingRows"><tr><td colspan="8" class="empty-cell">Loading…</td></tr></tbody>
+            </table>
+          </div>
         </div>
-        <div class="card" style="padding:0;overflow:auto">
-          <div style="padding:12px;font-weight:600;font-size:13px">Bank SMS Log (verified payments)</div>
-          <table class="table">
-            <thead><tr><th>UTR</th><th>Amount</th><th>Received At</th><th>Raw SMS</th></tr></thead>
-            <tbody id="smsRows"></tbody>
-          </table>
+        <div class="card card--flush mt">
+          <div class="card-head"><h3>Bank SMS log</h3></div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>UTR</th><th>Amount</th><th>Received</th><th>Raw message</th></tr></thead>
+              <tbody id="smsRows"><tr><td colspan="4" class="empty-cell">Loading…</td></tr></tbody>
+            </table>
+          </div>
         </div>
       </div>
 
       <!-- LEADERBOARD -->
       <div id="tab-leaderboard" style="display:none">
-        <div class="card" style="padding:0;overflow:auto">
-          <div style="padding:14px;display:flex;justify-content:space-between;align-items:center"><h3 style="font-size:14px">Leaderboard - Top Players</h3><button onclick="loadLeaderboard()" class="btn btn-ghost btn-sm">Refresh</button></div>
-          <table class="table">
-            <thead><tr><th>Rank</th><th>Player</th><th>Phone</th><th>Tournaments</th><th>Kills</th><th>Winnings</th></tr></thead>
-            <tbody id="lbRows"></tbody>
-          </table>
-        </div>
-      </div>
-
-      <!-- PUSH -->
-      <div id="tab-push" style="display:none">
-        <div class="card" style="max-width:600px">
-          <h3 style="margin-bottom:12px">Send Push Notification (like Instagram DM)</h3>
-          <p style="font-size:11px;color:#94A3B8;margin-bottom:12px">Free in-app notification - appears on phone like DM. Choose All or Specific user.</p>
-          <div class="form-group"><label>Send To</label><select id="pushTarget" class="input" onchange="togglePushTarget()"><option value="all">All Users (Broadcast)</option><option value="specific">Specific User (DM like Instagram)</option></select></div>
-          <div class="form-group" id="pushUserGroup" style="display:none"><label>Select User</label><select id="pushUserSelect" class="input"></select><p style="font-size:10px;color:#64748B;margin-top:4px">Shows username + phone from Users list</p></div>
-          <div class="form-group"><label>Title</label><input id="pushTitle" class="input" placeholder="e.g. New Tournament Live!"></div>
-          <div class="form-group"><label>Message</label><textarea id="pushMsg" class="input" rows="3" placeholder="Free Fire Solo #5 is live - Entry ₹30, Prize ₹5000"></textarea></div>
-          <button onclick="sendPush()" class="btn" style="width:100%">Send Push to Phone</button>
-          <div id="pushHistory" style="margin-top:16px"></div>
+        <div class="section-head"><div><h3>Leaderboard</h3><p>Public ranking by winnings. Kills are shown on the user app switch.</p></div><button onclick="loadLeaderboard()" class="btn btn-ghost">Reload</button></div>
+        <div class="card card--flush">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Rank</th><th>Player</th><th>Phone</th><th>Matches</th><th>Kills</th><th>Winnings</th></tr></thead>
+              <tbody id="lbRows"><tr><td colspan="6" class="empty-cell">Loading…</td></tr></tbody>
+            </table>
+          </div>
         </div>
       </div>
 
       <!-- SETTINGS -->
       <div id="tab-settings" style="display:none">
-        <div class="card" style="max-width:600px">
-          <h3 style="margin-bottom:12px">Payment Settings</h3>
-          <div class="form-group"><label>Owner UPI ID (for collections)</label><input class="input" value="shubhamsehrawatoffical@oksbi" readonly><p style="font-size:11px;color:#64748B;margin-top:6px">Set in backend/server.js -> ADMIN_UPI. Free UPIPay intent uses this. 0% fee direct to bank.</p></div>
-          <div class="form-group"><label>App Name</label><input class="input" value="Real Play" readonly></div>
-          <div class="form-group"><label>Support WhatsApp</label><input id="setWa" class="input" placeholder="https://wa.me/..."></div>
-          <div style="background:#0B1426;border:1px solid #1E3358;border-radius:10px;padding:12px;margin-top:12px">
-            <div style="font-size:12px;font-weight:600;margin-bottom:6px">Free Gateway Status</div><div style="font-size:12px;color:#10B981">✓ UPIPay 0% Active - uses direct UPI intent `upi://pay?pa=...` — no Razorpay/Cashfree needed for collections</div>
-            <div style="font-size:11px;color:#94A3B8;margin-top:6px">Cards not supported in free mode. Add Razorpay later if needed.</div>
+        <div class="section-head"><div><h3>Settings</h3><p>Payment destination and app release state. Content lives under Announcement.</p></div></div>
+        <div class="split">
+          <div class="card stack">
+            <div class="card-head" style="padding:0 0 4px;border:0"><h3>Collections</h3></div>
+            <div class="form-group"><label>Owner UPI ID</label><input class="input mono" value="Configured in backend env (ADMIN_UPI)" readonly></div>
+            <div class="note">UPI intents pay the owner directly. No Razorpay or Cashfree fee is added. Keep the UPI ID out of screenshots and public pages.</div>
+            <p class="form-hint" style="margin:0">Support WhatsApp is edited under Announcement → Support channels, because that value is shown on the player contact page.</p>
           </div>
-        </div>
-        <div class="card" style="margin-top:14px;padding:14px;background:#0B1426;border:1px solid #1E3358;border-radius:10px">
-          <div style="font-size:12px;font-weight:600;margin-bottom:8px">App Update</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
-            <div style="font-size:11px;color:#64748B">Installed</div><div id="uInstalled" style="font-size:11px;font-weight:600">1.0 (code 1)</div>
-            <div style="font-size:11px;color:#64748B">Available</div><div id="uAvailable" style="font-size:11px;font-weight:600">—</div>
+          <div class="card stack">
+            <div class="card-head" style="padding:0 0 4px;border:0"><h3>App release</h3></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11.5px">
+              <div style="color:#8A97A8">Installed build</div><div id="uInstalled" class="mono">1.3 (code 1)</div>
+              <div style="color:#8A97A8">Published build</div><div id="uAvailable" class="mono">—</div>
+            </div>
+            <div class="btn-group">
+              <button onclick="checkAppUpdate()" class="btn btn-ghost btn-sm">Check for update</button>
+              <button onclick="refreshWebsite()" class="btn btn-ghost btn-sm"><svg class="icon"><use href="#i-refresh"/></svg>Refresh web app</button>
+            </div>
+            <div id="uDlWrap"></div>
+            <div id="uStatus" style="font-size:10.5px;color:#5F6B7C;min-height:16px"></div>
+            <div id="uProgress" style="width:100%;height:3px;background:#0A0E14;border-radius:2px;overflow:hidden;display:none"><div id="uProgressBar" style="width:0%;height:100%;background:#C8F135"></div></div>
           </div>
-          <div style="margin-bottom:8px"><button onclick="checkAppUpdate()" class="btn btn-sm" style="width:100%;font-size:11px;padding:8px">Check for Update</button></div>
-          <button onclick="refreshWebsite()" class="btn btn-sm" style="width:100%;font-size:11px;padding:8px;background:#1A2B4A">🔄 Refresh Website Content</button>
-          <div id="uStatus" style="font-size:10px;color:#64748B;margin-top:6px;min-height:16px"></div>
-          <div id="uProgress" style="width:100%;height:4px;background:#0F1B2F;border-radius:2px;margin-top:6px;overflow:hidden;display:none"><div id="uProgressBar" style="width:0%;height:100%;background:#C9A86A"></div></div>
         </div>
       </div>
     </div>
   </div>
 </div>
 
-<!-- TOUR MODAL -->
+<!-- MATCH MODAL -->
 <div id="tourModal" class="modal">
-  <div class="modal-box">
-    <h3 id="tourModalTitle" style="margin-bottom:16px">Create Tournament</h3>
+  <div class="modal-box modal-box--wide">
+    <div class="modal-head"><h3 id="tourModalTitle">Create match</h3><button class="modal-x" onclick="closeTournamentModal()" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
     <div class="form-grid">
-      <div class="form-group"><label>Title</label><input id="fTitle" class="input" placeholder="Free Fire Solo #5"></div>
-      <div class="form-group"><label>Game</label><select id="fGame" class="input"><option>Free Fire</option><option>BGMI</option><option>Ludo</option><option>Call of Duty</option></select></div>
-      <div class="form-group"><label>Entry Fee (Rs)</label><input id="fEntry" type="number" class="input" value="30"></div>
-      <div class="form-group"><label>Prize Pool (Rs)</label><input id="fPrize" type="number" class="input" value="2500"></div>
-      <div class="form-group"><label>Per Kill (Rs)</label><input id="fKill" type="number" class="input" value="20"></div>
-      <div class="form-group"><label>Type</label><select id="fType" class="input"><option>Solo</option><option>Duo</option><option>Squad</option></select></div>
-      <div class="form-group"><label>Map</label><select id="fMap" class="input"><option>Bermuda</option><option>Purgatory</option><option>Kalahari</option><option>Erangel</option></select></div>
-      <div class="form-group"><label>Slots</label><input id="fSlots" type="number" class="input" value="48"></div>
-      <div class="form-group" style="grid-column:span 2"><label>Match Time</label><input id="fTime" type="datetime-local" class="input"></div>
-      <div class="form-group"><label>Status</label><select id="fStatus" class="input"><option>upcoming</option><option>ongoing</option><option>result</option></select></div>
-      <div class="form-group"><label>Room ID</label><input id="fRoom" class="input" placeholder="Only show to joined users"></div>
-      <div class="form-group" style="grid-column:span 2"><label>Room Password</label><input id="fPass" class="input" placeholder="Hidden until released"></div>
-      <div class="form-group" style="grid-column:span 2">
-        <label style="display:flex;align-items:center;gap:10px;text-transform:none;letter-spacing:0;font-size:12px;color:#E2E8F0;cursor:pointer">
-          <input type="checkbox" id="fRoomVisible" style="width:16px;height:16px;cursor:pointer"> Release room details to joined players
-        </label>
+      <div class="form-group span-2"><label for="fTitle">Match title</label><input id="fTitle" class="input" maxlength="80" placeholder="BR Full Map — Night Scrim"></div>
+      <div class="form-group"><label for="fGame">Game</label><select id="fGame" class="input"></select><p class="form-hint" id="fGameHint"></p></div>
+      <div class="form-group"><label for="fType">Format</label><select id="fType" class="input"><option>Solo</option><option>Duo</option><option>Squad</option><option>1v1</option><option>2v2</option></select></div>
+      <div class="form-group"><label for="fEntry">Entry fee (₹)</label><input id="fEntry" type="number" min="0" class="input" value="30"></div>
+      <div class="form-group"><label for="fPrize">Prize pool (₹)</label><input id="fPrize" type="number" min="0" class="input" value="2500"></div>
+      <div class="form-group"><label for="fKill">Per kill (₹)</label><input id="fKill" type="number" min="0" class="input" value="20"></div>
+      <div class="form-group"><label for="fSlots">Slots</label><input id="fSlots" type="number" min="2" class="input" value="48"></div>
+      <div class="form-group"><label for="fMap">Map</label><select id="fMap" class="input"><option>Bermuda</option><option>Purgatory</option><option>Kalahari</option><option>Erangel</option><option>Livik</option><option>TBA</option></select></div>
+      <div class="form-group"><label for="fStatus">Status</label><select id="fStatus" class="input"><option value="upcoming">Upcoming</option><option value="ongoing">Ongoing</option><option value="result">Result</option><option value="cancelled">Cancelled</option></select></div>
+      <div class="form-group"><label for="fTime">Start time (local)</label><input id="fTime" type="datetime-local" class="input"></div>
+      <div class="form-group"><label for="fRoom">Room ID</label><input id="fRoom" class="input" maxlength="30" placeholder="Visible only after release"></div>
+      <div class="form-group"><label for="fPass">Room password</label><input id="fPass" class="input" maxlength="30" placeholder="Hidden until release"></div>
+      <div class="form-group span-2"><label class="check"><input type="checkbox" id="fRoomVisible"> Release room details to joined players now</label></div>
+      <div class="form-group span-2"><label for="fBanner">Cover image URL</label>
+        <div class="upload"><input id="fBanner" class="input" placeholder="/assets/placeholders/games/br-full-map.svg"><button type="button" class="btn btn-ghost" onclick="document.getElementById('fBannerFile').click()"><svg class="icon"><use href="#i-upload"/></svg>Upload</button></div>
+        <input type="file" id="fBannerFile" accept="image/jpeg,image/png,image/webp" hidden onchange="uploadAsset('fBannerFile','fBanner','fBannerPreview')">
+        <img id="fBannerPreview" class="upload-preview" alt="Match cover preview" hidden>
       </div>
     </div>
-    <div style="display:flex;gap:10px;margin-top:16px">
-      <button onclick="saveTournament()" class="btn" style="flex:1">Save Tournament</button>
-      <button onclick="closeTournamentModal()" class="btn btn-ghost" style="flex:1">Cancel</button>
-    </div>
+    <div class="form-group" style="margin-top:4px"><label for="fRules">Rules shown on the match card</label><textarea id="fRules" class="input" rows="3" placeholder="No teaming. No hacks. One account per player."></textarea></div>
     <input type="hidden" id="fId">
+    <div class="modal-actions"><button onclick="saveTournament()" class="btn">Save match</button><button onclick="closeTournamentModal()" class="btn btn-ghost">Cancel</button></div>
+  </div>
+</div>
+
+<!-- RESULT MODAL -->
+<div id="resultModal" class="modal">
+  <div class="modal-box modal-box--wide">
+    <div class="modal-head"><h3>Declare result</h3><button class="modal-x" onclick="closeResultModal()" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
+    <p id="resultMeta" class="form-hint" style="margin-bottom:10px"></p>
+    <div id="resultRows"></div>
+    <div id="resultPreview" class="mt"></div>
+    <div class="modal-actions">
+      <button onclick="previewResults()" class="btn btn-ghost">Preview payouts</button>
+      <button onclick="declareResults()" class="btn" id="declareBtn" disabled>Declare &amp; credit</button>
+    </div>
+  </div>
+</div>
+
+<!-- WALLET ADJUSTMENT MODAL -->
+<div id="walletModal" class="modal">
+  <div class="modal-box">
+    <div class="modal-head"><h3>Manual wallet adjustment</h3><button class="modal-x" onclick="closeWalletModal()" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
+    <p class="form-hint" style="margin-bottom:10px" id="walletWho"></p>
+    <div class="form-group"><label for="wAmount">Amount (₹)</label><input id="wAmount" class="input mono" type="number" step="0.01" placeholder="50 or -50"><p class="form-hint">Positive credits the player. Negative debits. Cannot take the balance below zero.</p></div>
+    <div class="form-group"><label for="wReason">Reason (required)</label><input id="wReason" class="input" maxlength="200" placeholder="e.g. UPI refund approved by owner"></div>
+    <div id="wErr" class="note note--warn" style="display:none"></div>
+    <div class="modal-actions"><button onclick="submitWalletAdjust()" class="btn" id="walletAdjustBtn">Apply adjustment</button><button onclick="closeWalletModal()" class="btn btn-ghost">Cancel</button></div>
+  </div>
+</div>
+
+<!-- GAME MODAL -->
+<div id="gameModal" class="modal">
+  <div class="modal-box">
+    <div class="modal-head"><h3 id="gameModalTitle">Add game</h3><button class="modal-x" onclick="closeGameModal()" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
+    <div class="form-group"><label for="gTitle">Title</label><input id="gTitle" class="input" maxlength="40" placeholder="BR Full Map"></div>
+    <div class="form-group"><label for="gSubtitle">Subtitle</label><input id="gSubtitle" class="input" maxlength="60" placeholder="Full-map battle royale"></div>
+    <div class="form-group"><label for="gOrder">Order</label><input id="gOrder" type="number" class="input" value="1"><p class="form-hint">Lower numbers appear first.</p></div>
+    <div class="form-group"><label for="gImage">Cover image URL</label>
+      <div class="upload"><input id="gImage" class="input" placeholder="/assets/placeholders/games/br-full-map.svg"><button type="button" class="btn btn-ghost" onclick="document.getElementById('gFile').click()"><svg class="icon"><use href="#i-upload"/></svg>Upload</button></div>
+      <input type="file" id="gFile" accept="image/jpeg,image/png,image/webp" hidden onchange="uploadAsset('gFile','gImage','gPreview')">
+      <img id="gPreview" class="upload-preview" alt="Game cover preview" hidden>
+    </div>
+    <div class="form-group"><label class="check"><input type="checkbox" id="gActive" checked> Visible on Home</label></div>
+    <input type="hidden" id="gId">
+    <div class="modal-actions"><button onclick="saveGame()" class="btn">Save game</button><button onclick="closeGameModal()" class="btn btn-ghost">Cancel</button></div>
+  </div>
+</div>
+
+<!-- BANNER MODAL -->
+<div id="bannerModal" class="modal">
+  <div class="modal-box">
+    <div class="modal-head"><h3 id="bannerModalTitle">Add banner</h3><button class="modal-x" onclick="closeBannerModal()" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
+    <div class="form-group"><label for="bImage">Banner image URL</label>
+      <div class="upload"><input id="bImage" class="input" placeholder="/assets/placeholders/banners/weekend-clash.svg"><button type="button" class="btn btn-ghost" onclick="document.getElementById('bFile').click()"><svg class="icon"><use href="#i-upload"/></svg>Upload</button></div>
+      <input type="file" id="bFile" accept="image/jpeg,image/png,image/webp" hidden onchange="uploadAsset('bFile','bImage','bPreview')">
+      <img id="bPreview" class="upload-preview" alt="Banner preview" hidden>
+      <p class="form-hint">Recommended 1600 × 700. Keep the left third clear for the title.</p>
+    </div>
+    <div class="form-group"><label for="bLink">Optional link</label><input id="bLink" class="input" placeholder="https://… or /user/#page/terms"></div>
+    <div class="form-group"><label for="bOrder">Order</label><input id="bOrder" type="number" class="input" value="1"></div>
+    <div class="form-group"><label class="check"><input type="checkbox" id="bActive" checked> Visible in carousel</label></div>
+    <input type="hidden" id="bId">
+    <div class="modal-actions"><button onclick="saveBanner()" class="btn">Save banner</button><button onclick="closeBannerModal()" class="btn btn-ghost">Cancel</button></div>
   </div>
 </div>
 
@@ -326,512 +451,1012 @@ a{color:inherit;text-decoration:none}
 const API = location.origin;
 let token = localStorage.getItem('rp_admin_token');
 let tours = [];
-let curFilter='all';
+let curFilter = 'all';
+let S = { games: [], banners: [], users: [], withdraws: [], settings: null, joins: [] };
+let pages = { tours: 1, users: 1, withdraws: 1, games: 1, banners: 1 };
+let resultTourId = null;
+let resultPreviewData = null;
 
-/* ---------------------------------------------------------------------------
-   In-page UI kit. Android WebView auto-confirms JS dialogs without rendering
-   them, so alert/confirm/prompt are replaced by real in-page UI everywhere.
---------------------------------------------------------------------------- */
-function toast(msg, type){
-  let w=document.getElementById('toastWrap');
-  if(!w){ w=document.createElement('div'); w.id='toastWrap'; document.body.appendChild(w); }
-  const t=document.createElement('div');
-  t.className='toast'+(type?' '+type:'');
-  t.textContent=String(msg==null?'':msg);
-  w.appendChild(t);
-  setTimeout(function(){
-    t.style.transition='opacity .2s'; t.style.opacity='0';
-    setTimeout(function(){ t.remove(); },220);
-  }, 4000);
+function esc(v) {
+  return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
-function uiDialog(opts){
-  opts=opts||{};
-  return new Promise(function(resolve){
-    let m=document.getElementById('uiModal');
-    if(!m){
-      m=document.createElement('div'); m.id='uiModal';
-      m.innerHTML='<div class="ui-modal-box"><h4 id="uiTitle"></h4><p id="uiMsg"></p>'+
-        '<input id="uiInput" class="input" style="display:none;margin-top:12px">'+
-        '<div class="ui-modal-actions"><button class="btn btn-ghost" id="uiCancel" style="flex:1">Cancel</button>'+
+function money(n) { return '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
+function fmt(value) {
+  if (!value) return '—';
+  const d = new Date(String(value).replace(' ', 'T'));
+  if (isNaN(d.getTime())) return String(value);
+  return d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+function icon(name) { return '<svg class="icon"><use href="#i-' + name + '"/></svg>'; }
+
+/* in-page UI kit: WebView dialogs are unreliable on Android */
+function toast(msg, type) {
+  let w = document.getElementById('toastWrap');
+  if (!w) { w = document.createElement('div'); w.id = 'toastWrap'; document.body.appendChild(w); }
+  const t = document.createElement('div');
+  t.className = 'toast' + (type ? ' ' + type : '');
+  t.textContent = String(msg == null ? '' : msg);
+  w.appendChild(t);
+  setTimeout(function () { t.style.transition = 'opacity .2s'; t.style.opacity = '0'; setTimeout(function () { t.remove(); }, 220); }, 3600);
+}
+function uiDialog(opts) {
+  opts = opts || {};
+  return new Promise(function (resolve) {
+    let m = document.getElementById('uiModal');
+    if (!m) {
+      m = document.createElement('div'); m.id = 'uiModal';
+      m.innerHTML = '<div class="ui-modal-box"><h4 id="uiTitle"></h4><p id="uiMsg"></p>' +
+        '<input id="uiInput" class="input" style="display:none;margin-top:12px">' +
+        '<div class="ui-modal-actions"><button class="btn btn-ghost" id="uiCancel" style="flex:1">Cancel</button>' +
         '<button class="btn" id="uiOk" style="flex:1">OK</button></div></div>';
       document.body.appendChild(m);
     }
-    const title=m.querySelector('#uiTitle'), msg=m.querySelector('#uiMsg');
-    const input=m.querySelector('#uiInput'), ok=m.querySelector('#uiOk'), cancel=m.querySelector('#uiCancel');
-    title.textContent=opts.title||'Notice';
-    msg.textContent=opts.message||'';
-    input.style.display=opts.input?'block':'none';
-    input.value=opts.defaultValue||'';
-    ok.textContent=opts.okText||'OK';
-    ok.style.background=opts.danger?'#EF4444':'';
-    ok.style.color=opts.danger?'#fff':'';
-    cancel.style.display=(opts.cancelText===null)?'none':'block';
-    cancel.textContent=opts.cancelText||'Cancel';
+    const title = m.querySelector('#uiTitle'), msg = m.querySelector('#uiMsg');
+    const input = m.querySelector('#uiInput'), ok = m.querySelector('#uiOk'), cancel = m.querySelector('#uiCancel');
+    title.textContent = opts.title || 'Notice';
+    msg.textContent = opts.message || '';
+    input.style.display = opts.input ? 'block' : 'none';
+    input.value = opts.defaultValue || '';
+    ok.textContent = opts.okText || 'OK';
+    ok.className = 'btn' + (opts.danger ? ' btn-danger' : '');
+    cancel.style.display = (opts.cancelText === null) ? 'none' : 'block';
+    cancel.textContent = opts.cancelText || 'Cancel';
     m.classList.add('active');
-    if(opts.input) setTimeout(function(){ input.focus(); },60);
-    function done(v){
+    if (opts.input) setTimeout(function () { input.focus(); }, 60);
+    function done(v) {
       m.classList.remove('active');
-      ok.onclick=null; cancel.onclick=null; m.onclick=null;
+      ok.onclick = null; cancel.onclick = null; m.onclick = null;
       resolve(v);
     }
-    ok.onclick=function(){ done(opts.input?input.value:true); };
-    cancel.onclick=function(){ done(null); };
-    m.onclick=function(e){ if(e.target===m) done(null); };
+    ok.onclick = function () { done(opts.input ? input.value : true); };
+    cancel.onclick = function () { done(null); };
+    m.onclick = function (e) { if (e.target === m) done(null); };
   });
 }
-function uiAlert(message, title){ return uiDialog({title:title||'Notice', message:message, cancelText:null}); }
-function uiConfirm(message, title){ return uiDialog({title:title||'Please confirm', message:message, okText:'Yes', cancelText:'Cancel', danger:true}).then(function(v){ return v!==null; }); }
-function uiPrompt(message, defaultValue, title){ return uiDialog({title:title||'Enter value', message:message, input:true, defaultValue:defaultValue||'', okText:'OK'}); }
+function uiAlert(message, title) { return uiDialog({ title: title || 'Notice', message: message, cancelText: null }); }
+function uiConfirm(message, title) { return uiDialog({ title: title || 'Please confirm', message: message, okText: 'Yes', cancelText: 'Cancel', danger: true }).then(function (v) { return v !== null; }); }
+function uiPrompt(message, defaultValue, title) { return uiDialog({ title: title || 'Enter value', message: message, input: true, defaultValue: defaultValue || '', okText: 'OK' }); }
 
-function loginStage(text, kind){
-  const el=document.getElementById('loginStage');
-  if(!el) return;
-  el.style.display='block';
-  el.style.color = kind===false ? '#EF4444' : kind===true ? '#22C55E' : '#64748B';
-  el.textContent=text;
+function loginStage(text, kind) {
+  const el = document.getElementById('loginStage');
+  if (!el) return;
+  el.style.display = 'block';
+  el.style.color = kind === false ? '#FF8A8D' : kind === true ? '#3DD68C' : '#5F6B7C';
+  el.textContent = text;
 }
-function showLogin(){ document.getElementById('loginView').style.display='flex'; document.getElementById('appView').classList.remove('active'); }
-function showApp(){ document.getElementById('loginView').style.display='none'; document.getElementById('appView').classList.add('active'); loadData(); }
+function showLogin() { document.getElementById('loginView').style.display = 'flex'; document.getElementById('appView').classList.remove('active'); }
+function showApp() { document.getElementById('loginView').style.display = 'none'; document.getElementById('appView').classList.add('active'); loadData(); }
 
-if(token) showApp(); else showLogin();
+if (token) showApp(); else showLogin();
 
-// Robust fetch helper for admin APIs: checks response.ok, handles 401 by logging out
-async function apiFetchAdmin(url, opts={}){
-  const h = { 'Content-Type': 'application/json', ...opts.headers };
-  if(token) h.Authorization = 'Bearer ' + token;
-  const r = await fetch(url, { ...opts, headers: h });
-  if(r.status === 401){ logout(true); toast('Session expired - please sign in again.','error'); throw new Error('Unauthorized'); }
-  if(!r.ok){ const txt = await r.text().catch(()=>''); throw new Error('HTTP ' + r.status + (txt ? ': ' + txt : '')); }
-  return r.json();
+async function apiFetchAdmin(url, opts) {
+  opts = opts || {};
+  const headers = Object.assign({}, opts.headers || {});
+  if (!(opts.body instanceof FormData)) headers['Content-Type'] = 'application/json';
+  if (token) headers.Authorization = 'Bearer ' + token;
+  let r;
+  try { r = await fetch(url, Object.assign({}, opts, { headers })); }
+  catch (e) { throw new Error('Network issue. Check the connection and retry.'); }
+  if (r.status === 401) { logout(true); toast('Session expired. Sign in again.', 'error'); throw new Error('Session expired'); }
+  const text = await r.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+  if (!r.ok) throw new Error((data && data.error) || 'Request failed (HTTP ' + r.status + ')');
+  if (data && data.error) throw new Error(data.error);
+  return data;
 }
 
-async function adminLogin(){
-  const btn=document.getElementById('loginBtn');
-  const u=document.getElementById('aUser').value.trim();
-  const p=document.getElementById('aPass').value;
-  const errEl=document.getElementById('loginErr');
-  errEl.style.display='none'; errEl.textContent='';
-  if(!u || !p){ errEl.style.display='block'; errEl.textContent='Enter username and password.'; return; }
-  btn.innerText='Signing in...'; btn.disabled=true;
-  try{
-    loginStage('1/4  Sending credentials...');
-    const r=await fetch(API+'/api/admin/login',{
-      method:'POST', cache:'no-store',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({username:u,password:p})
+async function adminLogin() {
+  const btn = document.getElementById('loginBtn');
+  const u = document.getElementById('aUser').value.trim();
+  const p = document.getElementById('aPass').value;
+  const errEl = document.getElementById('loginErr');
+  errEl.style.display = 'none'; errEl.textContent = '';
+  if (!u || !p) { errEl.style.display = 'block'; errEl.textContent = 'Enter username and password.'; return; }
+  btn.textContent = 'Signing in…'; btn.disabled = true;
+  try {
+    loginStage('Contacting server…');
+    const r = await fetch(API + '/api/admin/login', {
+      method: 'POST', cache: 'no-store',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: u, password: p }),
     });
-    loginStage('2/4  Server responded: HTTP '+r.status);
-    const raw=await r.text();
-    let j={};
-    try{ j=raw?JSON.parse(raw):{}; }catch(_){ throw new Error('Server returned non-JSON (HTTP '+r.status+')'); }
-    if(!r.ok) throw new Error(j.error || ('HTTP '+r.status));
-    if(j.error) throw new Error(j.error);
-    if(!j.token) throw new Error('No token in server response');
+    const raw = await r.text();
+    let j = {};
+    try { j = raw ? JSON.parse(raw) : {}; } catch (e) { throw new Error('Server returned an unreadable response (HTTP ' + r.status + ').'); }
+    if (!r.ok) throw new Error(j.error || 'Sign in failed (HTTP ' + r.status + ').');
+    if (j.error) throw new Error(j.error === 'Invalid admin' ? 'Wrong username or password.' : j.error);
+    if (!j.token) throw new Error('No session token returned.');
     localStorage.setItem('rp_admin_token', j.token);
-    token=j.token;
-    loginStage('3/4  Token saved');
+    token = j.token;
     showApp();
-    loginStage('4/4  App loaded', true);
-  }catch(e){
-    loginStage('Login failed: '+e.message, false);
-    errEl.style.display='block'; errEl.textContent=e.message;
-    toast(e.message,'error');
-  }finally{
-    btn.innerText='Sign In'; btn.disabled=false;
+    loginStage('Signed in.', true);
+  } catch (e) {
+    loginStage(e.message, false);
+    errEl.style.display = 'block'; errEl.textContent = e.message;
+    toast(e.message, 'error');
+  } finally {
+    btn.textContent = 'Sign in'; btn.disabled = false;
   }
 }
-function logout(silent){
+function logout(silent) {
   localStorage.removeItem('rp_admin_token');
-  token=null;
+  token = null;
   showLogin();
-  if(!silent) toast('Signed out','info');
+  if (!silent) toast('Signed out');
 }
 
-function switchTab(t){
-  document.querySelectorAll('.nav-item').forEach((el,i)=>{
-    const names=['dash','tournaments','users','withdraws','deposits','leaderboard','push','settings'];
-    el.classList.toggle('active', names[i]===t);
+function switchTab(t) {
+  if (t === 'deposits' && !(S.settings && S.settings.features && S.settings.features.manualDeposits === true)) t = 'dash';
+  document.querySelectorAll('.nav-item').forEach(function (el) { el.classList.toggle('active', el.dataset.tab === t); });
+  ['dash', 'tournaments', 'games', 'banners', 'announcement', 'push', 'users', 'withdraws', 'deposits', 'leaderboard', 'settings'].forEach(function (x) {
+    const el = document.getElementById('tab-' + x);
+    if (el) el.style.display = x === t ? 'block' : 'none';
   });
-  ['dash','tournaments','users','withdraws','deposits','leaderboard','push','settings'].forEach(x=>document.getElementById('tab-'+x).style.display = x===t?'block':'none');
-  document.getElementById('pageTitle').innerText = {dash:'Dashboard',tournaments:'Tournaments',users:'Users',withdraws:'Withdraw Requests',deposits:'Deposits / UTR',leaderboard:'Leaderboard',push:'Push Notification',settings:'Settings'}[t];
-  if(t==='tournaments') renderTours();
-  if(t==='users') loadUsers();
-  if(t==='withdraws') loadWithdraws();
-  if(t==='deposits') loadDeposits();
-  if(t==='leaderboard') loadLeaderboard();
-  if(t==='push') loadPushHistory();
+  document.getElementById('pageTitle').textContent = {
+    dash: 'Dashboard', tournaments: 'Matches', games: 'Games', banners: 'Banners',
+    announcement: 'Announcement', push: 'Notifications', users: 'Players',
+    withdraws: 'Withdrawals', deposits: 'Deposits / UTR', leaderboard: 'Leaderboard', settings: 'Settings',
+  }[t] || t;
+  if (t === 'tournaments') renderTours();
+  if (t === 'games') loadAdminGames();
+  if (t === 'banners') loadAdminBanners();
+  if (t === 'announcement') loadAnnouncement();
+  if (t === 'users') loadUsers();
+  if (t === 'withdraws') loadWithdraws();
+  if (t === 'deposits') loadDeposits();
+  if (t === 'leaderboard') loadLeaderboard();
+  if (t === 'push') { loadPushHistory(); populatePushLists(); }
+  if (t === 'settings') checkCurrentUpdate();
   document.getElementById('sidebar').classList.remove('open');
 }
 
-async function loadData(){
-  const errBox=document.getElementById('dashErr');
-  const errMsg=document.getElementById('dashErrMsg');
-  if(errBox) errBox.style.display='none';
-  try{
-    const s=await apiFetchAdmin(API+'/api/admin/stats');
-    document.getElementById('sUsers').innerText=s.users;
-    document.getElementById('sTours').innerText=s.tournaments;
-    document.getElementById('sJoins').innerText=s.joins;
-    document.getElementById('sRev').innerText='₹'+s.revenue;
-    const t=await apiFetchAdmin(API+'/api/admin/tournaments');
-    tours=t; renderTours();
-    if(document.getElementById('loginStage').style.display!=='none') loginStage('4/4  Dashboard loaded', true);
-  }catch(e){
-    console.error('loadData failed', e.message);
-    if(errBox && errMsg){
-      errMsg.textContent='Could not load dashboard: '+e.message;
-      errBox.style.display='block';
-    }
-    loginStage('Dashboard load failed: '+e.message, false);
-    toast('Dashboard load failed: '+e.message,'error');
+function applyAdminFeatures(settings) {
+  if (settings) S.settings = settings;
+  const on = !!(S.settings && S.settings.features && S.settings.features.manualDeposits === true);
+  const nav = document.getElementById('navDeposits');
+  if (nav) nav.style.display = on ? '' : 'none';
+  if (!on) {
+    const tab = document.getElementById('tab-deposits');
+    if (tab && tab.style.display !== 'none') switchTab('dash');
+  }
+}
+async function loadData() {
+  const errBox = document.getElementById('dashErr');
+  const errMsg = document.getElementById('dashErrMsg');
+  if (errBox) errBox.style.display = 'none';
+  try {
+    const results = await Promise.all([
+      apiFetchAdmin(API + '/api/admin/stats'),
+      apiFetchAdmin(API + '/api/admin/tournaments'),
+      apiFetchAdmin(API + '/api/admin/settings').catch(function () { return null; }),
+    ]);
+    const s = results[0];
+    tours = Array.isArray(results[1]) ? results[1] : [];
+    applyAdminFeatures(results[2]);
+    document.getElementById('sUsers').textContent = s.users == null ? '—' : s.users;
+    document.getElementById('sLive').textContent = s.liveMatches == null ? '—' : s.liveMatches;
+    document.getElementById('sPending').textContent = s.pendingWithdrawals == null ? '—' : s.pendingWithdrawals;
+    document.getElementById('sRev').textContent = money(s.revenue || 0);
+    renderDash();
+    renderTours();
+  } catch (e) {
+    if (errBox && errMsg) { errMsg.textContent = 'Could not load the console: ' + e.message; errBox.style.display = 'block'; }
+    toast('Load failed: ' + e.message, 'error');
   }
 }
 
-function renderTours(){
-  const body=document.getElementById('tourRows');
-  let list=tours;
-  if(curFilter!=='all') list=list.filter(x=>x.status===curFilter);
-  body.innerHTML = list.map(t=>`
-    <tr>
-      <td>#${t.id}</td>
-      <td><div style="font-weight:600">${t.title}</div><div style="font-size:11px;color:#64748B">${t.game} • ${t.match_type} • ${t.map}</div></td>
-      <td>₹${t.entry_fee}</td>
-      <td style="color:#C9A86A;font-weight:600">₹${t.prize_pool}</td>
-      <td>${t.slots_joined}/${t.slots_total}</td>
-      <td style="font-size:11px">${t.match_time}</td>
-      <td><span class="badge b-${t.status}">${t.status}</span></td>
-      <td style="font-size:11px">${t.room_id
-          ? t.room_id+' / '+t.room_password+(t.room_visible?' <span class="badge b-ongoing" style="margin-left:4px">released</span>':' <span class="badge b-result" style="margin-left:4px">hidden</span>')
-          : '<span style="color:#64748B">Not set</span>'}</td>
-      <td style="display:flex;gap:4px;flex-wrap:wrap">
-        <button onclick="editTour(${t.id})" class="btn btn-ghost btn-sm" style="padding:4px 8px">Edit</button>
-        ${(t.room_id && !t.room_visible) ? `<button onclick="releaseRoom(${t.id})" class="btn btn-sm" style="padding:4px 8px;background:#5B9BF5;color:#fff">Release Room</button>` : ''}
-        ${t.status==='ongoing' ? `<button onclick="endTour(${t.id})" class="btn btn-sm" style="padding:4px 8px;background:#F59E0B;color:#0B1426">End</button>` : ''}
-        <button onclick="delTour(${t.id})" class="btn btn-ghost btn-sm" style="padding:4px 8px;color:#EF4444">Del</button>
-      </td>
-    </tr>
-  `).join('') || '<tr><td colspan=9 style="text-align:center;color:#64748B;padding:20px">No tournaments</td></tr>';
-}
-async function releaseRoom(id){
-  if(!(await uiConfirm('Release room ID and password of tournament #'+id+' to joined players?','Release room details'))) return;
-  try{
-    const r=await apiFetchAdmin(API+'/api/admin/tournaments/'+id+'/release-room',{method:'POST'});
-    toast(r.error||r.message, r.error?'error':'success');
-    if(r.success) loadData();
-  }catch(e){ toast('Failed: '+e.message,'error'); }
-}
-async function endTour(id){
-  if(!(await uiConfirm('End ongoing tournament #'+id+' and move it to Result?','End tournament'))) return;
-  try{
-    const r=await apiFetchAdmin(API+'/api/admin/tournaments/'+id+'/end',{method:'POST'});
-    toast(r.error||r.message, r.error?'error':'success');
-    if(r.success) loadData();
-  }catch(e){ toast('Failed: '+e.message,'error'); }
+function renderDash() {
+  const body = document.getElementById('dashRows');
+  if (!body) return;
+  const rows = tours.slice().sort(function (a, b) {
+    const order = { ongoing: 0, upcoming: 1, result: 2, cancelled: 3 };
+    return (order[a.status] || 9) - (order[b.status] || 9) || String(a.match_time).localeCompare(String(b.match_time));
+  }).slice(0, 5);
+  body.innerHTML = rows.length ? rows.map(function (t) {
+    return '<tr><td><div class="title">' + esc(t.title) + '</div><div class="sub mono">#' + esc(t.match_no || String(t.id).slice(-6)) + ' · ' + esc(t.game) + '</div></td>' +
+      '<td class="muted">' + esc(fmt(t.match_time)) + '</td>' +
+      '<td class="mono">' + Number(t.slots_joined || 0) + '/' + Number(t.slots_total || 0) + '</td>' +
+      '<td><span class="badge b-' + esc(t.status) + '">' + esc(t.status) + '</span></td>' +
+      '<td><button class="btn btn-ghost btn-sm" onclick="editTour(\'' + esc(t.id) + '\')">Open</button></td></tr>';
+  }).join('') : '<tr><td colspan="5" class="empty-cell">No matches yet. Create the first one.</td></tr>';
 }
 
-function filterTours(f, el){
-  curFilter=f;
-  document.querySelectorAll('#tab-tournaments .tab').forEach(x=>x.classList.remove('active'));
-  el.classList.add('active'); renderTours();
+function pageSlice(key, list) {
+  const total = Math.max(1, Math.ceil(list.length / 10));
+  pages[key] = Math.min(Math.max(1, pages[key] || 1), total);
+  return { items: list.slice((pages[key] - 1) * 10, pages[key] * 10), page: pages[key], total: total };
+}
+function pagerHtml(key, page, total) {
+  return '<div class="pager"><span>' + page + ' / ' + total + ' · 10 per page</span><div class="btn-group">' +
+    '<button class="btn btn-ghost btn-sm" onclick="pageGo(\'' + key + '\',-1)"' + (page <= 1 ? ' disabled' : '') + '>Prev</button>' +
+    '<button class="btn btn-ghost btn-sm" onclick="pageGo(\'' + key + '\',1)"' + (page >= total ? ' disabled' : '') + '>Next</button></div></div>';
+}
+function pageGo(key, delta) {
+  pages[key] = Math.max(1, (pages[key] || 1) + delta);
+  if (key === 'tours') renderTours();
+  if (key === 'users') renderUsers();
+  if (key === 'withdraws') renderWithdraws();
+  if (key === 'games') renderGames();
+  if (key === 'banners') renderBanners();
 }
 
-function openTournamentModal(){
-  document.getElementById('fId').value='';
-  document.getElementById('tourModalTitle').innerText='Create Tournament';
-  ['fTitle','fEntry','fPrize','fKill','fSlots','fTime','fRoom','fPass'].forEach(id=>document.getElementById(id).value=id==='fEntry'?30:id==='fPrize'?2500:id==='fKill'?20:id==='fSlots'?48:'');
-  document.getElementById('fGame').value='Free Fire';
-  document.getElementById('fType').value='Solo';
-  document.getElementById('fMap').value='Bermuda';
-  document.getElementById('fStatus').value='upcoming';
-  document.getElementById('fRoomVisible').checked=false;
+function filteredTours() {
+  return curFilter === 'all' ? tours : tours.filter(function (t) { return t.status === curFilter; });
+}
+function renderTours() {
+  const body = document.getElementById('tourRows');
+  if (!body) return;
+  const list = filteredTours();
+  const slice = pageSlice('tours', list);
+  body.innerHTML = slice.items.length ? slice.items.map(function (t) {
+    const room = t.room_id
+      ? '<span class="mono">' + esc(t.room_id) + '</span> ' + (t.room_visible ? '<span class="badge b-ongoing">live</span>' : '<span class="badge b-result">hidden</span>')
+      : '<span class="muted">Not set</span>';
+    const canResult = t.status === 'ongoing' || t.status === 'result';
+    return '<tr>' +
+      '<td><div class="title">' + esc(t.title) + '</div><div class="sub mono">#' + esc(t.match_no || String(t.id).slice(-6)) + '</div></td>' +
+      '<td>' + esc(t.game) + '<div class="sub">' + esc(t.match_type || '') + ' · ' + esc(t.map || '') + '</div></td>' +
+      '<td class="mono">' + money(t.entry_fee) + '<div class="sub">' + money(t.prize_pool) + ' pool</div></td>' +
+      '<td class="mono">' + Number(t.slots_joined || 0) + '/' + Number(t.slots_total || 0) + '</td>' +
+      '<td class="muted">' + esc(fmt(t.match_time)) + '</td>' +
+      '<td><span class="badge b-' + esc(t.status) + '">' + esc(t.status) + '</span></td>' +
+      '<td>' + room + '</td>' +
+      '<td><div class="btn-group">' +
+        '<button class="btn btn-ghost btn-sm" onclick="editTour(\'' + esc(t.id) + '\')">Edit</button>' +
+        (canResult ? '<button class="btn btn-ghost btn-sm" onclick="openResults(\'' + esc(t.id) + '\')">Result</button>' : '') +
+        (t.room_id && !t.room_visible ? '<button class="btn btn-sm" onclick="releaseRoom(\'' + esc(t.id) + '\')">Release</button>' : '') +
+        '<button class="btn btn-ghost btn-sm" onclick="duplicateTour(\'' + esc(t.id) + '\')">Copy</button>' +
+        '<button class="btn btn-danger btn-sm" onclick="delTour(\'' + esc(t.id) + '\')">Delete</button>' +
+      '</div></td></tr>';
+  }).join('') : '<tr><td colspan="8" class="empty-cell">No matches in this filter.</td></tr>';
+  document.getElementById('tourPager').innerHTML = pagerHtml('tours', slice.page, slice.total);
+}
+
+function filterTours(f, el) {
+  curFilter = f; pages.tours = 1;
+  document.querySelectorAll('#tourTabs .tab').forEach(function (x) { x.classList.remove('active'); });
+  if (el) el.classList.add('active');
+  renderTours();
+}
+
+function fillGameSelect(selectedId) {
+  const sel = document.getElementById('fGame');
+  if (!sel) return;
+  if (!S.games.length) {
+    sel.innerHTML = '<option value="">No games yet — add one first</option>';
+    document.getElementById('fGameHint').textContent = 'Games → Add game before creating a match.';
+    return;
+  }
+  sel.innerHTML = S.games.map(function (g) {
+    return '<option value="' + esc(g.id) + '"' + (String(g.id) === String(selectedId) ? ' selected' : '') + '>' + esc(g.title) + '</option>';
+  }).join('');
+  document.getElementById('fGameHint').textContent = 'Required. The game title is stored on the match.';
+}
+async function ensureGames() {
+  if (S.games.length) return;
+  try { S.games = await apiFetchAdmin(API + '/api/admin/games'); } catch (e) { toast(e.message, 'error'); }
+}
+async function openTournamentModal() {
+  await ensureGames();
+  document.getElementById('fId').value = '';
+  document.getElementById('tourModalTitle').textContent = 'Create match';
+  document.getElementById('fTitle').value = '';
+  document.getElementById('fEntry').value = 30;
+  document.getElementById('fPrize').value = 2500;
+  document.getElementById('fKill').value = 20;
+  document.getElementById('fSlots').value = 48;
+  document.getElementById('fTime').value = '';
+  document.getElementById('fRoom').value = '';
+  document.getElementById('fPass').value = '';
+  document.getElementById('fRoomVisible').checked = false;
+  document.getElementById('fRules').value = 'No teaming. No hacks. One account per player.';
+  document.getElementById('fType').value = 'Squad';
+  document.getElementById('fMap').value = 'Bermuda';
+  document.getElementById('fStatus').value = 'upcoming';
+  document.getElementById('fBanner').value = '';
+  const prev = document.getElementById('fBannerPreview'); prev.hidden = true; prev.removeAttribute('src');
+  fillGameSelect('');
   document.getElementById('tourModal').classList.add('active');
 }
-function editTour(id){
-  const t=tours.find(x=>x.id===id);
-  document.getElementById('fId').value=t.id;
-  document.getElementById('fTitle').value=t.title;
-  document.getElementById('fGame').value=t.game;
-  document.getElementById('fEntry').value=t.entry_fee;
-  document.getElementById('fPrize').value=t.prize_pool;
-  document.getElementById('fKill').value=t.per_kill;
-  document.getElementById('fType').value=t.match_type;
-  document.getElementById('fMap').value=t.map;
-  document.getElementById('fSlots').value=t.slots_total;
-  document.getElementById('fTime').value=String(t.match_time||'').replace(' ','T').slice(0,16);
-  document.getElementById('fStatus').value=t.status;
-  document.getElementById('fRoom').value=t.room_id||'';
-  document.getElementById('fPass').value=t.room_password||'';
-  document.getElementById('fRoomVisible').checked=!!t.room_visible;
-  document.getElementById('tourModalTitle').innerText='Edit Tournament';
+function editTour(id) {
+  const t = tours.find(function (x) { return String(x.id) === String(id); });
+  if (!t) return;
+  document.getElementById('fId').value = t.id;
+  document.getElementById('tourModalTitle').textContent = 'Edit match';
+  document.getElementById('fTitle').value = t.title || '';
+  document.getElementById('fEntry').value = t.entry_fee || 0;
+  document.getElementById('fPrize').value = t.prize_pool || 0;
+  document.getElementById('fKill').value = t.per_kill || 0;
+  document.getElementById('fType').value = t.match_type || 'Squad';
+  document.getElementById('fMap').value = t.map || 'Bermuda';
+  document.getElementById('fSlots').value = t.slots_total || 0;
+  document.getElementById('fTime').value = String(t.match_time || '').replace(' ', 'T').slice(0, 16);
+  document.getElementById('fStatus').value = t.status || 'upcoming';
+  document.getElementById('fRoom').value = t.room_id || '';
+  document.getElementById('fPass').value = t.room_password || '';
+  document.getElementById('fRoomVisible').checked = !!t.room_visible;
+  document.getElementById('fBanner').value = t.image_url || '';
+  const prev = document.getElementById('fBannerPreview');
+  if (t.image_url) { prev.src = t.image_url; prev.hidden = false; } else { prev.hidden = true; prev.removeAttribute('src'); }
+  document.getElementById('fRules').value = t.rules || '';
+  fillGameSelect(t.game_id);
   document.getElementById('tourModal').classList.add('active');
 }
-function closeTournamentModal(){ document.getElementById('tourModal').classList.remove('active'); }
+function closeTournamentModal() { document.getElementById('tourModal').classList.remove('active'); }
 
-async function saveTournament(){
-  const id=document.getElementById('fId').value;
-  const body={
-    title:document.getElementById('fTitle').value,
-    game:document.getElementById('fGame').value,
-    entry_fee:+document.getElementById('fEntry').value,
-    prize_pool:+document.getElementById('fPrize').value,
-    per_kill:+document.getElementById('fKill').value,
-    match_type:document.getElementById('fType').value,
-    map:document.getElementById('fMap').value,
-    slots_total:+document.getElementById('fSlots').value,
-    match_time:document.getElementById('fTime').value || new Date(Date.now()+3600000*2).toISOString().slice(0,19).replace('T',' '),
-    status:document.getElementById('fStatus').value,
-    room_id:document.getElementById('fRoom').value,
-    room_password:document.getElementById('fPass').value,
-    room_visible:document.getElementById('fRoomVisible').checked?1:0
+async function saveTournament() {
+  const id = document.getElementById('fId').value;
+  const body = {
+    title: document.getElementById('fTitle').value.trim(),
+    game_id: document.getElementById('fGame').value,
+    entry_fee: +document.getElementById('fEntry').value,
+    prize_pool: +document.getElementById('fPrize').value,
+    per_kill: +document.getElementById('fKill').value,
+    match_type: document.getElementById('fType').value,
+    map: document.getElementById('fMap').value,
+    slots_total: +document.getElementById('fSlots').value,
+    match_time: document.getElementById('fTime').value,
+    status: document.getElementById('fStatus').value,
+    room_id: document.getElementById('fRoom').value.trim(),
+    room_password: document.getElementById('fPass').value.trim(),
+    room_visible: document.getElementById('fRoomVisible').checked ? 1 : 0,
+    image_url: document.getElementById('fBanner').value.trim(),
+    rules: document.getElementById('fRules').value.trim(),
   };
-  if(!body.title) return toast('Title required','error');
-  const url = id ? API+'/api/admin/tournaments/'+id : API+'/api/admin/tournaments';
-  const method = id ? 'PUT' : 'POST';
-  try{
-    const r=await apiFetchAdmin(url,{method,body:JSON.stringify(body)});
-    if(r.error) return toast(r.error,'error');
-    closeTournamentModal(); loadData(); toast(id?'Tournament updated':'Tournament created','success');
-  }catch(e){ toast('Save failed: '+e.message,'error'); }
+  if (!body.title) return toast('Enter a match title.', 'error');
+  if (!body.game_id) return toast('Select a game. Add one under Games if the list is empty.', 'error');
+  if (!body.match_time) return toast('Choose a start time.', 'error');
+  try {
+    const r = await apiFetchAdmin(id ? API + '/api/admin/tournaments/' + encodeURIComponent(id) : API + '/api/admin/tournaments', {
+      method: id ? 'PUT' : 'POST', body: JSON.stringify(body),
+    });
+    closeTournamentModal();
+    await loadData();
+    toast(id ? 'Match updated.' : 'Match created.', 'success');
+  } catch (e) { toast('Save failed: ' + e.message, 'error'); }
 }
-async function delTour(id){
-  if(!(await uiConfirm('Delete tournament #'+id+'? This cannot be undone.','Delete tournament'))) return;
-  try{ await apiFetchAdmin(API+'/api/admin/tournaments/'+id,{method:'DELETE'}); loadData(); toast('Tournament deleted','success'); }
-  catch(e){ toast('Failed: '+e.message,'error'); }
+async function duplicateTour(id) {
+  try {
+    await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(id) + '/duplicate', { method: 'POST' });
+    await loadData();
+    toast('Match duplicated for two hours from now.', 'success');
+  } catch (e) { toast('Duplicate failed: ' + e.message, 'error'); }
 }
-
-async function loadUsers(){
-  try{
-    const rows=await apiFetchAdmin(API+'/api/admin/users');
-    document.getElementById('userRows').innerHTML = rows.map(u=>`
-    <tr style="${u.banned?'background:rgba(239,68,68,0.08)':''}">
-      <td>#${u.id}</td>
-      <td>${u.phone} ${u.banned?'<span class="badge" style="background:rgba(239,68,68,0.2);color:#EF4444;border-color:rgba(239,68,68,0.3)">BANNED</span>':''}</td>
-      <td>${u.username}<div style="font-size:10px;color:#64748B">Kills:${u.total_kills||0} Wins:₹${(u.total_winnings||0).toFixed(0)}</div></td>
-      <td style="color:#C9A86A;font-weight:600">₹${u.wallet_balance.toFixed(2)}</td>
-      <td style="font-size:11px">${u.referral_code}</td>
-      <td style="font-size:11px;color:#64748B">${u.created_at}</td>
-      <td style="display:flex;gap:4px;flex-wrap:wrap">
-        <button onclick="viewUser(${u.id})" class="btn btn-ghost btn-sm" style="padding:4px 8px">View</button>
-        ${u.banned ? `<button onclick="unbanUser(${u.id})" class="btn btn-sm" style="padding:4px 8px;background:#10B981;color:#fff">Unban</button>` : `<button onclick="banUser(${u.id})" class="btn btn-sm" style="padding:4px 8px;background:#EF4444;color:#fff">Ban</button>`}
-      </td>
-    </tr>
-  `).join('') || '<tr><td colspan=7 style="text-align:center;color:#64748B">No users</td></tr>';
-  } catch(e){ toast('Could not load users: '+e.message,'error'); }
+async function releaseRoom(id) {
+  if (!(await uiConfirm('Release the room ID and password to every joined player? This also sends an in-app notification.', 'Release room'))) return;
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(id) + '/release-room', { method: 'POST' });
+    toast(r.message || 'Room released.', 'success');
+    await loadData();
+  } catch (e) { toast('Release failed: ' + e.message, 'error'); }
 }
-async function viewUser(id){
-  try{
-    const d=await apiFetchAdmin(API+'/api/admin/users/'+id+'/details');
-    if(d.error){ toast(d.error,'error'); return; }
-  const u=d.user;
-  await uiAlert(`User #${u.id}\nPhone: ${u.phone}\nUsername: ${u.username}\nWallet: ₹${u.wallet_balance}\nBanned: ${u.banned?'Yes - '+u.ban_reason:'No'}\nReferral: ${u.referral_code}\nJoins: ${d.joins.length}\nTransactions: ${d.tx.length}\nWithdraws: ${d.withdraws.length}\n\nCheck console for full data.`);
-  console.log('User details', d);
-  } catch(e){ toast('Failed to load user: '+e.message,'error'); }
-}
-async function banUser(id){
-  const reason=await uiPrompt('Ban reason for user #'+id+':','Cheating / Hacking detected','Ban user');
-  if(reason===null) return;
-  if(!reason.trim()) return toast('A ban reason is required','error');
-  try{
-    await apiFetchAdmin(API+'/api/admin/users/'+id+'/ban',{method:'POST',body:JSON.stringify({reason})});
-    loadUsers(); toast('User #'+id+' banned','success');
-  }catch(e){ toast('Failed: '+e.message,'error'); }
-}
-async function unbanUser(id){
-  if(!(await uiConfirm('Unban user #'+id+'?','Unban user'))) return;
-  try{
-    await apiFetchAdmin(API+'/api/admin/users/'+id+'/unban',{method:'POST'});
-    loadUsers(); toast('User #'+id+' unbanned','success');
-  }catch(e){ toast('Failed: '+e.message,'error'); }
+async function delTour(id) {
+  if (!(await uiConfirm('Delete this match? Joined players are refunded their entry fee and the match is removed.', 'Delete match'))) return;
+  try {
+    await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(id), { method: 'DELETE' });
+    await loadData();
+    toast('Match deleted.', 'success');
+  } catch (e) { toast('Delete failed: ' + e.message, 'error'); }
 }
 
-async function loadWithdraws(){
-  try{
-    const rows=await apiFetchAdmin(API+'/api/admin/withdraws');
-  document.getElementById('wdRows').innerHTML = rows.map(w=>`
-    <tr>
-      <td>#${w.id}</td><td>${w.phone}</td><td style="font-weight:600">₹${w.amount}</td>
-      <td style="font-size:12px">${w.upi_id}</td>
-      <td><span class="badge ${w.status==='pending'?'b-upcoming':w.status==='approved'?'b-ongoing':'b-result'}" style="${w.status==='approved'?'background:rgba(16,185,129,0.15);color:#34D399':''}">${w.status}</span></td>
-      <td style="font-size:11px">${w.created_at}</td>
-      <td>
-        ${w.status==='pending'? `<button onclick="wdAction(${w.id},'approved')" class="btn btn-sm" style="padding:4px 8px;background:#10B981;color:#fff">Approve</button> <button onclick="wdAction(${w.id},'rejected')" class="btn btn-ghost btn-sm" style="padding:4px 8px;color:#EF4444">Reject</button>` : (w.admin_txn_id||w.admin_note||'—')}
-      </td>
-    </tr>
-  `).join('') || '<tr><td colspan=7 style="text-align:center;color:#64748B">No withdraw requests</td></tr>';
-  } catch(e){ toast('Could not load withdrawals: '+e.message,'error'); }
+/* results */
+async function openResults(id) {
+  resultTourId = id;
+  resultPreviewData = null;
+  const t = tours.find(function (x) { return String(x.id) === String(id); });
+  document.getElementById('resultMeta').textContent = t ? t.title + ' · ' + (t.game || '') + ' · ' + fmt(t.match_time) : '';
+  document.getElementById('resultRows').innerHTML = '<div class="empty-cell">Loading players…</div>';
+  document.getElementById('resultPreview').innerHTML = '';
+  document.getElementById('declareBtn').disabled = true;
+  document.getElementById('resultModal').classList.add('active');
+  try {
+    const rows = await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(id) + '/joins');
+    S.joins = Array.isArray(rows) ? rows : [];
+    renderResultRows();
+  } catch (e) {
+    document.getElementById('resultRows').innerHTML = '<div class="note note--warn">' + esc(e.message) + '</div>';
+  }
 }
-async function wdAction(id,status){
-  let txn='';
-  if(status==='approved'){
-    const v=await uiPrompt('Enter the UPI transaction ID after you have paid the player manually:','','Approve withdrawal #'+id);
-    if(v===null) return;
-    txn=v.trim();
-    if(!txn) return toast('A transaction ID is required to approve','error');
+function renderResultRows() {
+  const box = document.getElementById('resultRows');
+  if (!S.joins.length) { box.innerHTML = '<div class="empty-cell">No players joined this match.</div>'; return; }
+  box.innerHTML = '<div class="res-row" style="font-size:9px;letter-spacing:1px;text-transform:uppercase;color:#5F6B7C"><span>Player</span><span>Kills</span><span>Rank</span></div>' +
+    S.joins.map(function (j) {
+      return '<div class="res-row"><div class="name">' + esc(j.username) + '<small>' + esc(j.game_id || 'IGN missing') + '</small></div>' +
+        '<input class="input" type="number" min="0" id="rk_' + esc(j.user_id) + '" value="' + Number(j.kills || 0) + '" aria-label="Kills for ' + esc(j.username) + '">' +
+        '<input class="input" type="number" min="1" id="rr_' + esc(j.user_id) + '" value="' + (j.rank || '') + '" placeholder="—" aria-label="Rank for ' + esc(j.username) + '"></div>';
+    }).join('');
+}
+function collectResults() {
+  return S.joins.map(function (j) {
+    const k = Number((document.getElementById('rk_' + j.user_id) || {}).value || 0);
+    const r = Number((document.getElementById('rr_' + j.user_id) || {}).value || 0);
+    return { userId: String(j.user_id), kills: k, rank: r || null };
+  });
+}
+async function previewResults() {
+  if (!S.joins.length) return toast('No joined players to score.', 'error');
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(resultTourId) + '/result', {
+      method: 'POST', body: JSON.stringify({ results: collectResults() }),
+    });
+    resultPreviewData = r.results || [];
+    const byId = new Map(S.joins.map(function (j) { return [String(j.user_id), j]; }));
+    document.getElementById('resultPreview').innerHTML = '<div class="note" style="margin-bottom:8px">Payout preview. Nothing is credited until you declare.</div>' +
+      resultPreviewData.map(function (p) {
+        const j = byId.get(String(p.userId)) || {};
+        return '<div class="res-row"><span class="name">' + esc(j.username || p.userId) + '</span><span class="mono">' + p.kills + ' kills</span><span class="money mono">' + money(p.winnings) + '</span></div>';
+      }).join('') +
+      '<div class="row" style="justify-content:space-between;margin-top:8px"><strong>Total payout</strong><strong class="money">' + money(resultPreviewData.reduce(function (a, p) { return a + Number(p.winnings || 0); }, 0)) + '</strong></div>';
+    document.getElementById('declareBtn').disabled = false;
+  } catch (e) { toast('Preview failed: ' + e.message, 'error'); }
+}
+async function declareResults() {
+  if (!resultPreviewData) return toast('Preview the payouts first.', 'error');
+  if (!(await uiConfirm('Declare the result? Winnings are credited to player wallets immediately and this cannot be undone.', 'Declare result'))) return;
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(resultTourId) + '/result', {
+      method: 'POST', body: JSON.stringify({ results: collectResults(), confirm: true }),
+    });
+    document.getElementById('resultModal').classList.remove('active');
+    await loadData();
+    toast(r.already ? 'Result was already declared.' : 'Result declared. ' + money(r.paid || 0) + ' credited.', 'success');
+  } catch (e) { toast('Declare failed: ' + e.message, 'error'); }
+}
+function closeResultModal() { document.getElementById('resultModal').classList.remove('active'); }
+
+/* games */
+async function loadAdminGames() {
+  try {
+    S.games = await apiFetchAdmin(API + '/api/admin/games');
+    renderGames();
+    fillGameSelect(document.getElementById('fGame') ? document.getElementById('fGame').value : '');
+  } catch (e) {
+    document.getElementById('adminGames').innerHTML = '<div class="note note--warn">' + esc(e.message) + '</div>';
+  }
+}
+function renderGames() {
+  const box = document.getElementById('adminGames');
+  const s = pageSlice('games', S.games);
+  box.innerHTML = s.items.length ? s.items.map(function (g) {
+    return '<article class="asset"><div class="asset__img">' +
+      (g.imageUrl ? '<img src="' + esc(g.imageUrl) + '" alt="' + esc(g.title) + ' cover" loading="lazy">' : '<div style="display:grid;place-items:center;height:100%;color:#5F6B7C;font-size:11px">No image</div>') +
+      '<span class="asset__flag badge ' + (g.active ? 'b-ongoing' : 'b-result') + '">' + (g.active ? 'visible' : 'hidden') + '</span></div>' +
+      '<div class="asset__body"><div class="asset__title">' + esc(g.title) + '</div>' +
+      '<div class="asset__meta"><span>' + esc(g.subtitle || 'No subtitle') + '</span><span class="mono">#' + Number(g.order || 0) + '</span></div>' +
+      '<div class="asset__meta"><span>' + Number(g.upcomingCount || 0) + ' upcoming</span></div>' +
+      '<div class="asset__actions"><button class="btn btn-ghost btn-sm" onclick="openGameModal(\'' + esc(g.id) + '\')">Edit</button>' +
+      '<button class="btn btn-ghost btn-sm" onclick="toggleGame(\'' + esc(g.id) + '\',' + (g.active ? 'false' : 'true') + ')">' + (g.active ? 'Hide' : 'Show') + '</button>' +
+      '<button class="btn btn-danger btn-sm" onclick="deleteGame(\'' + esc(g.id) + '\')">Delete</button></div></div></article>';
+  }).join('') : '<div class="card empty-cell">No games. Add the first game to populate Home.</div>';
+  document.getElementById('gamePager').innerHTML = pagerHtml('games', s.page, s.total);
+}
+function openGameModal(id) {
+  const g = id ? S.games.find(function (x) { return String(x.id) === String(id); }) : null;
+  document.getElementById('gameModalTitle').textContent = g ? 'Edit game' : 'Add game';
+  document.getElementById('gId').value = g ? g.id : '';
+  document.getElementById('gTitle').value = g ? g.title : '';
+  document.getElementById('gSubtitle').value = g ? (g.subtitle || '') : '';
+  document.getElementById('gOrder').value = g ? g.order : 1;
+  document.getElementById('gImage').value = g ? (g.imageUrl || '') : '';
+  document.getElementById('gActive').checked = g ? g.active !== false : true;
+  const prev = document.getElementById('gPreview');
+  if (g && g.imageUrl) { prev.src = g.imageUrl; prev.hidden = false; } else { prev.hidden = true; prev.removeAttribute('src'); }
+  document.getElementById('gameModal').classList.add('active');
+}
+function closeGameModal() { document.getElementById('gameModal').classList.remove('active'); }
+async function saveGame() {
+  const id = document.getElementById('gId').value;
+  const body = {
+    title: document.getElementById('gTitle').value.trim(),
+    subtitle: document.getElementById('gSubtitle').value.trim(),
+    order: +document.getElementById('gOrder').value || 0,
+    imageUrl: document.getElementById('gImage').value.trim(),
+    active: document.getElementById('gActive').checked,
+  };
+  if (!body.title) return toast('Enter a game title.', 'error');
+  try {
+    const saved = await apiFetchAdmin(id ? API + '/api/admin/games/' + encodeURIComponent(id) : API + '/api/admin/games', {
+      method: id ? 'PUT' : 'POST', body: JSON.stringify(body),
+    });
+    closeGameModal();
+    await loadAdminGames();
+    const savedId = saved && saved.id ? saved.id : id;
+    const idx = S.games.findIndex(function (x) { return String(x.id) === String(savedId); });
+    if (idx >= 0) { pages.games = Math.floor(idx / 10) + 1; renderGames(); }
+    toast(id ? 'Game updated.' : 'Game added.', 'success');
+  } catch (e) { toast('Save failed: ' + e.message, 'error'); }
+}
+async function toggleGame(id, active) {
+  try {
+    await apiFetchAdmin(API + '/api/admin/games/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ active: active }) });
+    await loadAdminGames();
+  } catch (e) { toast('Update failed: ' + e.message, 'error'); }
+}
+async function deleteGame(id) {
+  const g = S.games.find(function (x) { return String(x.id) === String(id); });
+  if (!(await uiConfirm('Delete "' + (g ? g.title : 'this game') + '"? Existing matches keep their stored game title, but the Home tile disappears.', 'Delete game'))) return;
+  try {
+    await apiFetchAdmin(API + '/api/admin/games/' + encodeURIComponent(id), { method: 'DELETE' });
+    await loadAdminGames();
+    toast('Game deleted.', 'success');
+  } catch (e) { toast('Delete failed: ' + e.message, 'error'); }
+}
+
+/* banners */
+async function loadAdminBanners() {
+  try {
+    S.banners = await apiFetchAdmin(API + '/api/admin/banners');
+    renderBanners();
+  } catch (e) {
+    document.getElementById('adminBanners').innerHTML = '<div class="note note--warn">' + esc(e.message) + '</div>';
+  }
+}
+function renderBanners() {
+  const box = document.getElementById('adminBanners');
+  const s = pageSlice('banners', S.banners);
+  box.innerHTML = s.items.length ? s.items.map(function (b) {
+    return '<article class="asset asset--banner"><div class="asset__img">' +
+      (b.imageUrl ? '<img src="' + esc(b.imageUrl) + '" alt="Banner" loading="lazy">' : '<div style="display:grid;place-items:center;height:100%;color:#5F6B7C;font-size:11px">No image</div>') +
+      '<span class="asset__flag badge ' + (b.active ? 'b-ongoing' : 'b-result') + '">' + (b.active ? 'visible' : 'hidden') + '</span></div>' +
+      '<div class="asset__body"><div class="asset__meta"><span class="mono">Order ' + Number(b.order || 0) + '</span></div>' +
+      '<div class="asset__meta"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(b.linkUrl || 'No link') + '</span></div>' +
+      '<div class="asset__actions"><button class="btn btn-ghost btn-sm" onclick="openBannerModal(\'' + esc(b.id) + '\')">Edit</button>' +
+      '<button class="btn btn-ghost btn-sm" onclick="toggleBanner(\'' + esc(b.id) + '\',' + (b.active ? 'false' : 'true') + ')">' + (b.active ? 'Hide' : 'Show') + '</button>' +
+      '<button class="btn btn-danger btn-sm" onclick="deleteBanner(\'' + esc(b.id) + '\')">Delete</button></div></div></article>';
+  }).join('') : '<div class="card empty-cell">No banners. Home shows games without a carousel.</div>';
+  document.getElementById('bannerPager').innerHTML = pagerHtml('banners', s.page, s.total);
+}
+function openBannerModal(id) {
+  const b = id ? S.banners.find(function (x) { return String(x.id) === String(id); }) : null;
+  document.getElementById('bannerModalTitle').textContent = b ? 'Edit banner' : 'Add banner';
+  document.getElementById('bId').value = b ? b.id : '';
+  document.getElementById('bImage').value = b ? (b.imageUrl || '') : '';
+  document.getElementById('bLink').value = b ? (b.linkUrl || '') : '';
+  document.getElementById('bOrder').value = b ? b.order : (S.banners.length + 1);
+  document.getElementById('bActive').checked = b ? b.active !== false : true;
+  const prev = document.getElementById('bPreview');
+  if (b && b.imageUrl) { prev.src = b.imageUrl; prev.hidden = false; } else { prev.hidden = true; prev.removeAttribute('src'); }
+  document.getElementById('bannerModal').classList.add('active');
+}
+function closeBannerModal() { document.getElementById('bannerModal').classList.remove('active'); }
+async function saveBanner() {
+  const id = document.getElementById('bId').value;
+  const body = {
+    imageUrl: document.getElementById('bImage').value.trim(),
+    linkUrl: document.getElementById('bLink').value.trim(),
+    order: +document.getElementById('bOrder').value || 0,
+    active: document.getElementById('bActive').checked,
+  };
+  if (!body.imageUrl) return toast('Upload or paste a banner image URL.', 'error');
+  try {
+    const saved = await apiFetchAdmin(id ? API + '/api/admin/banners/' + encodeURIComponent(id) : API + '/api/admin/banners', {
+      method: id ? 'PUT' : 'POST', body: JSON.stringify(body),
+    });
+    closeBannerModal();
+    await loadAdminBanners();
+    const savedId = saved && saved.id ? saved.id : id;
+    const idx = S.banners.findIndex(function (x) { return String(x.id) === String(savedId); });
+    if (idx >= 0) { pages.banners = Math.floor(idx / 10) + 1; renderBanners(); }
+    toast(id ? 'Banner updated.' : 'Banner added.', 'success');
+  } catch (e) { toast('Save failed: ' + e.message, 'error'); }
+}
+async function toggleBanner(id, active) {
+  try {
+    await apiFetchAdmin(API + '/api/admin/banners/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ active: active }) });
+    await loadAdminBanners();
+  } catch (e) { toast('Update failed: ' + e.message, 'error'); }
+}
+async function deleteBanner(id) {
+  if (!(await uiConfirm('Delete this banner?', 'Delete banner'))) return;
+  try {
+    await apiFetchAdmin(API + '/api/admin/banners/' + encodeURIComponent(id), { method: 'DELETE' });
+    await loadAdminBanners();
+    toast('Banner deleted.', 'success');
+  } catch (e) { toast('Delete failed: ' + e.message, 'error'); }
+}
+async function uploadAsset(fileId, urlId, previewId) {
+  const file = (document.getElementById(fileId).files || [])[0];
+  if (!file) return;
+  if (file.size > 3 * 1024 * 1024) return toast('Image must be 3 MB or smaller.', 'error');
+  const fd = new FormData();
+  fd.append('image', file);
+  toast('Uploading image…');
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/upload', { method: 'POST', body: fd });
+    document.getElementById(urlId).value = r.url;
+    const prev = document.getElementById(previewId);
+    prev.src = r.url; prev.hidden = false;
+    toast(r.storage === 'cloudinary' ? 'Uploaded to Cloudinary.' : 'Uploaded to local storage. Add Cloudinary keys for permanent hosting.', 'success');
+  } catch (e) { toast('Upload failed: ' + e.message, 'error'); }
+}
+
+/* announcement / settings content */
+async function loadAnnouncement() {
+  try {
+    const s = await apiFetchAdmin(API + '/api/admin/settings');
+    S.settings = s;
+    document.getElementById('annText').value = s.announcementText || '';
+    document.getElementById('annNotice').value = s.importanceNotice || '';
+    document.getElementById('annAbout').value = s.aboutUs || '';
+    document.getElementById('annPrivacy').value = s.privacyPolicy || '';
+    document.getElementById('annTerms').value = s.terms || '';
+    const c = s.contact || {};
+    document.getElementById('annWa').value = c.whatsapp || '';
+    document.getElementById('annEmail').value = c.email || '';
+    document.getElementById('annTelegram').value = c.telegram || '';
+    renderFaq(s.faq || []);
+  } catch (e) { toast('Could not load content: ' + e.message, 'error'); }
+}
+function renderFaq(faq) {
+  const box = document.getElementById('faqList');
+  box.innerHTML = faq.length ? '' : '<p class="form-hint">No questions yet.</p>';
+  faq.forEach(function (f) { addFaqRow(f.q || '', f.a || ''); });
+  if (!faq.length) addFaqRow('', '');
+}
+function addFaqRow(q, a) {
+  const box = document.getElementById('faqList');
+  const empty = box.querySelector('p.form-hint');
+  if (empty) empty.remove();
+  const row = document.createElement('div');
+  row.className = 'faq-row';
+  row.innerHTML = '<input class="input" placeholder="Question" value="' + esc(q || '') + '">' +
+    '<textarea class="input" rows="2" placeholder="Answer">' + esc(a || '') + '</textarea>' +
+    '<button type="button" class="btn btn-ghost btn-sm" onclick="this.closest(\'.faq-row\').remove()" aria-label="Remove question">' + icon('x') + '</button>';
+  box.appendChild(row);
+}
+async function saveAnnouncement() {
+  const faq = Array.from(document.querySelectorAll('#faqList .faq-row')).map(function (row) {
+    return {
+      q: (row.querySelector('input') || {}).value || '',
+      a: (row.querySelector('textarea') || {}).value || '',
+    };
+  }).filter(function (f) { return f.q.trim(); });
+  const body = {
+    announcementText: document.getElementById('annText').value.trim(),
+    importanceNotice: document.getElementById('annNotice').value.trim(),
+    aboutUs: document.getElementById('annAbout').value.trim(),
+    privacyPolicy: document.getElementById('annPrivacy').value.trim(),
+    terms: document.getElementById('annTerms').value.trim(),
+    contact: {
+      whatsapp: document.getElementById('annWa').value.trim(),
+      email: document.getElementById('annEmail').value.trim(),
+      telegram: document.getElementById('annTelegram').value.trim(),
+    },
+    faq: faq,
+  };
+  try {
+    await apiFetchAdmin(API + '/api/admin/settings', { method: 'PUT', body: JSON.stringify(body) });
+    toast('Content saved. The user app picks it up within a minute.', 'success');
+  } catch (e) { toast('Save failed: ' + e.message, 'error'); }
+}
+
+/* users */
+let userSearchTimer = null;
+function searchUsers() {
+  clearTimeout(userSearchTimer);
+  userSearchTimer = setTimeout(function () { pages.users = 1; loadUsers(); }, 350);
+}
+async function loadUsers() {
+  try {
+    const q = (document.getElementById('userSearch').value || '').trim();
+    S.users = await apiFetchAdmin(API + '/api/admin/users' + (q ? '?search=' + encodeURIComponent(q) : ''));
+    renderUsers();
+  } catch (e) { toast('Could not load players: ' + e.message, 'error'); }
+}
+function renderUsers() {
+  const body = document.getElementById('userRows');
+  if (!body) return;
+  const s = pageSlice('users', S.users);
+  body.innerHTML = s.items.length ? s.items.map(function (u) {
+    return '<tr' + (u.banned ? ' style="background:rgba(255,90,95,.05)"' : '') + '>' +
+      '<td><div class="title">' + esc(u.username || 'Player') + (u.banned ? ' <span class="badge b-cancelled">banned</span>' : '') + '</div><div class="sub mono">#' + esc(String(u.id).slice(-8)) + '</div></td>' +
+      '<td class="mono">' + esc(u.phone) + '</td>' +
+      '<td class="money mono">' + money(u.wallet_balance) + '</td>' +
+      '<td class="muted">' + Number(u.total_kills || 0) + ' kills · ' + money(u.total_winnings || 0) + '</td>' +
+      '<td class="muted">' + esc(fmt(u.created_at)) + '</td>' +
+      '<td><div class="btn-group"><button class="btn btn-ghost btn-sm" onclick="viewUser(\'' + esc(u.id) + '\')">View</button>' +
+      '<button class="btn btn-ghost btn-sm" onclick="openWalletAdjust(\'' + esc(u.id) + '\')">Adjust wallet</button>' +
+      (u.banned
+        ? '<button class="btn btn-ghost btn-sm" onclick="unbanUser(\'' + esc(u.id) + '\')">Unban</button>'
+        : '<button class="btn btn-danger btn-sm" onclick="banUser(\'' + esc(u.id) + '\')">Ban</button>') +
+      '</div></td></tr>';
+  }).join('') : '<tr><td colspan="6" class="empty-cell">No players match this search.</td></tr>';
+  document.getElementById('userPager').innerHTML = pagerHtml('users', s.page, s.total);
+}
+async function viewUser(id) {
+  try {
+    const d = await apiFetchAdmin(API + '/api/admin/users/' + encodeURIComponent(id) + '/details');
+    const u = d.user;
+    const txs = (d.tx || []).slice(0, 5).map(function (t) { return (t.type === 'debit' ? '−' : '+') + money(t.amount) + ' ' + (t.method || t.type); }).join('\n');
+    await uiAlert('Phone: ' + u.phone + '\nUsername: ' + (u.username || '—') + '\nWallet: ' + money(u.wallet_balance) +
+      '\nBanned: ' + (u.banned ? 'Yes — ' + (u.ban_reason || '') : 'No') +
+      '\nReferral: ' + (u.referral_code || '—') +
+      '\nJoins: ' + (d.joins || []).length + ' · Withdrawals: ' + (d.withdraws || []).length +
+      '\n\nRecent wallet activity:\n' + (txs || 'None'), 'Player details');
+  } catch (e) { toast('Could not load player: ' + e.message, 'error'); }
+}
+async function banUser(id) {
+  const reason = await uiPrompt('Reason shown to the player when they try to sign in:', 'Fair-play violation', 'Ban player');
+  if (reason === null) return;
+  if (!reason.trim()) return toast('A ban reason is required.', 'error');
+  try {
+    await apiFetchAdmin(API + '/api/admin/users/' + encodeURIComponent(id) + '/ban', { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
+    await loadUsers();
+    toast('Player banned.', 'success');
+  } catch (e) { toast('Ban failed: ' + e.message, 'error'); }
+}
+async function unbanUser(id) {
+  if (!(await uiConfirm('Restore this player\'s access?', 'Unban player'))) return;
+  try {
+    await apiFetchAdmin(API + '/api/admin/users/' + encodeURIComponent(id) + '/unban', { method: 'POST' });
+    await loadUsers();
+    toast('Player unbanned.', 'success');
+  } catch (e) { toast('Unban failed: ' + e.message, 'error'); }
+}
+
+let walletAdjustId = null;
+let walletAdjustReq = null;
+function openWalletAdjust(id) {
+  const u = S.users.find(function (x) { return String(x.id) === String(id); });
+  walletAdjustId = String(id);
+  walletAdjustReq = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  document.getElementById('walletWho').textContent = u
+    ? (u.username || 'Player') + ' · ' + u.phone + ' · current balance ' + money(u.wallet_balance)
+    : 'Player #' + String(id).slice(-8);
+  document.getElementById('wAmount').value = '';
+  document.getElementById('wReason').value = '';
+  document.getElementById('wErr').style.display = 'none';
+  const btn = document.getElementById('walletAdjustBtn');
+  btn.disabled = false; btn.textContent = 'Apply adjustment';
+  document.getElementById('walletModal').classList.add('active');
+  document.getElementById('wAmount').focus();
+}
+function closeWalletModal() { document.getElementById('walletModal').classList.remove('active'); }
+async function submitWalletAdjust() {
+  const amount = Number(document.getElementById('wAmount').value);
+  const reason = document.getElementById('wReason').value.trim();
+  const err = document.getElementById('wErr');
+  if (!Number.isFinite(amount) || amount === 0) {
+    err.textContent = 'Enter a non-zero amount.'; err.style.display = 'block'; return;
+  }
+  if (Math.abs(amount) > 100000) {
+    err.textContent = 'Adjustment must be between -100000 and 100000.'; err.style.display = 'block'; return;
+  }
+  if (reason.length < 3) {
+    err.textContent = 'A reason is required for every adjustment.'; err.style.display = 'block'; return;
+  }
+  const btn = document.getElementById('walletAdjustBtn');
+  btn.disabled = true; btn.textContent = 'Applying…';
+  err.style.display = 'none';
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/users/' + encodeURIComponent(walletAdjustId) + '/wallet-adjust', {
+      method: 'POST',
+      body: JSON.stringify({ amount: amount, reason: reason, request_id: walletAdjustReq }),
+    });
+    closeWalletModal();
+    await loadUsers();
+    toast((r.message || 'Wallet adjusted.') + ' New balance: ' + money(r.balance), 'success');
+  } catch (e) {
+    err.textContent = e.message; err.style.display = 'block';
+    btn.disabled = false; btn.textContent = 'Apply adjustment';
+  }
+}
+
+/* withdrawals */
+async function loadWithdraws() {
+  try {
+    S.withdraws = await apiFetchAdmin(API + '/api/admin/withdraws');
+    renderWithdraws();
+  } catch (e) { toast('Could not load withdrawals: ' + e.message, 'error'); }
+}
+function renderWithdraws() {
+  const body = document.getElementById('wdRows');
+  if (!body) return;
+  const s = pageSlice('withdraws', S.withdraws);
+  body.innerHTML = s.items.length ? s.items.map(function (w) {
+    const badge = w.status === 'pending' ? 'b-pending' : w.status === 'approved' ? 'b-ongoing' : 'b-cancelled';
+    return '<tr><td class="mono">#' + esc(String(w.id).slice(-8)) + '</td>' +
+      '<td class="mono">' + esc(w.phone || '—') + '</td>' +
+      '<td class="money mono">' + money(w.amount) + '</td>' +
+      '<td class="mono" style="font-size:11px">' + esc(w.upi_id || '—') + '</td>' +
+      '<td><span class="badge ' + badge + '">' + esc(w.status) + '</span></td>' +
+      '<td class="muted">' + esc(fmt(w.created_at)) + '</td>' +
+      '<td>' + (w.status === 'pending'
+        ? '<div class="btn-group"><button class="btn btn-sm" onclick="wdAction(\'' + esc(w.id) + '\',\'approved\')">Approve</button>' +
+          '<button class="btn btn-danger btn-sm" onclick="wdAction(\'' + esc(w.id) + '\',\'rejected\')">Reject</button></div>'
+        : '<span class="muted">' + esc(w.admin_txn_id || w.admin_note || '—') + '</span>') + '</td></tr>';
+  }).join('') : '<tr><td colspan="7" class="empty-cell">No withdrawal requests.</td></tr>';
+  document.getElementById('wdPager').innerHTML = pagerHtml('withdraws', s.page, s.total);
+}
+async function wdAction(id, status) {
+  let txn = '';
+  if (status === 'approved') {
+    const v = await uiPrompt('Enter the UPI transaction ID after the transfer has cleared:', '', 'Approve withdrawal');
+    if (v === null) return;
+    txn = v.trim();
+    if (!txn) return toast('A transaction ID is required to approve.', 'error');
   } else {
-    if(!(await uiConfirm('Reject withdrawal #'+id+'? The amount will be refunded to the player wallet.','Reject withdrawal'))) return;
+    if (!(await uiConfirm('Reject this request? The amount is refunded to the player wallet automatically.', 'Reject withdrawal'))) return;
   }
-  try{
-    const r=await apiFetchAdmin(API+'/api/admin/withdraws/'+id+'/action',{method:'POST',body:JSON.stringify({status, admin_txn_id:txn, admin_note:status==='approved'?'Paid via shubhamsehrawatoffical@oksbi':'Rejected'})});
-    if(r.error) return toast(r.error,'error');
-    loadWithdraws(); loadData();
-    toast(status==='approved'?'Withdrawal approved':'Withdrawal rejected and refunded','success');
-  }catch(e){ toast('Failed: '+e.message,'error'); }
+  try {
+    await apiFetchAdmin(API + '/api/admin/withdraws/' + encodeURIComponent(id) + '/action', {
+      method: 'POST',
+      body: JSON.stringify({ status: status, admin_txn_id: txn, admin_note: status === 'approved' ? 'Paid via owner UPI' : 'Rejected' }),
+    });
+    await loadWithdraws();
+    await loadData();
+    toast(status === 'approved' ? 'Withdrawal approved.' : 'Withdrawal rejected and refunded.', 'success');
+  } catch (e) { toast('Action failed: ' + e.message, 'error'); }
 }
 
-async function loadDeposits(){
-  try{
-    const pend=await apiFetchAdmin(API+'/api/admin/pending-orders');
-  document.getElementById('pendingRows').innerHTML = pend.map(p=>`
-    <tr>
-      <td style="font-size:11px">${p.order_id}</td>
-      <td>${p.phone}</td>
-      <td>₹${p.amount}</td>
-      <td style="font-size:11px">${p.utr||'<span style="color:#64748B">no UTR</span>'}</td>
-      <td style="font-size:11px">${p.screenshot_url ? `<a href="${p.screenshot_url}" target="_blank" style="color:#C9A86A">View 📸</a>` : '<span style="color:#64748B">no screenshot</span>'}</td>
-      <td><span class="badge b-upcoming">${p.status}</span></td>
-      <td style="font-size:11px">${p.created_at}</td>
-      <td><button onclick="verifyPending(${p.id})" class="btn btn-sm" style="padding:4px 8px;background:#10B981;color:#fff">Verify</button></td>
-    </tr>
-  `).join('') || '<tr><td colspan=8 style="text-align:center;color:#64748B">No pending deposits</td></tr>';
-    const sms=await apiFetchAdmin(API+'/api/admin/bank-sms');
-  document.getElementById('smsRows').innerHTML = sms.map(s=>`
-    <tr><td style="font-family:monospace">${s.utr}</td><td>₹${s.amount}</td><td style="font-size:11px">${s.received_at}</td><td style="font-size:11px;max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${s.raw_sms}</td></tr>
-  `).join('') || '<tr><td colspan=4 style="text-align:center;color:#64748B">No bank SMS yet. Install SMS Forwarder on phone.</td></tr>';
-  } catch(e){ toast('Could not load deposits: '+e.message,'error'); }
+/* deposits (unchanged payment logic) */
+async function loadDeposits() {
+  try {
+    const pend = await apiFetchAdmin(API + '/api/admin/pending-orders');
+    document.getElementById('pendingRows').innerHTML = pend.map(function (p) {
+      return '<tr><td class="mono" style="font-size:10.5px">' + esc(p.order_id) + '</td>' +
+        '<td class="mono">' + esc(p.phone || '—') + '</td>' +
+        '<td class="money mono">' + money(p.amount) + '</td>' +
+        '<td class="mono" style="font-size:11px">' + (p.utr ? esc(p.utr) : '<span class="muted">no UTR</span>') + '</td>' +
+        '<td>' + (p.screenshot_url ? '<a href="' + esc(p.screenshot_url) + '" target="_blank" rel="noopener" style="color:#C8F135">View</a>' : '<span class="muted">none</span>') + '</td>' +
+        '<td><span class="badge b-pending">' + esc(p.status) + '</span></td>' +
+        '<td class="muted">' + esc(fmt(p.created_at)) + '</td>' +
+        '<td><button class="btn btn-sm" onclick="verifyPending(\'' + esc(p.id) + '\')">Verify</button></td></tr>';
+    }).join('') || '<tr><td colspan="8" class="empty-cell">No pending deposits.</td></tr>';
+
+    const sms = await apiFetchAdmin(API + '/api/admin/bank-sms');
+    document.getElementById('smsRows').innerHTML = sms.map(function (s) {
+      return '<tr><td class="mono">' + esc(s.utr) + '</td><td class="money mono">' + money(s.amount) + '</td>' +
+        '<td class="muted">' + esc(fmt(s.received_at)) + '</td>' +
+        '<td class="muted" style="max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(s.raw_sms) + '</td></tr>';
+    }).join('') || '<tr><td colspan="4" class="empty-cell">No bank SMS yet.</td></tr>';
+  } catch (e) { toast('Could not load deposits: ' + e.message, 'error'); }
 }
-async function simulateSms(){
-  const utr=document.getElementById('simUtr').value.trim(), amount=+document.getElementById('simAmt').value;
-  if(!/^[0-9]{12}$/.test(utr) || !amount) return toast('Enter a 12-digit UTR and an amount','error');
-  try{
-    const r=await apiFetchAdmin(API+'/api/admin/simulate-bank-sms',{method:'POST',body:JSON.stringify({utr, amount})});
-    toast(r.error||r.message, r.error?'error':'success'); loadDeposits(); loadData();
-  }catch(e){ toast('Failed: '+e.message,'error'); }
+async function simulateSms() {
+  const utr = document.getElementById('simUtr').value.trim();
+  const amount = +document.getElementById('simAmt').value;
+  if (!/^[0-9]{12}$/.test(utr) || !amount) return toast('Enter a 12-digit UTR and an amount.', 'error');
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/simulate-bank-sms', { method: 'POST', body: JSON.stringify({ utr: utr, amount: amount }) });
+    toast(r.message || 'SMS simulated.', 'success');
+    loadDeposits(); loadData();
+  } catch (e) { toast('Failed: ' + e.message, 'error'); }
 }
-async function verifyPending(id){
-  if(!(await uiConfirm('Manually verify pending deposit #'+id+'? Only do this if you can see the payment in your bank account.','Verify deposit'))) return;
-  try{
-    const r=await apiFetchAdmin(API+'/api/admin/verify-order-manual/'+id,{method:'POST'});
-    toast(r.error||'Deposit verified', r.error?'error':'success'); loadDeposits();
-  }catch(e){ toast('Failed: '+e.message,'error'); }
+async function verifyPending(id) {
+  if (!(await uiConfirm('Verify this deposit manually? Only do this after confirming the payment in the bank account.', 'Verify deposit'))) return;
+  try {
+    await apiFetchAdmin(API + '/api/admin/verify-order-manual/' + encodeURIComponent(id), { method: 'POST' });
+    toast('Deposit verified.', 'success');
+    loadDeposits();
+  } catch (e) { toast('Verification failed: ' + e.message, 'error'); }
 }
-async function loadLeaderboard(){
-  try{
-    const rows=await apiFetchAdmin(API+'/api/leaderboard');
-  document.getElementById('lbRows').innerHTML = rows.map((r,i)=>`
-    <tr><td>#${i+1}</td><td>${r.username||r.phone}</td><td style="font-size:12px">${r.phone}</td><td>${r.tournaments_played}</td><td>${r.total_kills}</td><td style="color:#C9A86A;font-weight:700">₹${Number(r.total_winnings).toFixed(0)}</td></tr>
-  `).join('') || '<tr><td colspan=6 style="text-align:center;color:#64748B">No data yet - play tournaments to rank</td></tr>';
-  } catch(e){ toast('Could not load leaderboard: '+e.message,'error'); }
+
+/* leaderboard */
+async function loadLeaderboard() {
+  try {
+    const rows = await apiFetchAdmin(API + '/api/leaderboard');
+    document.getElementById('lbRows').innerHTML = rows.map(function (r, i) {
+      return '<tr><td class="mono">#' + (i + 1) + '</td><td class="title">' + esc(r.username || 'Player') + '</td>' +
+        '<td class="mono" style="font-size:11px">' + esc(r.phone || '—') + '</td>' +
+        '<td class="mono">' + Number(r.tournaments_played || 0) + '</td>' +
+        '<td class="mono">' + Number(r.total_kills || 0) + '</td>' +
+        '<td class="money mono">' + money(r.total_winnings) + '</td></tr>';
+    }).join('') || '<tr><td colspan="6" class="empty-cell">No ranked players yet.</td></tr>';
+  } catch (e) { toast('Could not load leaderboard: ' + e.message, 'error'); }
 }
-async function sendPush(){
-  const title=document.getElementById('pushTitle').value.trim(), message=document.getElementById('pushMsg').value.trim();
-  if(!title || !message) return toast('Title and message are required','error');
-  const targetSel=document.getElementById('pushTarget');
-  const target=targetSel?targetSel.value:'all';
-  const targetUserId=(target==='specific'&&document.getElementById('pushUserSelect'))?document.getElementById('pushUserSelect').value:null;
-  if(target==='specific'&&!targetUserId) return toast('Select a user first','error');
-  try{
-    const r=await apiFetchAdmin(API+'/api/admin/notifications',{method:'POST',body:JSON.stringify({title, message, target, target_user_id:targetUserId})});
-    if(r.error) return toast(r.error,'error');
-    toast('Notification sent','success');
-    document.getElementById('pushTitle').value=''; document.getElementById('pushMsg').value='';
+
+/* notifications */
+function togglePushTarget() {
+  const mode = document.getElementById('pushTarget').value;
+  document.getElementById('pushUserGroup').style.display = mode === 'specific' ? 'block' : 'none';
+  document.getElementById('pushMatchGroup').style.display = mode === 'match' ? 'block' : 'none';
+  if (mode === 'specific') populatePushUsers();
+  if (mode === 'match') populatePushMatches();
+}
+async function populatePushUsers() {
+  const s = document.getElementById('pushUserSelect');
+  if (!s || s.dataset.loaded === '1') return;
+  try {
+    const rows = await apiFetchAdmin(API + '/api/admin/users');
+    s.innerHTML = rows.length ? rows.map(function (u) {
+      return '<option value="' + esc(u.id) + '">' + esc(u.username || 'Player') + ' — ' + esc(u.phone) + '</option>';
+    }).join('') : '<option value="">No players</option>';
+    s.dataset.loaded = '1';
+  } catch (e) { toast('Could not load players: ' + e.message, 'error'); }
+}
+function populatePushLists() {
+  populatePushMatches();
+  if (document.getElementById('pushTarget').value === 'specific') populatePushUsers();
+}
+function populatePushMatches() {
+  const s = document.getElementById('pushMatchSelect');
+  if (!s) return;
+  s.innerHTML = tours.length ? tours.map(function (t) {
+    return '<option value="' + esc(t.id) + '">' + esc(t.title) + ' — ' + esc(t.status) + '</option>';
+  }).join('') : '<option value="">No matches</option>';
+}
+async function sendPush() {
+  const title = document.getElementById('pushTitle').value.trim();
+  const message = document.getElementById('pushMsg').value.trim();
+  if (!title || !message) return toast('Title and message are required.', 'error');
+  const mode = document.getElementById('pushTarget').value;
+  const targetUserId = mode === 'specific' ? document.getElementById('pushUserSelect').value : null;
+  const targetMatchId = mode === 'match' ? document.getElementById('pushMatchSelect').value : null;
+  if (mode === 'specific' && !targetUserId) return toast('Choose a player.', 'error');
+  if (mode === 'match' && !targetMatchId) return toast('Choose a match.', 'error');
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/notifications', {
+      method: 'POST',
+      body: JSON.stringify({ title: title, message: message, target: mode, target_user_id: targetUserId, target_match_id: targetMatchId }),
+    });
+    toast('Notification created for ' + (r.sent || 1) + ' player' + ((r.sent || 1) === 1 ? '' : 's') + '.', 'success');
+    document.getElementById('pushTitle').value = '';
+    document.getElementById('pushMsg').value = '';
     loadPushHistory();
-  }catch(e){ toast('Failed: '+e.message,'error'); }
+  } catch (e) { toast('Send failed: ' + e.message, 'error'); }
 }
-function togglePushTarget(){
-  const sel=document.getElementById('pushTarget');
-  const grp=document.getElementById('pushUserGroup');
-  if(!sel||!grp) return;
-  const show = sel.value==='specific';
-  grp.style.display = show?'block':'none';
-  if(show) populatePushUsers();
-}
-async function populatePushUsers(){
-  const s=document.getElementById('pushUserSelect');
-  if(!s || s.dataset.loaded==='1') return;
-  try{
-    const rows=await apiFetchAdmin(API+'/api/admin/users');
-    s.innerHTML = (Array.isArray(rows)&&rows.length)
-      ? rows.map(u=>'<option value="'+u.id+'">'+(u.username||u.phone)+' - '+u.phone+'</option>').join('')
-      : '<option value="">No users</option>';
-    s.dataset.loaded='1';
-  }catch(e){ toast('Could not load users: '+e.message,'error'); }
-}
-async function loadPushHistory(){
-  try{
-    const rows=await apiFetchAdmin(API+'/api/notifications');
-    const el=document.getElementById('pushHistory');
-    if(!el) return;
-    const items=(Array.isArray(rows)?rows:[]).map(n=>
-      '<div style="background:#0B1426;border:1px solid #1E3358;border-radius:10px;padding:10px;margin-bottom:8px">'+
-      '<div style="font-weight:600;font-size:12px">'+(n.title||'')+'</div>'+
-      '<div style="font-size:11px;color:#94A3B8;margin-top:2px">'+(n.message||'')+'</div>'+
-      '<div style="font-size:10px;color:#64748B;margin-top:4px">'+(n.created_at||'')+'</div></div>'
-    ).join('');
-    el.innerHTML='<div style="font-size:11px;color:#94A3B8;margin-bottom:6px">Recent notifications (also in user app bell)</div>'+
-      (items||'<div style="font-size:11px;color:#64748B">No notifications yet</div>');
-  }catch(e){ toast('Could not load notifications: '+e.message,'error'); }
+async function loadPushHistory() {
+  try {
+    const rows = await apiFetchAdmin(API + '/api/admin/notifications?limit=30');
+    const el = document.getElementById('pushHistory');
+    el.innerHTML = rows.length ? rows.map(function (n) {
+      return '<div style="border:1px solid var(--line);border-radius:6px;padding:10px">' +
+        '<div style="display:flex;justify-content:space-between;gap:8px"><strong style="font-size:11.5px">' + esc(n.title) + '</strong><span class="muted" style="font-size:9.5px">' + esc(fmt(n.created_at)) + '</span></div>' +
+        '<div style="font-size:11px;color:#8A97A8;margin-top:3px">' + esc(n.message) + '</div>' +
+        '<div class="muted" style="font-size:9.5px;margin-top:5px">' + esc(n.target || 'all') + ' · ' + esc(n.sent_by || 'admin') + '</div></div>';
+    }).join('') : '<p class="form-hint">No notifications yet. Room releases appear here automatically.</p>';
+  } catch (e) { toast('Could not load notifications: ' + e.message, 'error'); }
 }
 
-function refreshWebsite(){
-  const btn=document.querySelector('button[onclick="refreshWebsite()"]');
-  const orig=btn.innerText;
-  btn.innerText='Refreshing...'; btn.disabled=true;
-  try{
-    location.href = location.origin + location.pathname + '?v=' + Date.now();
-  }catch(e){
-    btn.innerText=orig; btn.disabled=false;
-  }
+/* release helpers */
+function refreshWebsite() {
+  toast('Reloading the console with fresh assets…');
+  location.href = location.origin + location.pathname + '?v=' + Date.now();
 }
-
-async function checkAppUpdate(){
-  const status=document.getElementById('uStatus');
-  const avail=document.getElementById('uAvailable');
-  status.innerText='Checking...';
-  avail.innerText='—';
-  try{
-    const r=await fetch(API+'/api/update-check?app=admin&versionCode=1',{cache:'no-store'});
-    const j=await r.json();
-    if(j.error){ status.innerText='Error: '+j.error; return; }
-    if(j.updateAvailable){
-      avail.innerText=j.versionName+' (code '+j.availableVersionCode+')';
-      status.innerText='Update available. Tap Download & Install below.';
-      let dlBtn=document.getElementById('uDlBtn');
-      if(!dlBtn){
-        dlBtn=document.createElement('button');
-        dlBtn.id='uDlBtn';
-        dlBtn.innerText='Download & Install Update';
-        dlBtn.className='btn btn-sm';
-        dlBtn.style.width='100%';
-        dlBtn.style.fontSize='11px';
-        dlBtn.style.padding='8px';
-        dlBtn.onclick=()=>downloadAndInstallApk(j.apkUrl, j.apkSha256, j.app);
-        const uCard=document.querySelector('#tab-settings .card:nth-child(3)');
-        uCard.appendChild(dlBtn);
-      }
+async function checkCurrentUpdate() {
+  try {
+    const r = await fetch(API + '/api/update-check?app=admin&versionCode=1', { cache: 'no-store' });
+    const j = await r.json();
+    document.getElementById('uAvailable').textContent = j.versionName ? j.versionName + ' (code ' + j.availableVersionCode + ')' : '—';
+  } catch (e) { /* settings screen remains usable offline */ }
+}
+async function checkAppUpdate() {
+  const status = document.getElementById('uStatus');
+  const avail = document.getElementById('uAvailable');
+  status.textContent = 'Checking…';
+  try {
+    const r = await fetch(API + '/api/update-check?app=admin&versionCode=1', { cache: 'no-store' });
+    const j = await r.json();
+    if (j.error) { status.textContent = 'Error: ' + j.error; return; }
+    avail.textContent = j.versionName + ' (code ' + j.availableVersionCode + ')';
+    const wrap = document.getElementById('uDlWrap');
+    if (j.updateAvailable) {
+      status.textContent = 'Update available.';
+      wrap.innerHTML = '<button class="btn btn-block mt" onclick="downloadAndInstallApk(\'' + esc(j.apkUrl) + '\',\'' + esc(j.apkSha256) + '\',\'' + esc(j.app) + '\')">Download &amp; install</button>';
     } else {
-      avail.innerText=j.versionName+' (code '+j.availableVersionCode+')';
-      status.innerText='App is up to date.';
-      const dlBtn=document.getElementById('uDlBtn');
-      if(dlBtn) dlBtn.remove();
+      status.textContent = 'App is up to date.';
+      wrap.innerHTML = '';
     }
-  }catch(e){ status.innerText='Check failed: '+e.message; }
+  } catch (e) { status.textContent = 'Check failed: ' + e.message; }
 }
-
-async function downloadAndInstallApk(apkUrl, apkSha256, appName){
-  const status=document.getElementById('uStatus');
-  const prog=document.getElementById('uProgress');
-  const progBar=document.getElementById('uProgressBar');
-  status.innerText='Downloading...';
-  prog.style.display='block';
-  progBar.style.width='0%';
-  try{
-    if(window.ReallyPlayUpdate && window.ReallyPlayUpdate.downloadAndInstall){
+async function downloadAndInstallApk(apkUrl, apkSha256, appName) {
+  const status = document.getElementById('uStatus');
+  const prog = document.getElementById('uProgress');
+  const progBar = document.getElementById('uProgressBar');
+  status.textContent = 'Downloading…';
+  prog.style.display = 'block';
+  progBar.style.width = '0%';
+  try {
+    if (window.ReallyPlayUpdate && window.ReallyPlayUpdate.downloadAndInstall) {
       window.ReallyPlayUpdate.downloadAndInstall(apkUrl, apkSha256, appName);
-      status.innerText='Installation started. Check notifications.';
+      status.textContent = 'Installation started. Check notifications.';
     } else {
       window.location.href = apkUrl;
     }
-  }catch(e){ status.innerText='Download failed: '+e.message; prog.style.display='none'; }
+  } catch (e) { status.textContent = 'Download failed: ' + e.message; prog.style.display = 'none'; }
 }
 </script>
 </body>

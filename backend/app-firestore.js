@@ -22,6 +22,9 @@ const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('he
 const OTP_DEBUG = String(process.env.OTP_DEBUG || '').toLowerCase() === 'true';
 const USER_TOKEN_TTL = process.env.USER_TOKEN_TTL || '7d';
 const ADMIN_TOKEN_TTL = process.env.ADMIN_TOKEN_TTL || '12h';
+// Manual UPI/screenshot/UTR deposits are off unless explicitly enabled.
+// Razorpay (or another verification provider) will replace this flow later.
+const MANUAL_DEPOSITS = /^(1|true|yes|on)$/i.test(String(process.env.MANUAL_DEPOSITS || ''));
 
 const APP_VERSIONS = {
   user: { versionCode: 4, versionName: '1.3', apkFile: 'RealPlay-User.apk', packageId: 'com.realplay.user' },
@@ -50,10 +53,69 @@ app.use((req, res, next) => {
   next();
 });
 
+app.get('/', (req, res) => res.redirect(302, '/user/'));
 app.use('/admin', express.static(path.join(__dirname, '..', 'admin')));
 app.use('/user', express.static(path.join(__dirname, '..', 'user-app')));
+app.use('/assets', express.static(path.join(__dirname, '..', 'assets')));
 app.use('/downloads', express.static(downloadDir));
 app.use('/uploads', express.static(uploadDir));
+
+const imageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 3 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (!/^image\/(jpeg|png|webp)$/.test(file.mimetype)) {
+      return cb(new Error('Use a JPEG, PNG or WebP image.'));
+    }
+    cb(null, true);
+  },
+});
+
+function imageKind(buf) {
+  if (!buf || buf.length < 12) return null;
+  if (buf[0] === 0xFF && buf[1] === 0xD8 && buf[2] === 0xFF) return 'jpg';
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4E && buf[3] === 0x47) return 'png';
+  if (buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'webp';
+  return null;
+}
+
+// Cloudinary when configured; local disk fallback keeps admin uploads working
+// in development. The API response always states which storage was used.
+async function storeImage(file) {
+  const kind = imageKind(file.buffer);
+  if (!kind) throw new Error('That file is not a valid image.');
+
+  const cloud = process.env.CLOUDINARY_CLOUD_NAME;
+  const key = process.env.CLOUDINARY_API_KEY;
+  const secret = process.env.CLOUDINARY_API_SECRET;
+  if (cloud && key && secret) {
+    const timestamp = Math.floor(Date.now() / 1000);
+    const folder = 'realplay';
+    const signature = crypto.createHash('sha1')
+      .update(`folder=${folder}&timestamp=${timestamp}${secret}`)
+      .digest('hex');
+    const form = new FormData();
+    form.append('file', new Blob([file.buffer], { type: file.mimetype }), `upload.${kind}`);
+    form.append('api_key', key);
+    form.append('timestamp', String(timestamp));
+    form.append('folder', folder);
+    form.append('signature', signature);
+    const r = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/image/upload`, { method: 'POST', body: form });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.secure_url) {
+      throw new Error(j.error && j.error.message ? j.error.message : 'Cloudinary upload failed.');
+    }
+    return { url: j.secure_url, storage: 'cloudinary' };
+  }
+
+  if (NODE_ENV === 'production') {
+    throw new Error('Image hosting is not configured. Add Cloudinary credentials to the server environment.');
+  }
+
+  const name = `img_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${kind}`;
+  fs.writeFileSync(path.join(uploadDir, name), file.buffer);
+  return { url: `/uploads/${name}`, storage: 'local' };
+}
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => cb(null, uploadDir),
@@ -118,8 +180,43 @@ function webhookAllowed(req) {
   return crypto.timingSafeEqual(a, b) ? { ok: true } : { ok: false, status: 401, message: 'Unauthorized' };
 }
 
+function requireManualDeposits(req, res, next) {
+  if (MANUAL_DEPOSITS) return next();
+  return res.status(503).json({
+    error: 'Deposits are not available yet. Add money is coming soon.',
+    code: 'DEPOSITS_OFF',
+  });
+}
+
+async function settingsPayload() {
+  const settings = await repo.getSettings();
+  return Object.assign({}, settings, { features: { manualDeposits: MANUAL_DEPOSITS } });
+}
+
 // -------------------------------------------------------------------- health
-app.get('/api/health', (req, res) => res.json({ ok: true, backend: repo.backendName, time: new Date().toISOString() }));
+app.get('/api/health', (req, res) => res.json({ ok: true, backend: repo.backendName, manualDeposits: MANUAL_DEPOSITS, time: new Date().toISOString() }));
+
+// ---------------------------------------------------------- games / banners
+app.get('/api/games', h(async (req, res) => {
+  res.json(await repo.listGames({ includeInactive: false }));
+}));
+
+app.get('/api/banners', h(async (req, res) => {
+  res.json(await repo.listBanners({ includeInactive: false }));
+}));
+
+app.get('/api/games/:id/tournaments', h(async (req, res) => {
+  const status = req.query.status;
+  if (!['upcoming', 'ongoing', 'resulted', 'result'].includes(String(status || 'upcoming'))) {
+    return res.status(400).json({ error: 'Unknown match status' });
+  }
+  const uid = optionalUserId(req);
+  res.json(await repo.listGameTournaments(req.params.id, status || 'upcoming', {
+    limit: Math.min(Number(req.query.limit) || 10, 20),
+    cursor: req.query.cursor || null,
+    uid,
+  }));
+}));
 
 // ---------------------------------------------------------------------- auth
 app.post('/api/send-otp', h(async (req, res) => {
@@ -275,7 +372,7 @@ app.get('/api/my/wallet', auth, h(async (req, res) => {
 
 const ADMIN_UPI = process.env.ADMIN_UPI || 'shubhamsehrawatoffical@oksbi';
 
-app.post('/api/wallet/create-order', auth, h(async (req, res) => {
+app.post('/api/wallet/create-order', requireManualDeposits, auth, h(async (req, res) => {
   const amount = Number((req.body || {}).amount);
   if (!amount || amount < 10) return res.json({ error: 'Min amount Rs.10' });
   const orderId = await repo.createOrder(req.user.id, amount);
@@ -288,7 +385,7 @@ app.post('/api/wallet/create-order', auth, h(async (req, res) => {
   });
 }));
 
-app.post('/api/wallet/upload-screenshot', auth, upload.single('screenshot'), h(async (req, res) => {
+app.post('/api/wallet/upload-screenshot', requireManualDeposits, auth, upload.single('screenshot'), h(async (req, res) => {
   const { order_id } = req.body || {};
   if (!order_id) return res.json({ error: 'order_id required' });
   if (!req.file) return res.json({ error: 'Screenshot image required' });
@@ -367,7 +464,7 @@ app.post('/api/wallet/upload-screenshot', auth, upload.single('screenshot'), h(a
   });
 }));
 
-app.post('/api/wallet/verify-order', auth, h(async (req, res) => {
+app.post('/api/wallet/verify-order', requireManualDeposits, auth, h(async (req, res) => {
   const { order_id, utr } = req.body || {};
   if (!utr || !/^[0-9]{12}$/.test(String(utr))) {
     return res.json({ error: 'Valid 12-digit UTR required. Find it in your UPI app after payment (Transaction ID / UTR / Ref No).' });
@@ -395,7 +492,7 @@ app.get('/api/my/withdraws', auth, h(async (req, res) => {
 }));
 
 // ---------------------------------------------------------------- bank / UTR
-app.post('/api/upi-sms-webhook', h(async (req, res) => {
+app.post('/api/upi-sms-webhook', requireManualDeposits, h(async (req, res) => {
   const gate = webhookAllowed(req);
   if (!gate.ok) return res.status(gate.status).json({ error: gate.message });
 
@@ -419,7 +516,7 @@ app.post('/api/upi-sms-webhook', h(async (req, res) => {
   res.json({ success: true, message: `Bank SMS logged UTR ${u} for Rs.${a} (no pending order for this amount)` });
 }));
 
-app.post('/api/admin/simulate-bank-sms', adminAuth, h(async (req, res) => {
+app.post('/api/admin/simulate-bank-sms', requireManualDeposits, adminAuth, h(async (req, res) => {
   const { utr, amount, raw_sms } = req.body || {};
   if (!utr || !/^[0-9]{12}$/.test(String(utr))) return res.json({ error: '12-digit UTR required' });
   const r = await repo.logBankSms(String(utr), Number(amount), raw_sms || 'Simulated');
@@ -436,7 +533,7 @@ app.get('/api/admin/pending-orders', adminAuth, h(async (req, res) => {
   res.json(await repo.pendingOrders());
 }));
 
-app.post('/api/admin/verify-order-manual/:id', adminAuth, h(async (req, res) => {
+app.post('/api/admin/verify-order-manual/:id', requireManualDeposits, adminAuth, h(async (req, res) => {
   const r = await repo.creditOrder(req.params.id, { source: 'manual_admin' });
   if (r.already) return res.json({ error: 'Already done' });
   await repo.audit(req.admin.username, 'verify_order', 'walletTx', req.params.id, { amount: r.amount });
@@ -449,15 +546,34 @@ app.get('/api/admin/tournaments', adminAuth, h(async (req, res) => {
 }));
 
 app.post('/api/admin/tournaments', adminAuth, h(async (req, res) => {
-  const id = await repo.createTournament(req.body || {}, req.admin.username);
-  await repo.audit(req.admin.username, 'create_tournament', 'tournament', id, { title: req.body.title });
+  const body = req.body || {};
+  if (!String(body.title || '').trim()) return res.status(400).json({ error: 'Match title is required' });
+  if (!body.game_id) return res.status(400).json({ error: 'Select a game for this match' });
+  const game = await repo.getGame(body.game_id);
+  if (!game) return res.status(400).json({ error: 'Select a valid game' });
+  body.game = game.title;
+  const id = await repo.createTournament(body, req.admin.username);
+  await repo.audit(req.admin.username, 'create_tournament', 'tournament', id, { title: body.title, gameId: body.game_id });
   res.json({ success: true, id });
 }));
 
 app.put('/api/admin/tournaments/:id', adminAuth, h(async (req, res) => {
-  await repo.updateTournament(req.params.id, req.body || {});
+  const body = req.body || {};
+  if (body.game_id !== undefined) {
+    if (!body.game_id) return res.status(400).json({ error: 'Select a game for this match' });
+    const game = await repo.getGame(body.game_id);
+    if (!game) return res.status(400).json({ error: 'Select a valid game' });
+    body.game = game.title;
+  }
+  await repo.updateTournament(req.params.id, body);
   await repo.audit(req.admin.username, 'update_tournament', 'tournament', req.params.id, null);
   res.json({ success: true });
+}));
+
+app.post('/api/admin/tournaments/:id/duplicate', adminAuth, h(async (req, res) => {
+  const id = await repo.duplicateTournament(req.params.id, req.admin.username);
+  await repo.audit(req.admin.username, 'duplicate_tournament', 'tournament', id, { from: req.params.id });
+  res.json({ success: true, id });
 }));
 
 app.delete('/api/admin/tournaments/:id', adminAuth, h(async (req, res) => {
@@ -522,6 +638,22 @@ app.post('/api/admin/users/:id/unban', adminAuth, h(async (req, res) => {
   res.json({ success: true, message: 'User unbanned' });
 }));
 
+app.post('/api/admin/users/:id/wallet-adjust', adminAuth, h(async (req, res) => {
+  const { amount, reason, request_id } = req.body || {};
+  const r = await repo.adjustWallet(req.params.id, amount, reason, request_id, req.admin.username);
+  if (!r.already) {
+    await repo.audit(req.admin.username, 'wallet_adjustment', 'user', req.params.id, {
+      amount: Number(amount), reason: String(reason || '').trim(), request_id: String(request_id),
+    });
+  }
+  res.json({
+    success: true,
+    already: !!r.already,
+    balance: r.balance,
+    message: r.already ? 'This adjustment was already applied.' : 'Wallet adjusted.',
+  });
+}));
+
 app.get('/api/admin/withdraws', adminAuth, h(async (req, res) => {
   res.json(await repo.adminWithdraws(req.query.status));
 }));
@@ -537,19 +669,107 @@ app.get('/api/admin/stats', adminAuth, h(async (req, res) => {
   res.json(await repo.adminStats());
 }));
 
+// ------------------------------------------------------------ content admin
+app.get('/api/admin/games', adminAuth, h(async (req, res) => {
+  res.json(await repo.listGames({ includeInactive: true }));
+}));
+
+app.post('/api/admin/games', adminAuth, h(async (req, res) => {
+  const id = await repo.createGame(req.body || {});
+  await repo.audit(req.admin.username, 'create_game', 'game', id, { title: (req.body || {}).title });
+  res.json({ success: true, id });
+}));
+
+app.put('/api/admin/games/:id', adminAuth, h(async (req, res) => {
+  await repo.updateGame(req.params.id, req.body || {});
+  await repo.audit(req.admin.username, 'update_game', 'game', req.params.id, null);
+  res.json({ success: true });
+}));
+
+app.delete('/api/admin/games/:id', adminAuth, h(async (req, res) => {
+  await repo.deleteGame(req.params.id);
+  await repo.audit(req.admin.username, 'delete_game', 'game', req.params.id, null);
+  res.json({ success: true });
+}));
+
+app.get('/api/admin/banners', adminAuth, h(async (req, res) => {
+  res.json(await repo.listBanners({ includeInactive: true }));
+}));
+
+app.post('/api/admin/banners', adminAuth, h(async (req, res) => {
+  const id = await repo.createBanner(req.body || {});
+  await repo.audit(req.admin.username, 'create_banner', 'banner', id, null);
+  res.json({ success: true, id });
+}));
+
+app.put('/api/admin/banners/:id', adminAuth, h(async (req, res) => {
+  await repo.updateBanner(req.params.id, req.body || {});
+  await repo.audit(req.admin.username, 'update_banner', 'banner', req.params.id, null);
+  res.json({ success: true });
+}));
+
+app.delete('/api/admin/banners/:id', adminAuth, h(async (req, res) => {
+  await repo.deleteBanner(req.params.id);
+  await repo.audit(req.admin.username, 'delete_banner', 'banner', req.params.id, null);
+  res.json({ success: true });
+}));
+
+app.post('/api/admin/upload', adminAuth, imageUpload.single('image'), h(async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Choose an image to upload' });
+  try {
+    const stored = await storeImage(req.file);
+    await repo.audit(req.admin.username, 'upload_image', 'image', null, { storage: stored.storage });
+    res.json({ success: true, url: stored.url, storage: stored.storage });
+  } catch (e) {
+    res.status(400).json({ error: e.message || 'Upload failed' });
+  }
+}));
+
+app.get('/api/admin/notifications', adminAuth, h(async (req, res) => {
+  res.json(await repo.adminNotifications(Number(req.query.limit) || 50));
+}));
+
+app.get('/api/admin/settings', adminAuth, h(async (req, res) => {
+  res.json(await settingsPayload());
+}));
+
+app.put('/api/admin/settings', adminAuth, h(async (req, res) => {
+  const settings = await repo.updateSettings(req.body || {});
+  await repo.audit(req.admin.username, 'update_settings', 'settings', 'app', null);
+  res.json({ success: true, settings });
+}));
+
 app.post('/api/admin/notifications', adminAuth, h(async (req, res) => {
   const { title, message, target, target_user_id, target_match_id, image_url } = req.body || {};
-  if (!title || !message) return res.json({ error: 'title and message required' });
-  const id = await repo.createNotification({
-    title, body: message,
-    target: target || 'all',
-    targetUserId: target === 'specific' ? target_user_id : null,
-    targetMatchId: target === 'match' ? target_match_id : null,
-    sentBy: req.admin.username,
-    imageUrl: image_url,
-  });
-  await repo.audit(req.admin.username, 'send_notification', 'notification', id, { target: target || 'all' });
-  res.json({ success: true, id });
+  if (!title || !message) return res.status(400).json({ error: 'Title and message are required' });
+  const mode = target || 'all';
+  let sent = 0;
+
+  if (mode === 'match') {
+    if (!target_match_id) return res.status(400).json({ error: 'Choose a match' });
+    const rows = await repo.tournamentJoins(target_match_id);
+    for (const row of rows) {
+      await repo.createNotification({
+        title, body: message, target: 'specific',
+        targetUserId: row.user_id, targetMatchId: target_match_id,
+        sentBy: req.admin.username, imageUrl: image_url,
+      });
+      sent++;
+    }
+  } else {
+    await repo.createNotification({
+      title, body: message,
+      target: mode,
+      targetUserId: mode === 'specific' ? target_user_id : null,
+      targetMatchId: null,
+      sentBy: req.admin.username,
+      imageUrl: image_url,
+    });
+    sent = 1;
+  }
+
+  await repo.audit(req.admin.username, 'send_notification', 'notification', null, { target: mode, sent });
+  res.json({ success: true, sent, push: 'pending' });
 }));
 
 // ----------------------------------------------------------- notifications
@@ -564,7 +784,7 @@ app.get('/api/leaderboard', h(async (req, res) => {
 }));
 
 app.get('/api/settings', h(async (req, res) => {
-  res.json(await repo.getSettings());
+  res.json(await settingsPayload());
 }));
 
 // --------------------------------------------------------------- app update
@@ -612,6 +832,22 @@ app.get('/api/downloads/:filename', (req, res) => {
   const filePath = path.join(downloadDir, filename);
   if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'APK not found' });
   res.download(filePath, filename);
+});
+
+// Readable JSON for upload-size/type failures instead of Express' HTML page.
+app.use((err, req, res, next) => {
+  if (err && err.code === 'LIMIT_FILE_SIZE') {
+    return res.status(413).json({ error: 'Image must be 3 MB or smaller.' });
+  }
+  if (err instanceof multer.MulterError) {
+    return res.status(400).json({ error: 'Upload failed. Choose one image up to 3 MB.' });
+  }
+  if (err && /JPEG, PNG or WebP/.test(String(err.message || ''))) {
+    return res.status(400).json({ error: err.message });
+  }
+  console.error('[UNHANDLED]', err && err.message);
+  if (res.headersSent) return next(err);
+  res.status(500).json({ error: 'Something went wrong. Please try again.' });
 });
 
 module.exports = { app, repo, createRepo };

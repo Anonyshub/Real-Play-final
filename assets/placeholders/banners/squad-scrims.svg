@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="700" viewBox="0 0 1600 700">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#062E55"/><stop offset="1" stop-color="#05223F"/></linearGradient>
+    <pattern id="p" width="56" height="56" patternUnits="userSpaceOnUse"><path d="M56 0H0V56" fill="none" stroke="#F5B50A" stroke-opacity=".13" stroke-width="2"/></pattern>
+    <radialGradient id="glow" cx=".8" cy=".45" r=".55"><stop offset="0" stop-color="#F5B50A" stop-opacity=".28"/><stop offset="1" stop-color="#F5B50A" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="1600" height="700" fill="url(#g)"/>
+  <rect width="1600" height="700" fill="url(#p)"/>
+  <rect width="1600" height="700" fill="url(#glow)"/>
+  <g transform="translate(1270 350)" fill="none" stroke="#F5B50A" stroke-opacity=".55">
+    <circle r="240" stroke-width="8"/><circle r="150" stroke-width="3" stroke-dasharray="10 12"/><path d="M-290 0H290M0 -290V290" stroke-width="2" stroke-opacity=".3"/>
+  </g>
+  <path d="M1100 190 1345 350 1100 510Z" fill="#F5B50A" fill-opacity=".16" stroke="#F5B50A" stroke-width="4" stroke-opacity=".5"/>
+  <text x="96" y="118" font-family="Arial, sans-serif" font-weight="700" font-size="26" fill="#F5B50A" letter-spacing="9">REAL-PLAY</text>
+  <text x="92" y="330" font-family="Arial Black, Arial, sans-serif" font-weight="900" font-size="104" fill="#FFFFFF">SQUAD SCRIMS</text>
+  <text x="98" y="424" font-family="Arial, sans-serif" font-weight="600" font-size="32" fill="#D7E6F5">Lock your slot, get the room ID, play for real winnings</text>
+  <rect x="96" y="520" width="286" height="3" fill="#F5B50A"/>
+  <text x="96" y="566" font-family="Arial, sans-serif" font-weight="700" font-size="20" fill="#F5B50A" letter-spacing="3">ROOM DROP 15 MIN BEFORE START</text>
+</svg>
