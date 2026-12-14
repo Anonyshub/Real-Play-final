@@ -110,7 +110,7 @@ password. (On a fresh copy without `.git`, run `git init` and `git add -A` first
 2. Dashboard → **New +** → **Blueprint**.
 3. Connect GitHub and select your repository (grant access if asked).
 4. Render reads `render.yaml` and shows one service: `realplay-api` (Singapore,
-   free, Node 20). Click **Apply**.
+   free, Node 22). Click **Apply**.
 5. Render asks for the variables marked secret. Fill them in:
 
 | Variable | Value |
@@ -208,7 +208,7 @@ Cloudinary is also wired in Phase 4; the keys can stay in Render until then.
 | Health works but every data call returns 500 | Firestore database not created, or service account belongs to another project |
 | Admin login "Invalid admin" | admin seed vars missing on first boot; set and restart |
 | `sqlite3` build failure | re-run the deploy; Render normally uses the prebuilt binary |
-| Build says the Node version is unavailable | change `.node-version` from `20` to `22` and redeploy |
+| Build says the Node version is unavailable | change `.node-version` from `22` to `24` and redeploy |
 | Free instance slow/502 on first hit | cold start; retry after ~60 s |
 
 Never commit `.env`, `keystore.properties`, `realplay.jks`,
