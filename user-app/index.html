@@ -1,0 +1,749 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Real Play - Play â€¢ Compete â€¢ Win</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--navy:#0B1426;--navy2:#111E36;--navy3:#1A2B4A;--line:#1E3358;--gold:#C9A86A;--gold2:#E8C08A;--text:#F1F5F9;--muted:#94A3B8;--dim:#64748B}
+body{font-family:'Inter',system-ui,sans-serif;background:#0B1426;color:var(--text);min-height:100vh}
+button{font-family:inherit}
+.input{width:100%;background:#0F1B2F;border:1px solid #1E3358;border-radius:12px;padding:13px 14px;color:#F1F5F9;font-size:14px;outline:none}
+.input:focus{border-color:#C9A86A}
+.input-otp{letter-spacing:6px;text-align:center;font-size:18px;font-weight:700}
+.btn{border:none;border-radius:12px;padding:13px 18px;font-weight:600;font-size:14px;cursor:pointer;transition:.2s}
+.btn-gold{background:linear-gradient(135deg,#C9A86A 0%,#B8935A 100%);color:#0B1426}
+.btn-gold:active{transform:scale(0.98)}
+.btn-dark{background:#1A2B4A;color:#F1F5F9;border:1px solid #1E3358}
+.btn-full{width:100%}
+.btn-sm{padding:8px 14px;font-size:12px;border-radius:8px;width:auto}
+.badge{font-size:10px;letter-spacing:0.6px;text-transform:uppercase;font-weight:700;padding:4px 8px;border-radius:20px;border:1px solid}
+.card{background:#111E36;border:1px solid #1E3358;border-radius:16px;overflow:hidden}
+.topbar{height:56px;background:#0F1B2F;border-bottom:1px solid #1E3358;display:flex;align-items:center;justify-content:space-between;padding:0 14px;position:sticky;top:0;z-index:20}
+.logo{display:flex;align-items:center;gap:10px}
+.logo-mark{width:38px;height:38px;background:linear-gradient(135deg,#C9A86A 0%,#8B6F47 100%);border-radius:10px;display:flex;align-items:center;justify-content:center;font-family:'Manrope',sans-serif;font-weight:800;font-size:16px;color:#0B1426}
+.logo-text h1{font-family:'Manrope',sans-serif;font-size:15px;font-weight:800;letter-spacing:-0.3px}
+.logo-text p{font-size:9px;letter-spacing:1px;text-transform:uppercase;color:#64748B;font-weight:600}
+.wallet-pill{display:flex;align-items:center;gap:8px;background:#0B1426;border:1px solid #1E3358;border-radius:20px;padding:6px 10px;font-size:13px;font-weight:600;min-width:0;max-width:140px}
+.wallet-pill span:first-child{width:28px;height:28px;min-width:28px;background:linear-gradient(135deg,#C9A86A,#8B6F47);border-radius:50%;display:flex;align-items:center;justify-content:center;color:#0B1426;font-size:12px}
+.wallet-pill #wBal{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.nav-tabs{display:flex;gap:6px;padding:10px 14px;overflow:auto}
+.nav-tab{padding:8px 14px;border-radius:20px;font-size:12px;font-weight:600;white-space:nowrap;cursor:pointer;border:1px solid #1E3358;color:#94A3B8;background:#0F1B2F}
+.nav-tab.active{background:linear-gradient(135deg,#C9A86A,#B8935A);color:#0B1426;border-color:#C9A86A}
+.t-grid{padding:0 14px 80px;display:grid;gap:12px}
+.t-card{background:#111E36;border:1px solid #1E3358;border-radius:16px;overflow:hidden;transition:.15s}
+.t-card:active{transform:scale(0.99)}
+.t-head{height:84px;background:linear-gradient(135deg,#1A2B4A 0%,#0F1B2F 50%, #1E3358 100%);position:relative;display:flex;align-items:center;padding:0 14px;gap:12px}
+.t-head::after{content:'';position:absolute;inset:0;background:radial-gradient(400px 100px at 30% 0%, rgba(201,168,106,0.15), transparent)}
+.t-icon{width:44px;height:44px;background:rgba(201,168,106,0.12);border:1px solid rgba(201,168,106,0.25);border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:20px;position:relative;z-index:1}
+.t-title{position:relative;z-index:1;min-width:0;flex:1}
+.t-title h3{font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t-title p{font-size:11px;color:#94A3B8;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t-body{padding:12px 14px}
+.t-stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;text-align:center;margin-bottom:12px}
+.t-stats .k{font-size:10px;letter-spacing:0.6px;text-transform:uppercase;color:#64748B;font-weight:600}
+.t-stats .v{font-size:14px;font-weight:700;margin-top:2px}
+.t-stats .v.gold{color:#C9A86A}
+.meta{display:flex;justify-content:space-between;font-size:11px;color:#64748B;margin-bottom:12px;gap:8px}
+.progress{height:4px;background:#0F1B2F;border-radius:20px;overflow:hidden;margin-bottom:12px}
+.progress i{display:block;height:100%;background:linear-gradient(90deg,#C9A86A,#E8C08A);border-radius:20px}
+.bottom{position:fixed;bottom:0;left:0;right:0;background:#0F1B2F;border-top:1px solid #1E3358;display:flex;justify-content:space-around;padding:6px 0 8px;z-index:20}
+.b-item{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px;font-size:10px;font-weight:600;color:#64748B;cursor:pointer}
+.b-item.active{color:#C9A86A}
+.b-item i{font-size:18px;font-style:normal}
+.view{display:none}.view.active{display:block}
+.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;background:radial-gradient(600px 400px at 50% 0%, #1A2B4A 0%, #0B1426 60%)}
+.login-card{width:100%;max-width:380px;background:#111E36;border:1px solid #1E3358;border-radius:20px;padding:26px}
+.login-card h2{font-family:'Manrope',sans-serif;font-size:20px;font-weight:800;text-align:center;margin:16px 0 6px}
+.login-card .sub{font-size:12px;color:#94A3B8;text-align:center;margin-bottom:18px}
+.sheet{position:fixed;inset:0;background:rgba(2,6,16,0.6);backdrop-filter:blur(6px);display:none;align-items:flex-end;z-index:40}
+.sheet.active{display:flex}
+.sheet-box{width:100%;background:#111E36;border-top:1px solid #1E3358;border-radius:20px 20px 0 0;padding:18px;max-height:90vh;overflow:auto}
+.wallet-big{font-family:'Manrope',sans-serif;font-size:28px;font-weight:800;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; letter-spacing:-0.5px}
+@media(max-width:340px){.wallet-big{font-size:24px}}
+/* in-page toasts - native toast() is shimmed to this (Android WebView auto-dismisses real dialogs) */
+#toastWrap{position:fixed;left:14px;right:14px;bottom:76px;z-index:9998;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.toast{background:#111E36;border:1px solid #1E3358;border-left:3px solid #5B9BF5;color:#F1F5F9;border-radius:12px;padding:11px 14px;font-size:13px;line-height:1.45;box-shadow:0 12px 34px rgba(0,0,0,.55);pointer-events:auto;animation:toastIn .18s ease-out;word-break:break-word}
+.toast.success{border-left-color:#22C55E}
+.toast.error{border-left-color:#EF4444}
+@keyframes toastIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="authView" class="login-wrap">
+  <div class="login-card">
+    <div style="display:flex;justify-content:center"><div class="logo"><div class="logo-mark" style="width:48px;height:48px;font-size:18px">RP</div><div class="logo-text"><h1 style="font-size:18px">Real Play</h1><p>Play â€¢ Compete â€¢ Win</p></div></div></div>
+    <h2 id="authTitle">Create Account</h2>
+    <p class="sub">50,000+ tournaments â€¢ Instant UPI withdraw</p>
+    <div id="regFields">
+      <div style="margin-bottom:10px"><input id="rPhone" class="input" placeholder="Phone number (10 digits)"></div>
+      <div style="display:flex;gap:8px;margin-bottom:10px"><input id="rOtp" class="input input-otp" placeholder="Enter 6-digit OTP" maxlength="6" style="flex:1"><button onclick="sendOtp('register')" id="btnSendOtp" class="btn btn-dark" style="white-space:nowrap;padding:13px 14px;font-size:12px">Send OTP</button></div>
+      <div id="regOtpInfo" style="display:none;margin-bottom:10px;background:#0B1426;border:1px solid #22C55E;border-radius:10px;padding:10px;font-size:12px;color:#22C55E;line-height:1.5"></div>
+      <div style="margin-bottom:10px"><input id="rName" class="input" placeholder="Username"></div>
+      <div style="margin-bottom:10px"><input id="rPass" type="password" class="input" placeholder="Password (min 6)"></div>
+      <div style="margin-bottom:14px"><input id="rRef" class="input" placeholder="Referral code (optional)"></div>
+      <button onclick="register()" class="btn btn-gold btn-full">Verify OTP & Create Account</button>
+      <p style="text-align:center;margin-top:12px;font-size:13px;color:#94A3B8">Already have account? <span onclick="showLogin()" style="color:#C9A86A;font-weight:600;cursor:pointer">Login</span></p>
+      <p style="font-size:10px;color:#64748B;text-align:center;margin-top:8px">Demo mode: the OTP appears in the green box above. In production it is delivered by SMS.</p>
+    </div>
+    <div id="loginFields" style="display:none">
+      <div style="margin-bottom:10px"><input id="lPhone" class="input" placeholder="Phone number"></div>
+      <div style="margin-bottom:10px"><input id="lPass" type="password" class="input" placeholder="Password"></div>
+      <button onclick="login()" class="btn btn-gold btn-full">Login</button>
+      <p style="text-align:center;margin-top:10px;font-size:12px"><span onclick="openForgot()" style="color:#C9A86A;cursor:pointer">Forgot password? Reset via OTP</span></p>
+      <p style="text-align:center;margin-top:12px;font-size:13px;color:#94A3B8">New user? <span onclick="showRegister()" style="color:#C9A86A;font-weight:600;cursor:pointer">Create account</span></p>
+    </div>
+    <p id="authErr" style="color:#EF4444;font-size:12px;text-align:center;margin-top:10px;display:none"></p>
+  </div>
+</div>
+
+<!-- FORGOT SHEET -->
+<div id="forgotSheet" class="sheet">
+  <div class="sheet-box">
+    <div style="width:36px;height:4px;background:#1E3358;border-radius:20px;margin:0 auto 14px"></div>
+    <h3>Reset Password</h3><p style="font-size:12px;color:#94A3B8;margin-top:4px">OTP will be sent to your phone</p>
+    <div style="margin-top:14px"><input id="fPhone" class="input" placeholder="Phone number"></div>
+    <div style="display:flex;gap:8px;margin-top:10px"><input id="fOtp" class="input input-otp" placeholder="OTP" maxlength="6" style="flex:1"><button onclick="sendOtp('reset', 'fPhone')" id="fbtnSendOtp" class="btn btn-dark" style="font-size:12px">Send OTP</button></div>
+    <div id="forgotOtpInfo" style="display:none;margin-top:10px;background:#0B1426;border:1px solid #22C55E;border-radius:10px;padding:10px;font-size:12px;color:#22C55E;line-height:1.5"></div>
+    <div style="margin-top:10px"><input id="fNewPass" type="password" class="input" placeholder="New password"></div>
+    <button onclick="resetPassword()" class="btn btn-gold btn-full" style="margin-top:12px">Reset Password</button>
+    <button onclick="closeSheet('forgotSheet')" class="btn btn-dark btn-full" style="margin-top:8px">Close</button>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="appView" style="display:none">
+  <div class="topbar">
+    <div class="logo"><div class="logo-mark">RP</div><div class="logo-text"><h1>Real Play</h1><p>Premium Esports</p></div></div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <button onclick="openNotifications()" class="btn btn-dark" style="padding:6px 10px;font-size:14px;position:relative">ðŸ””<span id="notifCount" style="position:absolute;top:-4px;right:-4px;background:#EF4444;color:#fff;font-size:9px;padding:1px 4px;border-radius:10px;display:none">0</span></button>
+      <button onclick="loadTournaments(true)" class="btn btn-dark" style="padding:6px 10px;font-size:11px">â†»</button>
+      <button onclick="refreshWebsite()" class="btn btn-dark" style="padding:6px 10px;font-size:11px" title="Refresh website content">ðŸ”„</button>
+      <div class="wallet-pill" onclick="switchView('wallet')"><span>â‚¹</span> <span id="wBal">â‚¹0</span></div>
+    </div>
+  </div>
+
+  <!-- HOME -->
+  <div id="view-home" class="view active">
+    <div style="padding:12px 14px">
+      <div class="card" style="background:linear-gradient(135deg,#C9A86A 0%,#8B6F47 100%);border:none;padding:14px;display:flex;justify-content:space-between;align-items:center">
+        <div><div style="font-size:11px;letter-spacing:1px;text-transform:uppercase;font-weight:700;color:rgba(11,20,38,0.7)">Welcome to</div><div style="font-family:'Manrope',sans-serif;font-size:18px;font-weight:800;color:#0B1426;margin-top:2px">Real Play</div><div style="font-size:12px;color:rgba(11,20,38,0.7);margin-top:2px">Free Fire â€¢ BGMI â€¢ Ludo</div></div>
+        <div style="width:56px;height:56px;background:rgba(11,20,38,0.15);border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:26px">ðŸ†</div>
+      </div>
+    </div>
+    <div class="nav-tabs">
+      <div class="nav-tab active" onclick="filterHome('upcoming',this)">Upcoming</div>
+      <div class="nav-tab" onclick="filterHome('ongoing',this)">Ongoing</div>
+      <div class="nav-tab" onclick="filterHome('result',this)">Result</div>
+    </div>
+    <div id="tList" class="t-grid"></div>
+  </div>
+
+  <!-- MY CONTESTS -->
+  <div id="view-contests" class="view">
+    <div style="padding:14px;display:flex;justify-content:space-between;align-items:center"><div><h3 style="font-size:15px">My Contests</h3><p style="font-size:12px;color:#94A3B8;margin-top:4px">Your joined tournaments</p></div><button onclick="loadMy()" class="btn btn-dark" style="font-size:11px;padding:6px 10px">â†» Refresh</button></div>
+    <div id="myList" class="t-grid"></div>
+  </div>
+
+  <!-- WALLET -->
+  <div id="view-wallet" class="view">
+    <div style="padding:14px">
+      <div class="card" style="background:linear-gradient(135deg,#111E36 0%,#1A2B4A 100%);padding:18px">
+        <div style="font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#94A3B8;font-weight:600">Wallet Balance</div>
+        <div id="wBig" class="wallet-big">â‚¹0.00</div>
+        <div style="display:flex;gap:10px;margin-top:14px">
+          <button onclick="openAddMoney()" class="btn btn-gold" style="flex:1">+ Add Money</button>
+          <button onclick="openWithdraw()" class="btn btn-dark" style="flex:1">Withdraw</button>
+        </div>
+        <div style="font-size:10px;color:#64748B;margin-top:8px;text-align:center">UPI: shubhamsehrawatoffical@oksbi â€¢ 0% fee â€¢ Direct to bank</div>
+      </div>
+      <div style="margin-top:14px">
+        <h4 style="font-size:13px;margin-bottom:8px">Transactions</h4>
+        <div id="txList" style="display:grid;gap:8px"></div>
+      </div>
+      <div style="margin-top:14px">
+        <h4 style="font-size:13px;margin-bottom:8px">Withdraw History</h4>
+        <div id="wdList" style="display:grid;gap:8px"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PROFILE -->
+  <div id="view-profile" class="view">
+    <div style="padding:14px">
+      <div class="card" style="padding:18px;display:flex;gap:14px;align-items:center">
+        <div style="width:52px;height:52px;min-width:52px;background:linear-gradient(135deg,#C9A86A,#8B6F47);border-radius:14px;display:flex;align-items:center;justify-content:center;font-weight:800;color:#0B1426;font-size:18px" id="pAvatar">R</div>
+        <div style="min-width:0;flex:1"><div id="pPhone" style="font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div><div id="pRef" style="font-size:11px;color:#94A3B8;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div></div>
+      </div>
+      <div class="card" style="margin-top:12px;padding:14px">
+        <div style="font-size:12px;font-weight:600;margin-bottom:8px">Refer & Earn</div>
+        <div style="font-size:11px;color:#94A3B8">Share your code, earn Rs.10 per friend when they join + their first deposit.</div>
+        <div style="margin-top:10px;background:#0B1426;border:1px dashed #1E3358;border-radius:10px;padding:10px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <span id="myRef" style="font-weight:700;letter-spacing:1px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span><button onclick="copyRef()" class="btn btn-dark" style="padding:6px 12px;font-size:12px;white-space:nowrap">Copy</button>
+        </div>
+      </div>
+      <div class="card" style="margin-top:12px;padding:14px">
+        <div style="font-size:12px;color:#94A3B8">Wallet</div><div id="pBal" class="wallet-big" style="font-size:22px;margin-top:4px;color:#C9A86A"></div>
+        <div class="card" style="margin-top:12px;padding:14px;background:#0B1426;border:1px solid #1E3358;border-radius:10px">
+          <div style="font-size:12px;font-weight:600;margin-bottom:8px">App Update</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
+            <div style="font-size:11px;color:#64748B">Installed</div><div id="uInstalled" style="font-size:11px;font-weight:600">1.0</div>
+            <div style="font-size:11px;color:#64748B">Available</div><div id="uAvailable" style="font-size:11px;font-weight:600">â€”</div>
+          </div>
+          <div style="margin-bottom:8px"><button onclick="checkAppUpdate()" class="btn btn-dark" style="width:100%;font-size:11px;padding:8px">Check for Update</button></div>
+          <button onclick="refreshWebsite()" class="btn btn-dark" style="width:100%;font-size:11px;padding:8px;background:#1A2B4A">ðŸ”„ Refresh Website Content</button>
+          <div id="uStatus" style="font-size:10px;color:#64748B;margin-top:6px;min-height:16px"></div>
+          <div id="uProgress" style="width:100%;height:4px;background:#0F1B2F;border-radius:2px;margin-top:6px;overflow:hidden;display:none"><div id="uProgressBar" style="width:0%;height:100%;background:#C9A86A"></div></div>
+        </div>
+        <button onclick="logout()" class="btn btn-dark btn-full" style="margin-top:12px">Logout</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LEADERBOARD -->
+  <div id="view-leaderboard" class="view">
+    <div style="padding:14px;display:flex;justify-content:space-between;align-items:center"><h3 style="font-size:15px">ðŸ† Leaderboard</h3><button onclick="loadLeaderboard()" class="btn btn-dark" style="font-size:11px;padding:6px 10px">â†» Refresh</button></div>
+    <div style="padding:0 14px 80px"><div class="card" style="padding:0;overflow:auto"><table class="table" style="width:100%;border-collapse:collapse"><thead><tr><th>Rank</th><th>Player</th><th>Wins</th><th>Kills</th><th>Played</th></tr></thead><tbody id="lbBody"></tbody></table></div><p style="font-size:10px;color:#64748B;margin-top:8px;text-align:center">Top players by total winnings</p></div>
+  </div>
+
+  <div class="bottom">
+    <div class="b-item active" onclick="switchView('home')"><i>â—§</i>Home</div>
+    <div class="b-item" onclick="switchView('contests')"><i>âš”</i>My Contests</div>
+    <div class="b-item" onclick="switchView('leaderboard')"><i>ðŸ†</i>Board</div>
+    <div class="b-item" onclick="switchView('wallet')"><i>â‚¹</i>Wallet</div>
+    <div class="b-item" onclick="switchView('profile')"><i>â—</i>Profile</div>
+  </div>
+</div>
+
+<!-- TOUR DETAIL SHEET -->
+<div id="detailSheet" class="sheet">
+  <div class="sheet-box">
+    <div style="width:36px;height:4px;background:#1E3358;border-radius:20px;margin:0 auto 14px"></div>
+    <div id="detailBody"></div>
+  </div>
+</div>
+
+<!-- JOIN SHEET - FIXED: No prompt(), proper input for WebView -->
+<div id="joinSheet" class="sheet">
+  <div class="sheet-box">
+    <div style="width:36px;height:4px;background:#1E3358;border-radius:20px;margin:0 auto 14px"></div>
+    <h3>Join Tournament</h3>
+    <p style="font-size:12px;color:#94A3B8;margin-top:4px" id="joinTourInfo">Enter your in-game details</p>
+    <div style="margin-top:14px"><input id="joinGameId" class="input" placeholder="Free Fire UID (e.g. 123456789)"></div>
+    <div style="margin-top:10px"><input id="joinGameName" class="input" placeholder="In-Game Name (e.g. RealPlayer)"></div>
+    <div style="margin-top:12px;background:#0B1426;border:1px solid #1E3358;border-radius:10px;padding:10px;font-size:11px;color:#94A3B8" id="joinFeeInfo">Entry fee will be deducted from wallet</div>
+    <button onclick="confirmJoin()" class="btn btn-gold btn-full" style="margin-top:12px">Confirm & Pay Entry Fee</button>
+    <button onclick="closeSheet('joinSheet')" class="btn btn-dark btn-full" style="margin-top:8px">Cancel</button>
+  </div>
+</div>
+
+<!-- ADD MONEY SHEET -->
+<div id="addSheet" class="sheet">
+  <div class="sheet-box">
+    <div style="width:36px;height:4px;background:#1E3358;border-radius:20px;margin:0 auto 14px"></div>
+    <h3 style="font-size:16px">Add Money</h3>
+    <p style="font-size:12px;color:#94A3B8;margin-top:4px">100% safe â€¢ Direct UPI to shubhamsehrawatoffical@oksbi â€¢ 0% fee</p>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px">
+      <button onclick="setAmt(50)" class="btn btn-dark">â‚¹50</button><button onclick="setAmt(100)" class="btn btn-dark">â‚¹100</button><button onclick="setAmt(200)" class="btn btn-dark">â‚¹200</button>
+      <button onclick="setAmt(500)" class="btn btn-dark">â‚¹500</button><button onclick="setAmt(1000)" class="btn btn-dark">â‚¹1000</button><button onclick="setAmt(2000)" class="btn btn-dark">â‚¹2000</button>
+    </div>
+    <div style="margin-top:14px"><input id="addAmt" type="number" class="input" placeholder="Enter amount (min 10)" value="100"></div>
+    <button onclick="createOrder()" class="btn btn-gold btn-full" style="margin-top:12px">Pay via UPI</button>
+    <div id="upiBox" style="display:none;margin-top:14px;background:#0B1426;border:1px solid #1E3358;border-radius:12px;padding:14px">
+      <div style="font-size:13px;font-weight:700;text-align:center">Pay â‚¹<span id="payAmtLabel">0</span> via UPI</div>
+      <div style="font-size:11px;color:#94A3B8;margin-top:4px;text-align:center">Scan QR or tap your UPI app. Money goes directly to <span style="color:#C9A86A">shubhamsehrawatoffical@oksbi</span> (0% fee).</div>
+      <div id="qrWrap" style="display:flex;justify-content:center;margin-top:12px;background:#fff;border-radius:12px;padding:12px"><div id="qrcode"></div></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">
+        <a id="btnGpay" href="#" class="btn" style="background:#fff;color:#1A73E8;border:1px solid #DADCE0;padding:10px;font-size:12px;display:flex;align-items:center;justify-content:center;gap:6px"> <span style="font-weight:800">G</span> Google Pay</a>
+        <a id="btnPhonePe" href="#" class="btn" style="background:#5F259F;color:#fff;padding:10px;font-size:12px;display:flex;align-items:center;justify-content:center;gap:6px">PhonePe</a>
+        <a id="btnPaytm" href="#" class="btn" style="background:#00BAF2;color:#fff;padding:10px;font-size:12px;display:flex;align-items:center;justify-content:center;gap:6px">Paytm</a>
+        <a id="btnBHIM" href="#" class="btn btn-dark" style="padding:10px;font-size:12px">BHIM / Any UPI</a>
+      </div>
+      <div id="qrText" style="font-size:9px;color:#475569;margin-top:8px;word-break:break-all;text-align:center;background:#0F1B2F;border-radius:8px;padding:8px"></div>
+      <div style="margin-top:12px;background:#1A2B4A;border:1px solid #1E3358;border-radius:10px;padding:10px">
+        <div style="font-size:11px;font-weight:700">ðŸ“¸ Upload Payment Screenshot for AI Verification</div>
+        <div style="font-size:10px;color:#94A3B8;margin-top:2px">Take screenshot of UPI success screen (must show Amount â‚¹<span id="aiAmt">0</span>, Date & Time, and shubhamsehrawatoffical@oksbi). AI will auto-check.</div>
+        <input type="file" id="screenshotFile" accept="image/*" class="input" style="margin-top:8px;background:#0B1426">
+        <div id="previewWrap" style="display:none;margin-top:8px"><img id="previewImg" style="width:100%;max-height:200px;object-fit:contain;border-radius:8px;border:1px solid #1E3358"></div>
+        <div style="font-size:10px;color:#F59E0B;margin-top:4px">AI checks: Amount matches, Date is today, Time within 10 mins, UPI ID correct. Fake/old screenshots rejected.</div>
+      </div>
+      <button onclick="uploadScreenshot()" id="btnUploadProof" class="btn btn-gold btn-full" style="margin-top:10px">Upload & Verify with AI</button>
+      <div style="font-size:10px;color:#64748B;margin-top:6px;text-align:center">Free AI verification - no UTR needed. Screenshot saved for manual review if AI fails.</div>
+    </div>
+    <button onclick="closeSheet('addSheet')" class="btn btn-dark btn-full" style="margin-top:10px">Close</button>
+  </div>
+</div>
+
+<!-- WITHDRAW SHEET -->
+<div id="wdSheet" class="sheet">
+  <div class="sheet-box">
+    <div style="width:36px;height:4px;background:#1E3358;border-radius:20px;margin:0 auto 14px"></div>
+    <h3>Withdraw</h3>
+    <p style="font-size:12px;color:#94A3B8;margin-top:4px">Min Rs.50 â€¢ Manual transfer within 24h to your UPI</p>
+    <div style="margin-top:14px"><input id="wdAmt" type="number" class="input" placeholder="Amount"></div>
+    <div style="margin-top:10px"><input id="wdUpi" class="input" placeholder="Your UPI ID (e.g. 9876543210@ybl)"></div>
+    <button onclick="doWithdraw()" class="btn btn-gold btn-full" style="margin-top:12px">Request Withdraw</button>
+    <button onclick="closeSheet('wdSheet')" class="btn btn-dark btn-full" style="margin-top:10px">Close</button>
+  </div>
+</div>
+
+<!-- NOTIFICATIONS SHEET -->
+<div id="notifSheet" class="sheet">
+  <div class="sheet-box">
+    <div style="width:36px;height:4px;background:#1E3358;border-radius:20px;margin:0 auto 14px"></div>
+    <h3>ðŸ”” Notifications</h3>
+    <div id="notifList" style="margin-top:12px;display:grid;gap:8px;max-height:60vh;overflow:auto"></div>
+    <button onclick="closeSheet('notifSheet')" class="btn btn-dark btn-full" style="margin-top:12px">Close</button>
+  </div>
+</div>
+
+<script>
+const API = location.origin;
+let token = localStorage.getItem('rp_token');
+let user = JSON.parse(localStorage.getItem('rp_user')||'null');
+let tours=[], curOrderId=null, homeFilter='upcoming';
+let notifInterval = null;
+
+/* ---------------------------------------------------------------------------
+   In-page toast. Android WebView answers onJsAlert without rendering a dialog,
+   so the native toast() is replaced by a real in-page notification.
+--------------------------------------------------------------------------- */
+function toast(msg, type){
+  let w=document.getElementById('toastWrap');
+  if(!w){ w=document.createElement('div'); w.id='toastWrap'; document.body.appendChild(w); }
+  const t=document.createElement('div');
+  t.className='toast'+(type?' '+type:'');
+  t.textContent=String(msg==null?'':msg);
+  w.appendChild(t);
+  setTimeout(function(){
+    t.style.transition='opacity .2s'; t.style.opacity='0';
+    setTimeout(function(){ t.remove(); },220);
+  }, 4200);
+}
+window.alert=function(msg){ toast(msg); };
+
+// Robust fetch helper for user APIs: checks response.ok, returns parsed JSON or throws
+async function apiFetchUser(url, opts={}){
+  const h = { 'Content-Type': 'application/json', ...opts.headers };
+  if(token) h.Authorization = 'Bearer ' + token;
+  const r = await fetch(url, { ...opts, headers: h });
+  if(r.status === 401){ logout(); throw new Error('Unauthorized'); }
+  if(!r.ok){ const txt = await r.text().catch(()=>''); throw new Error('HTTP ' + r.status + (txt ? ': ' + txt : '')); }
+  return r.json();
+}
+
+function showAuth(){ document.getElementById('authView').style.display='flex'; document.getElementById('appView').style.display='none'; stopNotifications(); }
+function showApp(){ document.getElementById('authView').style.display='none'; document.getElementById('appView').style.display='block'; loadWallet(); loadTournaments(); loadMy(); checkNotifications(); startNotifications(); }
+if(token && user) showApp(); else showAuth();
+
+function showRegister(){ document.getElementById('authTitle').innerText='Create Account'; document.getElementById('regFields').style.display='block'; document.getElementById('loginFields').style.display='none'; }
+function showLogin(){ document.getElementById('authTitle').innerText='Login'; document.getElementById('regFields').style.display='none'; document.getElementById('loginFields').style.display='block'; }
+function openForgot(){ document.getElementById('forgotSheet').classList.add('active'); }
+function showErr(m){ const e=document.getElementById('authErr'); e.style.display='block'; e.innerText=m; }
+
+async function sendOtp(purpose, phoneFieldId){
+  let phone;
+  if(phoneFieldId) phone=document.getElementById(phoneFieldId).value.trim();
+  else if(purpose==='register') phone=document.getElementById('rPhone').value.trim();
+  else phone=document.getElementById('rPhone').value.trim();
+  if(!phone || phone.length<10) return toast('Enter valid 10-digit phone');
+  const btn = purpose==='register' ? document.getElementById('btnSendOtp') : document.getElementById('fbtnSendOtp');
+  btn.innerText='Sending...'; btn.disabled=true;
+  try{
+    const j=await apiFetchUser(API+'/api/send-otp',{method:'POST',body:JSON.stringify({phone, purpose})});
+    if(j.error){ btn.innerText='Send OTP'; btn.disabled=false; return toast(j.error,'error'); }
+    // The server only echoes the OTP when OTP_DEBUG=true. In production it is
+    // sent by SMS; here we surface it in a dedicated in-page box, never a dialog.
+    const otpBox=document.getElementById(purpose==='register'?'regOtpInfo':'forgotOtpInfo');
+    if(otpBox){
+      if(j.otp_debug){
+        otpBox.style.display='block';
+        otpBox.textContent='Demo OTP for '+phone+': '+j.otp_debug+' (valid 5 minutes)';
+      } else {
+        otpBox.style.display='none';
+      }
+    }
+    toast(j.otp_debug ? ('Demo OTP: '+j.otp_debug) : ('OTP sent to '+phone), 'success');
+    btn.innerText='Send OTP'; btn.disabled=false;
+    if(purpose==='register') document.getElementById('rOtp').focus();
+    else document.getElementById('fOtp').focus();
+  }catch(e){ btn.innerText='Send OTP'; btn.disabled=false; toast('Failed: '+e.message); }
+}
+
+async function register(){
+  const phone=document.getElementById('rPhone').value.trim(), otp=document.getElementById('rOtp').value.trim(), username=document.getElementById('rName').value.trim(), password=document.getElementById('rPass').value, ref=document.getElementById('rRef').value.trim();
+  if(phone.length<10 || password.length<6) return showErr('Phone 10 digits, password min 6');
+  if(!otp || otp.length!==6) return showErr('Enter 6-digit OTP. Tap Send OTP first.');
+  try{
+    const j=await apiFetchUser(API+'/api/register',{method:'POST',body:JSON.stringify({phone,username,password,referral_code:ref, otp})});
+    if(j.error) return showErr(j.error);
+    token=j.token; user=j.user; localStorage.setItem('rp_token',token); localStorage.setItem('rp_user',JSON.stringify(user)); showApp();
+  }catch(e){ showErr('Registration failed: '+e.message); }
+}
+async function login(){
+  const phone=document.getElementById('lPhone').value.trim(), password=document.getElementById('lPass').value;
+  try{
+    const j=await apiFetchUser(API+'/api/login',{method:'POST',body:JSON.stringify({phone,password})});
+    if(j.error) return showErr(j.error);
+    token=j.token; user=j.user; localStorage.setItem('rp_token',token); localStorage.setItem('rp_user',JSON.stringify(user)); showApp();
+  }catch(e){ showErr('Login failed: '+e.message); }
+}
+async function resetPassword(){
+  const phone=document.getElementById('fPhone').value.trim(), otp=document.getElementById('fOtp').value.trim(), np=document.getElementById('fNewPass').value;
+  if(!otp || otp.length!==6) return toast('Enter OTP');
+  try{
+    const j=await apiFetchUser(API+'/api/reset-password',{method:'POST',body:JSON.stringify({phone, otp, new_password:np})});
+    toast(j.error||j.message); if(j.success) closeSheet('forgotSheet');
+  }catch(e){ toast('Failed: '+e.message); }
+}
+function logout(){ stopNotifications(); localStorage.removeItem('rp_token'); localStorage.removeItem('rp_user'); showAuth(); }
+function authH(){ return {Authorization:'Bearer '+token,'Content-Type':'application/json'}; }
+
+async function loadTournaments(force){
+  try {
+    const data=await apiFetchUser(API+'/api/tournaments?_t='+Date.now());
+    tours=data; renderTours();
+  } catch(e){ console.log('loadTournaments failed',e); }
+}
+function renderTours(){
+  const list = tours.filter(t=>t.status===homeFilter);
+  const el=document.getElementById('tList');
+  if(!list.length) el.innerHTML='<div style="text-align:center;padding:30px;color:#64748B">No '+homeFilter+' tournaments<br><span style="font-size:11px">Pull to refresh or tap â†»</span></div>';
+  else el.innerHTML=list.map(t=>{
+    const pct=Math.min(100, Math.round((t.slots_joined/t.slots_total)*100));
+    return `<div class="t-card" onclick="openDetail(${t.id})">
+      <div class="t-head"><div class="t-icon">ðŸŽ®</div><div class="t-title"><h3>${t.title}</h3><p>${t.game} â€¢ ${t.match_type} â€¢ ${t.map}</p></div><div style="margin-left:auto;position:relative;z-index:1"><span class="badge" style="${t.status==='upcoming'?'background:rgba(59,130,246,0.15);color:#60A5FA;border-color:rgba(59,130,246,0.25)':t.status==='ongoing'?'background:rgba(16,185,129,0.15);color:#34D399;border-color:rgba(16,185,129,0.25)':'background:rgba(148,163,184,0.15);color:#94A3B8'}">${t.status}</span></div></div>
+      <div class="t-body">
+        <div class="t-stats"><div><div class="k">Entry</div><div class="v">â‚¹${t.entry_fee}</div></div><div><div class="k">Prize</div><div class="v gold">â‚¹${t.prize_pool}</div></div><div><div class="k">Kill</div><div class="v">â‚¹${t.per_kill}</div></div></div>
+        <div class="meta"><span>â± ${t.match_time}</span><span>ðŸ‘¥ ${t.slots_joined}/${t.slots_total}</span></div>
+        <div class="progress"><i style="width:${pct}%"></i></div>
+        <div style="display:flex;gap:8px"><button class="btn btn-gold" style="flex:1;padding:10px">${t.status==='upcoming'?'Join Now':'View'}</button><button class="btn btn-dark" style="padding:10px 14px">Details</button></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+function filterHome(f,el){ homeFilter=f; document.querySelectorAll('.nav-tab').forEach(x=>x.classList.remove('active')); el.classList.add('active'); renderTours(); }
+
+let currentJoinId=null;
+async function openDetail(id){
+  let t, members;
+  try {
+    t = tours.find(x=>x.id===id);
+    if(!t){
+      const r = await fetch(API+'/api/tournaments/'+id);
+      if(!r.ok) throw new Error('Tournament not found');
+      t = await r.json();
+    }
+    const mr = await fetch(API+'/api/tournaments/'+id+'/members');
+    if(!mr.ok) throw new Error('Failed to load members');
+    members = await mr.json();
+    if(!Array.isArray(members)) members = [];
+  } catch(e){
+    console.log('openDetail failed', e.message);
+    toast('Failed to load tournament details: ' + e.message);
+    return;
+  }
+  const box=document.getElementById('detailBody');
+  const isUpcoming=t.status==='upcoming';
+  box.innerHTML=`
+    <h3 style="font-size:16px">${t.title}</h3><p style="font-size:12px;color:#94A3B8;margin-top:4px">${t.game} â€¢ ${t.match_type} â€¢ ${t.map} â€¢ ${t.match_time}</p>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px">
+      <div class="card" style="padding:10px;text-align:center"><div style="font-size:10px;color:#64748B">ENTRY</div><div style="font-weight:700;margin-top:4px">â‚¹${t.entry_fee||0}</div></div>
+      <div class="card" style="padding:10px;text-align:center"><div style="font-size:10px;color:#64748B">PRIZE</div><div style="font-weight:700;color:#C9A86A;margin-top:4px">â‚¹${t.prize_pool||0}</div></div>
+      <div class="card" style="padding:10px;text-align:center"><div style="font-size:10px;color:#64748B">PER KILL</div><div style="font-weight:700;margin-top:4px">â‚¹${t.per_kill||0}</div></div>
+    </div>
+    ${t.room_id ? `<div style="margin-top:12px;background:#0B1426;border:1px solid #C9A86A;border-radius:12px;padding:12px"><div style="font-size:11px;color:#C9A86A;font-weight:700">ROOM DETAILS (Joined users only)</div><div style="font-size:14px;font-weight:700;margin-top:6px">ID: ${t.room_id}</div><div style="font-size:14px;font-weight:700">Pass: ${t.room_password}</div></div>` : t.status==='upcoming' ? `<div style="margin-top:12px;background:#0B1426;border:1px solid #1E3358;border-radius:10px;padding:10px;font-size:11px;color:#94A3B8">Room ID and password are released by the admin to joined players before the match.</div>` : ''}
+    <button onclick="openJoinSheet(${t.id}, ${t.entry_fee||0})" class="btn btn-gold btn-full" style="margin-top:14px">${isUpcoming ? `Join Tournament - â‚¹${t.entry_fee||0}` : 'View Members'}</button>
+    <div style="margin-top:14px"><div style="font-size:12px;font-weight:600">Joined: ${members.length}/${t.slots_total||0}</div><div style="margin-top:8px;display:grid;gap:6px;max-height:160px;overflow:auto">${members.map(m=>`<div style="background:#0F1B2F;border:1px solid #1E3358;border-radius:8px;padding:8px;font-size:12px;display:flex;justify-content:space-between"><span>${m.phone||m.username||'Unknown'}</span><span style="color:#94A3B8">${m.game_id||'-'}</span></div>`).join('') || '<div style="font-size:12px;color:#64748B">No players yet</div>'}</div></div>
+    <button onclick="closeSheet('detailSheet')" class="btn btn-dark btn-full" style="margin-top:12px">Close</button>
+  `;
+  document.getElementById('detailSheet').classList.add('active');
+}
+
+function openJoinSheet(id, fee){
+  const t=tours.find(x=>x.id===id);
+  if(!t || t.status!=='upcoming') return toast('Only upcoming tournaments can be joined');
+  currentJoinId=id;
+  document.getElementById('joinTourInfo').innerText=`${t.title} - Entry â‚¹${fee} will be deducted from wallet`;
+  document.getElementById('joinFeeInfo').innerText=`Wallet balance: ${document.getElementById('wBal').innerText} - Entry fee â‚¹${fee}`;
+  document.getElementById('joinGameId').value='';
+  document.getElementById('joinGameName').value='';
+  closeSheet('detailSheet');
+  document.getElementById('joinSheet').classList.add('active');
+}
+async function confirmJoin(){
+  const game_id=document.getElementById('joinGameId').value.trim();
+  const game_name=document.getElementById('joinGameName').value.trim();
+  if(!game_id) return toast('Enter Free Fire UID');
+  if(!currentJoinId) return toast('No tournament selected');
+  const fullId = game_name ? game_id + ' (' + game_name + ')' : game_id;
+  try{
+    const r=await apiFetchUser(API+'/api/tournaments/'+currentJoinId+'/join',{method:'POST',body:JSON.stringify({game_id: fullId})});
+    toast(r.error||r.message); if(r.success){ closeSheet('joinSheet'); closeSheet('detailSheet'); loadWallet(); loadTournaments(); loadMy(); }
+  }catch(e){ toast('Failed: '+e.message); }
+}
+async function joinTour(id){
+  // Legacy fallback for old calls - redirect to new sheet
+  const t=tours.find(x=>x.id===id);
+  openJoinSheet(id, t ? t.entry_fee : 0);
+}
+
+function switchView(v){
+  document.querySelectorAll('.view').forEach(x=>x.classList.remove('active'));
+  const el=document.getElementById('view-'+v);
+  if(el) el.classList.add('active');
+  document.querySelectorAll('.b-item').forEach((el,i)=>{
+    const names=['home','contests','leaderboard','wallet','profile'];
+    el.classList.toggle('active', names[i]===v);
+  });
+  if(v==='wallet') loadWallet();
+  if(v==='contests') loadMy();
+  if(v==='profile') loadProfile();
+  if(v==='home'){ loadTournaments(); startNotifications(); } else stopNotifications();
+  if(v==='leaderboard') loadLeaderboard();
+  window.scrollTo(0,0);
+}
+async function loadLeaderboard(){
+  try{
+    const rows=await apiFetchUser(API+'/api/leaderboard');
+    const body=document.getElementById('lbBody');
+    if(!rows.length) body.innerHTML='<tr><td colspan=5 style="text-align:center;color:#64748B;padding:20px">No rankings yet</td></tr>';
+    else body.innerHTML=rows.map((r,i)=>`
+      <tr style="border-bottom:1px solid rgba(30,51,88,0.6)"><td style="padding:10px;font-weight:700">#${i+1}</td><td style="padding:10px"><div style="font-weight:600">${r.username||'Player'}</div></td><td style="padding:10px;color:#C9A86A;font-weight:700">â‚¹${Number(r.total_winnings).toFixed(0)}</td><td style="padding:10px">${r.total_kills}</td><td style="padding:10px">${r.tournaments_played}</td></tr>
+    `).join('');
+  }catch(e){ console.log('loadLeaderboard failed', e.message); }
+}
+function startNotifications(){ /* polling removed for Firestore: refresh on open/foreground */ }
+function stopNotifications(){ }
+async function openNotifications(){
+  document.getElementById('notifSheet').classList.add('active');
+  try{
+    const rows=await apiFetchUser(API+'/api/notifications');
+    const el=document.getElementById('notifList');
+    if(!rows.length) el.innerHTML='<div style="text-align:center;color:#64748B;padding:20px">No notifications</div>';
+    else el.innerHTML=rows.map(n=>`
+    <div style="background:#0B1426;border:1px solid #1E3358;border-radius:10px;padding:12px"><div style="font-weight:600;font-size:13px">${n.title}</div><div style="font-size:12px;color:#94A3B8;margin-top:4px">${n.message}</div><div style="font-size:10px;color:#64748B;margin-top:6px">${n.created_at}</div></div>
+  `).join('');
+    document.getElementById('notifCount').style.display='none';
+    localStorage.setItem('rp_last_notif', Date.now());
+  }catch(e){ console.log('openNotifications failed', e.message); }
+}
+async function checkNotifications(){
+  if(!token) return;
+  try{
+    const rows=await apiFetchUser(API+'/api/notifications');
+    const last=localStorage.getItem('rp_last_notif')||0;
+    const unread=rows.filter(r=>{ const t=new Date(r.created_at); return !isNaN(t.getTime()) && t.getTime() > last; }).length;
+    const badge=document.getElementById('notifCount');
+    if(unread>0){ badge.innerText=unread; badge.style.display='block'; } else badge.style.display='none';
+  } catch(e){}
+}
+
+async function loadWallet(){
+  try{
+    const r=await apiFetchUser(API+'/api/my/wallet');
+    const bal=r.balance||0;
+    const fmt = (n)=> 'â‚¹'+Number(n).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2});
+    document.getElementById('wBal').innerText = 'â‚¹'+Number(bal).toLocaleString('en-IN');
+    document.getElementById('wBig').innerText = fmt(bal);
+    document.getElementById('txList').innerHTML=(r.tx||[]).map(t=>`
+      <div style="background:#111E36;border:1px solid #1E3358;border-radius:10px;padding:10px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+        <div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t.type==='credit'?'Added Money':'Entry Fee'} ${t.status!=='success'? '('+t.status+')':''}</div><div style="font-size:10px;color:#64748B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t.created_at} â€¢ ${t.method} ${t.utr? 'â€¢ UTR '+t.utr:''}</div></div>
+        <div style="font-weight:700;color:${t.type==='credit'?'#10B981':'#EF4444'};white-space:nowrap">${t.type==='credit'?'+':'-'}â‚¹${Number(t.amount).toLocaleString('en-IN')}</div>
+      </div>
+    `).join('') || '<div style="font-size:12px;color:#64748B">No transactions</div>';
+    const w=await apiFetchUser(API+'/api/my/withdraws');
+    document.getElementById('wdList').innerHTML=w.map(x=>`
+      <div style="background:#111E36;border:1px solid #1E3358;border-radius:10px;padding:10px;display:flex;justify-content:space-between;gap:8px">
+        <div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Withdraw â‚¹${Number(x.amount).toLocaleString('en-IN')} â†’ ${x.upi_id}</div><div style="font-size:10px;color:#64748B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${x.created_at} â€¢ ${x.status} ${x.admin_txn_id? 'â€¢ '+x.admin_txn_id:''}</div></div>
+        <span class="badge" style="${x.status==='pending'?'background:rgba(245,158,11,0.15);color:#F59E0B':'background:rgba(16,185,129,0.15);color:#10B981'};height:fit-content;white-space:nowrap">${x.status}</span>
+      </div>
+    `).join('') || '<div style="font-size:12px;color:#64748B">No withdraws</div>';
+    document.getElementById('pBal').innerText = fmt(bal);
+  }catch(e){ console.log('loadWallet failed', e.message); }
+}
+
+async function loadMy(){
+  try{
+    const data=await apiFetchUser(API+'/api/my/contests');
+    const el=document.getElementById('myList');
+    if(!data.length) el.innerHTML='<div style="text-align:center;padding:30px;color:#64748B">No contests joined yet<br><span style="font-size:11px">Join from Home</span></div>';
+    else el.innerHTML=data.map(t=>`
+      <div class="t-card" onclick="openDetail(${t.id})">
+        <div class="t-head"><div class="t-icon">âœ“</div><div class="t-title"><h3>${t.title}</h3><p>${t.game} â€¢ ${t.map} â€¢ Joined as ${t.game_id}</p></div><span class="badge" style="margin-left:auto;position:relative;z-index:1;background:rgba(16,185,129,0.15);color:#34D399">${t.status}</span></div>
+        <div class="t-body"><div style="font-size:11px;color:#94A3B8">Match: ${t.match_time} â€¢ Entry â‚¹${t.entry_fee} â€¢ Prize â‚¹${t.prize_pool}</div></div>
+      </div>
+    `).join('');
+  }catch(e){ console.log('loadMy failed', e.message); }
+}
+
+function loadProfile(){
+  document.getElementById('pPhone').innerText=user.phone;
+  document.getElementById('pAvatar').innerText=user.phone.slice(-2);
+  document.getElementById('pRef').innerText='Referral code: '+(user.referral_code||'â€”');
+  document.getElementById('myRef').innerText=user.referral_code||'â€”';
+  document.getElementById('uInstalled').innerText='1.0 (code 1)';
+  document.getElementById('uAvailable').innerText='â€”';
+  document.getElementById('uStatus').innerText='';
+}
+
+// Refresh website content without cache (web update, no APK needed)
+async function refreshWebsite(){
+  const btn=document.querySelector('button[onclick="refreshWebsite()"]');
+  const status=document.getElementById('uStatus');
+  const orig=btn.innerText;
+  btn.innerText='Refreshing...'; btn.disabled=true;
+  status.innerText='';
+  try{
+    // Bypass cache by appending a cache-busting query param and reloading
+    location.href = location.origin + location.pathname + '?v=' + Date.now();
+  }catch(e){
+    status.innerText='Refresh failed: '+e.message;
+    btn.innerText=orig; btn.disabled=false;
+  }
+}
+
+// Check for native APK update via backend
+async function checkAppUpdate(){
+  const status=document.getElementById('uStatus');
+  const avail=document.getElementById('uAvailable');
+  status.innerText='Checking...';
+  avail.innerText='â€”';
+  try{
+    const r=await fetch(API+'/api/update-check?app=user&versionCode=1',{cache:'no-store'});
+    const j=await r.json();
+    if(j.error){ status.innerText='Error: '+j.error; return; }
+    if(j.updateAvailable){
+      avail.innerText=j.versionName+' (code '+j.availableVersionCode+')';
+      status.innerText='Update available. Tap Download & Install below.';
+      // Show download button
+      let dlBtn=document.getElementById('uDlBtn');
+      if(!dlBtn){
+        dlBtn=document.createElement('button');
+        dlBtn.id='uDlBtn';
+        dlBtn.innerText='Download & Install Update';
+        dlBtn.className='btn btn-gold';
+        dlBtn.style.width='100%';
+        dlBtn.style.fontSize='11px';
+        dlBtn.style.padding='8px';
+        dlBtn.onclick=()=>downloadAndInstallApk(j.apkUrl, j.apkSha256, j.app);
+        const uCard=document.querySelector('#view-profile .card:nth-child(3)');
+        uCard.appendChild(dlBtn);
+      }
+    } else {
+      avail.innerText=j.versionName+' (code '+j.availableVersionCode+')';
+      status.innerText='App is up to date.';
+      const dlBtn=document.getElementById('uDlBtn');
+      if(dlBtn) dlBtn.remove();
+    }
+  }catch(e){ status.innerText='Check failed: '+e.message; }
+}
+
+// Download APK and trigger native install via Android JS interface
+async function downloadAndInstallApk(apkUrl, apkSha256, appName){
+  const status=document.getElementById('uStatus');
+  const prog=document.getElementById('uProgress');
+  const progBar=document.getElementById('uProgressBar');
+  status.innerText='Downloading...';
+  prog.style.display='block';
+  progBar.style.width='0%';
+  try{
+    // Notify Android to download and install the APK
+    if(window.ReallyPlayUpdate && window.ReallyPlayUpdate.downloadAndInstall){
+      window.ReallyPlayUpdate.downloadAndInstall(apkUrl, apkSha256, appName);
+      status.innerText='Installation started. Check notifications.';
+    } else {
+      // Fallback: open APK URL in browser
+      window.location.href = apkUrl;
+    }
+  }catch(e){ status.innerText='Download failed: '+e.message; prog.style.display='none'; }
+}
+
+function openAddMoney(){ document.getElementById('addSheet').classList.add('active'); }
+function openWithdraw(){ document.getElementById('wdSheet').classList.add('active'); }
+function closeSheet(id){ document.getElementById(id).classList.remove('active'); }
+function setAmt(v){ document.getElementById('addAmt').value=v; }
+
+async function createOrder(){
+  const amt=+document.getElementById('addAmt').value;
+  if(!amt || amt<10) return toast('Min Rs.10');
+  try{
+    const j=await apiFetchUser(API+'/api/wallet/create-order',{method:'POST',body:JSON.stringify({amount:amt})});
+    if(j.error) return toast(j.error);
+    curOrderId=j.order_id;
+    document.getElementById('upiBox').style.display='block';
+    document.getElementById('payAmtLabel').innerText=amt;
+    document.getElementById('aiAmt').innerText=amt;
+    document.getElementById('qrText').innerText=j.qr_string;
+    const upi = j.qr_string;
+    document.getElementById('btnBHIM').href = upi;
+    document.getElementById('btnGpay').href = upi.replace('upi://pay','tez://upi/pay');
+    document.getElementById('btnPhonePe').href = upi.replace('upi://pay','phonepe://pay');
+    document.getElementById('btnPaytm').href = upi.replace('upi://pay','paytmmp://pay');
+    document.getElementById('qrcode').innerHTML='';
+    new QRCode(document.getElementById('qrcode'), {text: upi, width: 160, height: 160, correctLevel: QRCode.CorrectLevel.M});
+  }catch(e){ toast('Failed: '+e.message); }
+}
+// Preview screenshot before upload
+document.getElementById('screenshotFile')?.addEventListener('change', (e)=>{
+  const file=e.target.files[0];
+  if(!file) return;
+  const reader=new FileReader();
+  reader.onload=(ev)=>{
+    document.getElementById('previewImg').src=ev.target.result;
+    document.getElementById('previewWrap').style.display='block';
+  };
+  reader.readAsDataURL(file);
+});
+async function uploadScreenshot(){
+  if(!curOrderId) return toast('Create order first and pay via UPI');
+  const file=document.getElementById('screenshotFile').files[0];
+  if(!file) return toast('Select payment screenshot first');
+  const fd=new FormData();
+  fd.append('order_id', curOrderId);
+  fd.append('screenshot', file);
+  const btn=document.getElementById('btnUploadProof');
+  if(btn){ btn.innerText='Verifying with AI...'; btn.disabled=true; }
+  try{
+    const r=await fetch(API+'/api/wallet/upload-screenshot',{method:'POST',headers:{Authorization:'Bearer '+token},body:fd});
+    if(r.status===401){ logout(); throw new Error('Unauthorized'); }
+    if(!r.ok){ const txt=await r.text().catch(()=>''); throw new Error('HTTP '+r.status+(txt?': '+txt:'')); }
+    const j=await r.json();
+    toast(j.error||j.message);
+    if(j.success && j.auto_verified){
+      closeSheet('addSheet');
+      document.getElementById('screenshotFile').value='';
+      document.getElementById('previewWrap').style.display='none';
+      loadWallet();
+    } else if(j.pending){
+      toast('Screenshot saved for manual review - admin will verify within 10 mins. You can also try clearer screenshot.');
+    }
+  } catch(e){ toast('Upload failed: '+e.message); }
+  if(btn){ btn.innerText='Upload & Verify with AI'; btn.disabled=false; }
+}
+// Keep old verify for backward compat
+async function verifyOrder(){ return uploadScreenshot(); }
+async function doWithdraw(){
+  const amount=+document.getElementById('wdAmt').value, upi_id=document.getElementById('wdUpi').value.trim();
+  if(!amount || !upi_id) return toast('Fill amount and UPI ID');
+  try{
+    const j=await apiFetchUser(API+'/api/wallet/withdraw',{method:'POST',body:JSON.stringify({amount,upi_id})});
+    toast(j.error||j.message); if(j.success){ closeSheet('wdSheet'); loadWallet(); }
+  }catch(e){ toast('Failed: '+e.message); }
+}
+function copyRef(){ navigator.clipboard.writeText(user.referral_code); toast('Copied: '+user.referral_code); }
+document.querySelectorAll('.sheet').forEach(s=>s.addEventListener('click',e=>{ if(e.target===s) s.classList.remove('active'); }));
+// Firestore cost control: no polling. Refresh when the app returns to the foreground.
+document.addEventListener('visibilitychange', ()=>{
+  if(document.visibilityState!=='visible' || !token) return;
+  checkNotifications();
+  if(document.getElementById('view-home').classList.contains('active')) loadTournaments();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+rules_version = '2';
+
+// The server (firebase-admin) bypasses these rules. Clients never talk to
+// Firestore, so every direct client read and write is denied.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

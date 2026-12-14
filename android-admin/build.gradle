@@ -1,0 +1,13 @@
+// Top-level build file - Real Play User (com.realplay.user)
+// To build APK: Open this folder in Android Studio -> Build -> Make Project -> Build APK
+buildscript {
+    ext.kotlin_version = '1.9.0'
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.1.0'
+    }
+}
+allprojects { repositories { google(); mavenCentral() } }
