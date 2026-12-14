@@ -45,6 +45,16 @@ function isoDate(d) {
   const x = new Date(d);
   return isNaN(x.getTime()) ? null : x.toISOString();
 }
+// Timestamp.fromDate() throws an opaque "seconds is not a valid integer" on an
+// Invalid Date, which surfaced to the admin UI as a generic 500 "Database error".
+// Reject unparseable match times with a clear 400 instead.
+function parseMatchTime(value) {
+  const d = new Date(value);
+  if (isNaN(d.getTime())) {
+    throw new RepoError('INVALID_MATCH_TIME', 'Invalid match time. Use YYYY-MM-DD HH:MM:SS.', 400);
+  }
+  return d;
+}
 
 function randCode() {
   return 'PC' + Math.random().toString(36).substring(2, 6).toUpperCase();
@@ -753,7 +763,7 @@ class Repo {
       perKill: Number(data.per_kill || 0),
       maxPlayers: Number(data.slots_total || 48),
       joinedCount: 0,
-      startTime: new Date(data.match_time || Date.now()),
+      startTime: data.match_time ? parseMatchTime(data.match_time) : new Date(),
       status: data.status || 'upcoming',
       bannerUrl: data.image_url || null,
       rules: data.rules || '',
@@ -782,7 +792,7 @@ class Repo {
       prizePool: Number(data.prize_pool || 0),
       perKill: Number(data.per_kill || 0),
       maxPlayers: Number(data.slots_total || 0),
-      startTime: data.match_time ? new Date(data.match_time) : cur.startTime,
+      startTime: data.match_time ? parseMatchTime(data.match_time) : cur.startTime,
       status: data.status || cur.status,
       roomId: data.room_id || '',
       roomPassword: data.room_password || '',

@@ -1,5 +1,6 @@
 package com.realplay.user;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Activity;
@@ -13,21 +14,26 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.webkit.WebChromeClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ProgressBar;
 
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 
 import java.io.File;
@@ -40,9 +46,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
 // Real Play - User App WebView Wrapper
-// Loads user-app from backend or local asset
-// For production: change URL to your hosted domain (e.g., https://yourdomain.com/user/)
-// For local test: http://YOUR_PC_IP:3000/user/
+// Loads the hosted user app. The Render free tier can sleep, so the error
+// screen waits and retries for up to 90 seconds before asking for a tap.
 
 public class MainActivity extends Activity {
     private WebView webView;
@@ -50,8 +55,23 @@ public class MainActivity extends Activity {
     private Button retryButton;
     private FrameLayout container;
 
-    private static final String HOME_URL = "http://192.168.31.221:3000/user/";
+    private static final String HOME_URL = "https://realplay-5cui.onrender.com/user/";
     private static final int REQUEST_INSTALL_PACKAGES = 1001;
+    private static final int REQUEST_FILE_CHOOSER = 1002;
+    private static final int REQUEST_CAMERA_PERMISSION = 1003;
+    private static final long WAKE_TIMEOUT_MS = 90000L;
+    private static final long WAKE_RETRY_DELAY_MS = 4000L;
+
+    private ValueCallback<Uri[]> filePathCallback;
+    private Uri cameraImageUri;
+    private boolean cameraPermissionAsked = false;
+
+    private boolean waking = false;
+    private boolean wakeTimedOut = false;
+    private boolean mainFrameError = false;
+    private long wakeStartedAt = 0L;
+    private int wakeAttempts = 0;
+    private final Handler wakeHandler = new Handler(Looper.getMainLooper());
 
     // JavaScript interface exposed to the WebView for native update operations
     @SuppressLint("JavascriptInterface")
@@ -82,6 +102,20 @@ public class MainActivity extends Activity {
         }
     }
 
+    private final Runnable startWakeAttempt = new Runnable() {
+        @Override
+        public void run() {
+            if (!waking) return;
+            if (System.currentTimeMillis() - wakeStartedAt >= WAKE_TIMEOUT_MS || wakeAttempts >= 20) {
+                showWakeTimeout();
+                return;
+            }
+            wakeAttempts++;
+            mainFrameError = false;
+            webView.loadUrl(HOME_URL);
+        }
+    };
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -109,8 +143,7 @@ public class MainActivity extends Activity {
         retryButton.setVisibility(View.GONE);
         retryButton.setOnClickListener(v -> {
             retryButton.setVisibility(View.GONE);
-            loadingBar.setVisibility(View.VISIBLE);
-            webView.loadUrl(HOME_URL);
+            beginWaking();
         });
         container.addView(retryButton, lp);
 
@@ -144,6 +177,24 @@ public class MainActivity extends Activity {
                 result.confirm(defaultValue);
                 return true;
             }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             WebChromeClient.FileChooserParams params) {
+                if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+                filePathCallback = callback;
+                cameraImageUri = null;
+
+                if (ContextCompat.checkSelfPermission(MainActivity.this, Manifest.permission.CAMERA)
+                        != PackageManager.PERMISSION_GRANTED && !cameraPermissionAsked) {
+                    cameraPermissionAsked = true;
+                    ActivityCompat.requestPermissions(MainActivity.this,
+                            new String[]{Manifest.permission.CAMERA}, REQUEST_CAMERA_PERMISSION);
+                    return true;
+                }
+                openImageChooser();
+                return true;
+            }
         });
 
         webView.setWebViewClient(new WebViewClient() {
@@ -164,13 +215,21 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
-                loadingBar.setVisibility(View.VISIBLE);
-                retryButton.setVisibility(View.GONE);
+                if (!waking) {
+                    loadingBar.setVisibility(View.VISIBLE);
+                    retryButton.setVisibility(View.GONE);
+                }
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                if (waking) {
+                    if (!mainFrameError && url != null && url.startsWith(HOME_URL)) {
+                        stopWaking();
+                    }
+                    return;
+                }
                 loadingBar.setVisibility(View.GONE);
                 retryButton.setVisibility(View.GONE);
             }
@@ -179,18 +238,25 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request != null && request.isForMainFrame()) {
-                    loadingBar.setVisibility(View.GONE);
-                    retryButton.setVisibility(View.VISIBLE);
+                    handleMainFrameError();
                 }
             }
 
             @Override
             public void onReceivedError(WebView view, int errorCode, String description, String failingUrl) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-                    if (failingUrl != null && failingUrl.equals(HOME_URL)) {
-                        loadingBar.setVisibility(View.GONE);
-                        retryButton.setVisibility(View.VISIBLE);
+                    if (failingUrl != null && failingUrl.startsWith(HOME_URL)) {
+                        handleMainFrameError();
                     }
+                }
+            }
+
+            @TargetApi(Build.VERSION_CODES.M)
+            @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse errorResponse) {
+                if (request != null && request.isForMainFrame()
+                        && errorResponse != null && errorResponse.getStatusCode() >= 500) {
+                    handleMainFrameError();
                 }
             }
         });
@@ -202,6 +268,122 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (webView.canGoBack()) webView.goBack();
         else super.onBackPressed();
+    }
+
+    private void handleMainFrameError() {
+        if (!waking) {
+            beginWaking();
+            return;
+        }
+        mainFrameError = true;
+        wakeHandler.removeCallbacks(startWakeAttempt);
+        if (System.currentTimeMillis() - wakeStartedAt >= WAKE_TIMEOUT_MS || wakeAttempts >= 20) {
+            showWakeTimeout();
+        } else {
+            wakeHandler.postDelayed(startWakeAttempt, WAKE_RETRY_DELAY_MS);
+        }
+    }
+
+    private void beginWaking() {
+        if (waking) return;
+        waking = true;
+        wakeTimedOut = false;
+        mainFrameError = false;
+        wakeStartedAt = System.currentTimeMillis();
+        wakeAttempts = 0;
+        wakeHandler.removeCallbacksAndMessages(null);
+
+        loadingBar.setVisibility(View.VISIBLE);
+        retryButton.setText("Waking up server, please wait...");
+        retryButton.setEnabled(false);
+        retryButton.setVisibility(View.VISIBLE);
+
+        webView.loadUrl("about:blank");
+        wakeHandler.postDelayed(startWakeAttempt, 2000L);
+    }
+
+    private void stopWaking() {
+        waking = false;
+        wakeTimedOut = false;
+        mainFrameError = false;
+        wakeHandler.removeCallbacksAndMessages(null);
+        loadingBar.setVisibility(View.GONE);
+        retryButton.setEnabled(true);
+        retryButton.setText("Retry");
+        retryButton.setVisibility(View.GONE);
+    }
+
+    private void showWakeTimeout() {
+        waking = false;
+        wakeTimedOut = true;
+        wakeHandler.removeCallbacksAndMessages(null);
+        loadingBar.setVisibility(View.GONE);
+        retryButton.setText("Server is taking too long. Tap to retry");
+        retryButton.setEnabled(true);
+        retryButton.setVisibility(View.VISIBLE);
+    }
+
+    private void openImageChooser() {
+        if (filePathCallback == null) return;
+
+        Intent gallery = new Intent(Intent.ACTION_GET_CONTENT);
+        gallery.addCategory(Intent.CATEGORY_OPENABLE);
+        gallery.setType("image/*");
+        Intent chooser = Intent.createChooser(gallery, "Select image");
+
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                == PackageManager.PERMISSION_GRANTED) {
+            Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            if (camera.resolveActivity(getPackageManager()) != null) {
+                try {
+                    File photo = File.createTempFile("realplay_", ".jpg", getCacheDir());
+                    cameraImageUri = FileProvider.getUriForFile(this,
+                            "com.realplay.user.updateprovider", photo);
+                    camera.putExtra(MediaStore.EXTRA_OUTPUT, cameraImageUri);
+                    camera.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{camera});
+                } catch (Exception ignored) {
+                    cameraImageUri = null;
+                }
+            }
+        }
+
+        try {
+            startActivityForResult(chooser, REQUEST_FILE_CHOOSER);
+        } catch (Exception e) {
+            if (filePathCallback != null) filePathCallback.onReceiveValue(null);
+            filePathCallback = null;
+            cameraImageUri = null;
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQUEST_FILE_CHOOSER) {
+            Uri[] result = null;
+            if (resultCode == RESULT_OK) {
+                if (data != null && data.getData() != null) {
+                    result = new Uri[]{data.getData()};
+                } else if (cameraImageUri != null) {
+                    result = new Uri[]{cameraImageUri};
+                }
+            }
+            if (filePathCallback != null) filePathCallback.onReceiveValue(result);
+            filePathCallback = null;
+            cameraImageUri = null;
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == REQUEST_CAMERA_PERMISSION) {
+            openImageChooser();
+            return;
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
     // Download APK from URL to app cache directory

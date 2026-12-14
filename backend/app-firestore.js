@@ -24,8 +24,8 @@ const USER_TOKEN_TTL = process.env.USER_TOKEN_TTL || '7d';
 const ADMIN_TOKEN_TTL = process.env.ADMIN_TOKEN_TTL || '12h';
 
 const APP_VERSIONS = {
-  user: { versionCode: 2, versionName: '1.1', apkFile: 'RealPlay-User.apk', packageId: 'com.realplay.user' },
-  admin: { versionCode: 2, versionName: '1.1', apkFile: 'RealPlay-Admin.apk', packageId: 'com.realplay.admin' },
+  user: { versionCode: 4, versionName: '1.3', apkFile: 'RealPlay-User.apk', packageId: 'com.realplay.user' },
+  admin: { versionCode: 4, versionName: '1.3', apkFile: 'RealPlay-Admin.apk', packageId: 'com.realplay.admin' },
 };
 
 const downloadDir = path.join(__dirname, '..', 'downloads');

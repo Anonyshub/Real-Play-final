@@ -17,6 +17,7 @@ firebase-service-account*.json
 service-account*.json
 google-services*.json
 keystore.properties
+local.properties
 android/.gradle/
 android/build/
 android/app/build/

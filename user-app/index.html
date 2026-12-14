@@ -1,9 +1,9 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
-<title>Real Play - Play â€¢ Compete â€¢ Win</title>
+<title>Real Play - Play • Compete • Win</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
@@ -77,9 +77,9 @@ button{font-family:inherit}
 <!-- LOGIN -->
 <div id="authView" class="login-wrap">
   <div class="login-card">
-    <div style="display:flex;justify-content:center"><div class="logo"><div class="logo-mark" style="width:48px;height:48px;font-size:18px">RP</div><div class="logo-text"><h1 style="font-size:18px">Real Play</h1><p>Play â€¢ Compete â€¢ Win</p></div></div></div>
+    <div style="display:flex;justify-content:center"><div class="logo"><div class="logo-mark" style="width:48px;height:48px;font-size:18px">RP</div><div class="logo-text"><h1 style="font-size:18px">Real Play</h1><p>Play • Compete • Win</p></div></div></div>
     <h2 id="authTitle">Create Account</h2>
-    <p class="sub">50,000+ tournaments â€¢ Instant UPI withdraw</p>
+    <p class="sub">50,000+ tournaments • Instant UPI withdraw</p>
     <div id="regFields">
       <div style="margin-bottom:10px"><input id="rPhone" class="input" placeholder="Phone number (10 digits)"></div>
       <div style="display:flex;gap:8px;margin-bottom:10px"><input id="rOtp" class="input input-otp" placeholder="Enter 6-digit OTP" maxlength="6" style="flex:1"><button onclick="sendOtp('register')" id="btnSendOtp" class="btn btn-dark" style="white-space:nowrap;padding:13px 14px;font-size:12px">Send OTP</button></div>
@@ -121,10 +121,10 @@ button{font-family:inherit}
   <div class="topbar">
     <div class="logo"><div class="logo-mark">RP</div><div class="logo-text"><h1>Real Play</h1><p>Premium Esports</p></div></div>
     <div style="display:flex;gap:8px;align-items:center">
-      <button onclick="openNotifications()" class="btn btn-dark" style="padding:6px 10px;font-size:14px;position:relative">ðŸ””<span id="notifCount" style="position:absolute;top:-4px;right:-4px;background:#EF4444;color:#fff;font-size:9px;padding:1px 4px;border-radius:10px;display:none">0</span></button>
-      <button onclick="loadTournaments(true)" class="btn btn-dark" style="padding:6px 10px;font-size:11px">â†»</button>
-      <button onclick="refreshWebsite()" class="btn btn-dark" style="padding:6px 10px;font-size:11px" title="Refresh website content">ðŸ”„</button>
-      <div class="wallet-pill" onclick="switchView('wallet')"><span>â‚¹</span> <span id="wBal">â‚¹0</span></div>
+      <button onclick="openNotifications()" class="btn btn-dark" style="padding:6px 10px;font-size:14px;position:relative">🔔<span id="notifCount" style="position:absolute;top:-4px;right:-4px;background:#EF4444;color:#fff;font-size:9px;padding:1px 4px;border-radius:10px;display:none">0</span></button>
+      <button onclick="loadTournaments(true)" class="btn btn-dark" style="padding:6px 10px;font-size:11px">↻</button>
+      <button onclick="refreshWebsite()" class="btn btn-dark" style="padding:6px 10px;font-size:11px" title="Refresh website content">🔄</button>
+      <div class="wallet-pill" onclick="switchView('wallet')"><span>₹</span> <span id="wBal">₹0</span></div>
     </div>
   </div>
 
@@ -132,8 +132,8 @@ button{font-family:inherit}
   <div id="view-home" class="view active">
     <div style="padding:12px 14px">
       <div class="card" style="background:linear-gradient(135deg,#C9A86A 0%,#8B6F47 100%);border:none;padding:14px;display:flex;justify-content:space-between;align-items:center">
-        <div><div style="font-size:11px;letter-spacing:1px;text-transform:uppercase;font-weight:700;color:rgba(11,20,38,0.7)">Welcome to</div><div style="font-family:'Manrope',sans-serif;font-size:18px;font-weight:800;color:#0B1426;margin-top:2px">Real Play</div><div style="font-size:12px;color:rgba(11,20,38,0.7);margin-top:2px">Free Fire â€¢ BGMI â€¢ Ludo</div></div>
-        <div style="width:56px;height:56px;background:rgba(11,20,38,0.15);border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:26px">ðŸ†</div>
+        <div><div style="font-size:11px;letter-spacing:1px;text-transform:uppercase;font-weight:700;color:rgba(11,20,38,0.7)">Welcome to</div><div style="font-family:'Manrope',sans-serif;font-size:18px;font-weight:800;color:#0B1426;margin-top:2px">Real Play</div><div style="font-size:12px;color:rgba(11,20,38,0.7);margin-top:2px">Free Fire • BGMI • Ludo</div></div>
+        <div style="width:56px;height:56px;background:rgba(11,20,38,0.15);border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:26px">🏆</div>
       </div>
     </div>
     <div class="nav-tabs">
@@ -146,7 +146,7 @@ button{font-family:inherit}
 
   <!-- MY CONTESTS -->
   <div id="view-contests" class="view">
-    <div style="padding:14px;display:flex;justify-content:space-between;align-items:center"><div><h3 style="font-size:15px">My Contests</h3><p style="font-size:12px;color:#94A3B8;margin-top:4px">Your joined tournaments</p></div><button onclick="loadMy()" class="btn btn-dark" style="font-size:11px;padding:6px 10px">â†» Refresh</button></div>
+    <div style="padding:14px;display:flex;justify-content:space-between;align-items:center"><div><h3 style="font-size:15px">My Contests</h3><p style="font-size:12px;color:#94A3B8;margin-top:4px">Your joined tournaments</p></div><button onclick="loadMy()" class="btn btn-dark" style="font-size:11px;padding:6px 10px">↻ Refresh</button></div>
     <div id="myList" class="t-grid"></div>
   </div>
 
@@ -155,12 +155,12 @@ button{font-family:inherit}
     <div style="padding:14px">
       <div class="card" style="background:linear-gradient(135deg,#111E36 0%,#1A2B4A 100%);padding:18px">
         <div style="font-size:11px;letter-spacing:1px;text-transform:uppercase;color:#94A3B8;font-weight:600">Wallet Balance</div>
-        <div id="wBig" class="wallet-big">â‚¹0.00</div>
+        <div id="wBig" class="wallet-big">₹0.00</div>
         <div style="display:flex;gap:10px;margin-top:14px">
           <button onclick="openAddMoney()" class="btn btn-gold" style="flex:1">+ Add Money</button>
           <button onclick="openWithdraw()" class="btn btn-dark" style="flex:1">Withdraw</button>
         </div>
-        <div style="font-size:10px;color:#64748B;margin-top:8px;text-align:center">UPI: shubhamsehrawatoffical@oksbi â€¢ 0% fee â€¢ Direct to bank</div>
+        <div style="font-size:10px;color:#64748B;margin-top:8px;text-align:center">UPI: shubhamsehrawatoffical@oksbi • 0% fee • Direct to bank</div>
       </div>
       <div style="margin-top:14px">
         <h4 style="font-size:13px;margin-bottom:8px">Transactions</h4>
@@ -193,10 +193,10 @@ button{font-family:inherit}
           <div style="font-size:12px;font-weight:600;margin-bottom:8px">App Update</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px">
             <div style="font-size:11px;color:#64748B">Installed</div><div id="uInstalled" style="font-size:11px;font-weight:600">1.0</div>
-            <div style="font-size:11px;color:#64748B">Available</div><div id="uAvailable" style="font-size:11px;font-weight:600">â€”</div>
+            <div style="font-size:11px;color:#64748B">Available</div><div id="uAvailable" style="font-size:11px;font-weight:600">—</div>
           </div>
           <div style="margin-bottom:8px"><button onclick="checkAppUpdate()" class="btn btn-dark" style="width:100%;font-size:11px;padding:8px">Check for Update</button></div>
-          <button onclick="refreshWebsite()" class="btn btn-dark" style="width:100%;font-size:11px;padding:8px;background:#1A2B4A">ðŸ”„ Refresh Website Content</button>
+          <button onclick="refreshWebsite()" class="btn btn-dark" style="width:100%;font-size:11px;padding:8px;background:#1A2B4A">🔄 Refresh Website Content</button>
           <div id="uStatus" style="font-size:10px;color:#64748B;margin-top:6px;min-height:16px"></div>
           <div id="uProgress" style="width:100%;height:4px;background:#0F1B2F;border-radius:2px;margin-top:6px;overflow:hidden;display:none"><div id="uProgressBar" style="width:0%;height:100%;background:#C9A86A"></div></div>
         </div>
@@ -207,16 +207,16 @@ button{font-family:inherit}
 
   <!-- LEADERBOARD -->
   <div id="view-leaderboard" class="view">
-    <div style="padding:14px;display:flex;justify-content:space-between;align-items:center"><h3 style="font-size:15px">ðŸ† Leaderboard</h3><button onclick="loadLeaderboard()" class="btn btn-dark" style="font-size:11px;padding:6px 10px">â†» Refresh</button></div>
+    <div style="padding:14px;display:flex;justify-content:space-between;align-items:center"><h3 style="font-size:15px">🏆 Leaderboard</h3><button onclick="loadLeaderboard()" class="btn btn-dark" style="font-size:11px;padding:6px 10px">↻ Refresh</button></div>
     <div style="padding:0 14px 80px"><div class="card" style="padding:0;overflow:auto"><table class="table" style="width:100%;border-collapse:collapse"><thead><tr><th>Rank</th><th>Player</th><th>Wins</th><th>Kills</th><th>Played</th></tr></thead><tbody id="lbBody"></tbody></table></div><p style="font-size:10px;color:#64748B;margin-top:8px;text-align:center">Top players by total winnings</p></div>
   </div>
 
   <div class="bottom">
-    <div class="b-item active" onclick="switchView('home')"><i>â—§</i>Home</div>
-    <div class="b-item" onclick="switchView('contests')"><i>âš”</i>My Contests</div>
-    <div class="b-item" onclick="switchView('leaderboard')"><i>ðŸ†</i>Board</div>
-    <div class="b-item" onclick="switchView('wallet')"><i>â‚¹</i>Wallet</div>
-    <div class="b-item" onclick="switchView('profile')"><i>â—</i>Profile</div>
+    <div class="b-item active" onclick="switchView('home')"><i>◧</i>Home</div>
+    <div class="b-item" onclick="switchView('contests')"><i>⚔</i>My Contests</div>
+    <div class="b-item" onclick="switchView('leaderboard')"><i>🏆</i>Board</div>
+    <div class="b-item" onclick="switchView('wallet')"><i>₹</i>Wallet</div>
+    <div class="b-item" onclick="switchView('profile')"><i>◐</i>Profile</div>
   </div>
 </div>
 
@@ -247,15 +247,15 @@ button{font-family:inherit}
   <div class="sheet-box">
     <div style="width:36px;height:4px;background:#1E3358;border-radius:20px;margin:0 auto 14px"></div>
     <h3 style="font-size:16px">Add Money</h3>
-    <p style="font-size:12px;color:#94A3B8;margin-top:4px">100% safe â€¢ Direct UPI to shubhamsehrawatoffical@oksbi â€¢ 0% fee</p>
+    <p style="font-size:12px;color:#94A3B8;margin-top:4px">100% safe • Direct UPI to shubhamsehrawatoffical@oksbi • 0% fee</p>
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px">
-      <button onclick="setAmt(50)" class="btn btn-dark">â‚¹50</button><button onclick="setAmt(100)" class="btn btn-dark">â‚¹100</button><button onclick="setAmt(200)" class="btn btn-dark">â‚¹200</button>
-      <button onclick="setAmt(500)" class="btn btn-dark">â‚¹500</button><button onclick="setAmt(1000)" class="btn btn-dark">â‚¹1000</button><button onclick="setAmt(2000)" class="btn btn-dark">â‚¹2000</button>
+      <button onclick="setAmt(50)" class="btn btn-dark">₹50</button><button onclick="setAmt(100)" class="btn btn-dark">₹100</button><button onclick="setAmt(200)" class="btn btn-dark">₹200</button>
+      <button onclick="setAmt(500)" class="btn btn-dark">₹500</button><button onclick="setAmt(1000)" class="btn btn-dark">₹1000</button><button onclick="setAmt(2000)" class="btn btn-dark">₹2000</button>
     </div>
     <div style="margin-top:14px"><input id="addAmt" type="number" class="input" placeholder="Enter amount (min 10)" value="100"></div>
     <button onclick="createOrder()" class="btn btn-gold btn-full" style="margin-top:12px">Pay via UPI</button>
     <div id="upiBox" style="display:none;margin-top:14px;background:#0B1426;border:1px solid #1E3358;border-radius:12px;padding:14px">
-      <div style="font-size:13px;font-weight:700;text-align:center">Pay â‚¹<span id="payAmtLabel">0</span> via UPI</div>
+      <div style="font-size:13px;font-weight:700;text-align:center">Pay ₹<span id="payAmtLabel">0</span> via UPI</div>
       <div style="font-size:11px;color:#94A3B8;margin-top:4px;text-align:center">Scan QR or tap your UPI app. Money goes directly to <span style="color:#C9A86A">shubhamsehrawatoffical@oksbi</span> (0% fee).</div>
       <div id="qrWrap" style="display:flex;justify-content:center;margin-top:12px;background:#fff;border-radius:12px;padding:12px"><div id="qrcode"></div></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px">
@@ -266,8 +266,8 @@ button{font-family:inherit}
       </div>
       <div id="qrText" style="font-size:9px;color:#475569;margin-top:8px;word-break:break-all;text-align:center;background:#0F1B2F;border-radius:8px;padding:8px"></div>
       <div style="margin-top:12px;background:#1A2B4A;border:1px solid #1E3358;border-radius:10px;padding:10px">
-        <div style="font-size:11px;font-weight:700">ðŸ“¸ Upload Payment Screenshot for AI Verification</div>
-        <div style="font-size:10px;color:#94A3B8;margin-top:2px">Take screenshot of UPI success screen (must show Amount â‚¹<span id="aiAmt">0</span>, Date & Time, and shubhamsehrawatoffical@oksbi). AI will auto-check.</div>
+        <div style="font-size:11px;font-weight:700">📸 Upload Payment Screenshot for AI Verification</div>
+        <div style="font-size:10px;color:#94A3B8;margin-top:2px">Take screenshot of UPI success screen (must show Amount ₹<span id="aiAmt">0</span>, Date & Time, and shubhamsehrawatoffical@oksbi). AI will auto-check.</div>
         <input type="file" id="screenshotFile" accept="image/*" class="input" style="margin-top:8px;background:#0B1426">
         <div id="previewWrap" style="display:none;margin-top:8px"><img id="previewImg" style="width:100%;max-height:200px;object-fit:contain;border-radius:8px;border:1px solid #1E3358"></div>
         <div style="font-size:10px;color:#F59E0B;margin-top:4px">AI checks: Amount matches, Date is today, Time within 10 mins, UPI ID correct. Fake/old screenshots rejected.</div>
@@ -284,7 +284,7 @@ button{font-family:inherit}
   <div class="sheet-box">
     <div style="width:36px;height:4px;background:#1E3358;border-radius:20px;margin:0 auto 14px"></div>
     <h3>Withdraw</h3>
-    <p style="font-size:12px;color:#94A3B8;margin-top:4px">Min Rs.50 â€¢ Manual transfer within 24h to your UPI</p>
+    <p style="font-size:12px;color:#94A3B8;margin-top:4px">Min Rs.50 • Manual transfer within 24h to your UPI</p>
     <div style="margin-top:14px"><input id="wdAmt" type="number" class="input" placeholder="Amount"></div>
     <div style="margin-top:10px"><input id="wdUpi" class="input" placeholder="Your UPI ID (e.g. 9876543210@ybl)"></div>
     <button onclick="doWithdraw()" class="btn btn-gold btn-full" style="margin-top:12px">Request Withdraw</button>
@@ -296,7 +296,7 @@ button{font-family:inherit}
 <div id="notifSheet" class="sheet">
   <div class="sheet-box">
     <div style="width:36px;height:4px;background:#1E3358;border-radius:20px;margin:0 auto 14px"></div>
-    <h3>ðŸ”” Notifications</h3>
+    <h3>🔔 Notifications</h3>
     <div id="notifList" style="margin-top:12px;display:grid;gap:8px;max-height:60vh;overflow:auto"></div>
     <button onclick="closeSheet('notifSheet')" class="btn btn-dark btn-full" style="margin-top:12px">Close</button>
   </div>
@@ -413,14 +413,14 @@ async function loadTournaments(force){
 function renderTours(){
   const list = tours.filter(t=>t.status===homeFilter);
   const el=document.getElementById('tList');
-  if(!list.length) el.innerHTML='<div style="text-align:center;padding:30px;color:#64748B">No '+homeFilter+' tournaments<br><span style="font-size:11px">Pull to refresh or tap â†»</span></div>';
+  if(!list.length) el.innerHTML='<div style="text-align:center;padding:30px;color:#64748B">No '+homeFilter+' tournaments<br><span style="font-size:11px">Pull to refresh or tap ↻</span></div>';
   else el.innerHTML=list.map(t=>{
     const pct=Math.min(100, Math.round((t.slots_joined/t.slots_total)*100));
     return `<div class="t-card" onclick="openDetail(${t.id})">
-      <div class="t-head"><div class="t-icon">ðŸŽ®</div><div class="t-title"><h3>${t.title}</h3><p>${t.game} â€¢ ${t.match_type} â€¢ ${t.map}</p></div><div style="margin-left:auto;position:relative;z-index:1"><span class="badge" style="${t.status==='upcoming'?'background:rgba(59,130,246,0.15);color:#60A5FA;border-color:rgba(59,130,246,0.25)':t.status==='ongoing'?'background:rgba(16,185,129,0.15);color:#34D399;border-color:rgba(16,185,129,0.25)':'background:rgba(148,163,184,0.15);color:#94A3B8'}">${t.status}</span></div></div>
+      <div class="t-head"><div class="t-icon">🎮</div><div class="t-title"><h3>${t.title}</h3><p>${t.game} • ${t.match_type} • ${t.map}</p></div><div style="margin-left:auto;position:relative;z-index:1"><span class="badge" style="${t.status==='upcoming'?'background:rgba(59,130,246,0.15);color:#60A5FA;border-color:rgba(59,130,246,0.25)':t.status==='ongoing'?'background:rgba(16,185,129,0.15);color:#34D399;border-color:rgba(16,185,129,0.25)':'background:rgba(148,163,184,0.15);color:#94A3B8'}">${t.status}</span></div></div>
       <div class="t-body">
-        <div class="t-stats"><div><div class="k">Entry</div><div class="v">â‚¹${t.entry_fee}</div></div><div><div class="k">Prize</div><div class="v gold">â‚¹${t.prize_pool}</div></div><div><div class="k">Kill</div><div class="v">â‚¹${t.per_kill}</div></div></div>
-        <div class="meta"><span>â± ${t.match_time}</span><span>ðŸ‘¥ ${t.slots_joined}/${t.slots_total}</span></div>
+        <div class="t-stats"><div><div class="k">Entry</div><div class="v">₹${t.entry_fee}</div></div><div><div class="k">Prize</div><div class="v gold">₹${t.prize_pool}</div></div><div><div class="k">Kill</div><div class="v">₹${t.per_kill}</div></div></div>
+        <div class="meta"><span>⏱ ${t.match_time}</span><span>👥 ${t.slots_joined}/${t.slots_total}</span></div>
         <div class="progress"><i style="width:${pct}%"></i></div>
         <div style="display:flex;gap:8px"><button class="btn btn-gold" style="flex:1;padding:10px">${t.status==='upcoming'?'Join Now':'View'}</button><button class="btn btn-dark" style="padding:10px 14px">Details</button></div>
       </div>
@@ -451,14 +451,14 @@ async function openDetail(id){
   const box=document.getElementById('detailBody');
   const isUpcoming=t.status==='upcoming';
   box.innerHTML=`
-    <h3 style="font-size:16px">${t.title}</h3><p style="font-size:12px;color:#94A3B8;margin-top:4px">${t.game} â€¢ ${t.match_type} â€¢ ${t.map} â€¢ ${t.match_time}</p>
+    <h3 style="font-size:16px">${t.title}</h3><p style="font-size:12px;color:#94A3B8;margin-top:4px">${t.game} • ${t.match_type} • ${t.map} • ${t.match_time}</p>
     <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px">
-      <div class="card" style="padding:10px;text-align:center"><div style="font-size:10px;color:#64748B">ENTRY</div><div style="font-weight:700;margin-top:4px">â‚¹${t.entry_fee||0}</div></div>
-      <div class="card" style="padding:10px;text-align:center"><div style="font-size:10px;color:#64748B">PRIZE</div><div style="font-weight:700;color:#C9A86A;margin-top:4px">â‚¹${t.prize_pool||0}</div></div>
-      <div class="card" style="padding:10px;text-align:center"><div style="font-size:10px;color:#64748B">PER KILL</div><div style="font-weight:700;margin-top:4px">â‚¹${t.per_kill||0}</div></div>
+      <div class="card" style="padding:10px;text-align:center"><div style="font-size:10px;color:#64748B">ENTRY</div><div style="font-weight:700;margin-top:4px">₹${t.entry_fee||0}</div></div>
+      <div class="card" style="padding:10px;text-align:center"><div style="font-size:10px;color:#64748B">PRIZE</div><div style="font-weight:700;color:#C9A86A;margin-top:4px">₹${t.prize_pool||0}</div></div>
+      <div class="card" style="padding:10px;text-align:center"><div style="font-size:10px;color:#64748B">PER KILL</div><div style="font-weight:700;margin-top:4px">₹${t.per_kill||0}</div></div>
     </div>
     ${t.room_id ? `<div style="margin-top:12px;background:#0B1426;border:1px solid #C9A86A;border-radius:12px;padding:12px"><div style="font-size:11px;color:#C9A86A;font-weight:700">ROOM DETAILS (Joined users only)</div><div style="font-size:14px;font-weight:700;margin-top:6px">ID: ${t.room_id}</div><div style="font-size:14px;font-weight:700">Pass: ${t.room_password}</div></div>` : t.status==='upcoming' ? `<div style="margin-top:12px;background:#0B1426;border:1px solid #1E3358;border-radius:10px;padding:10px;font-size:11px;color:#94A3B8">Room ID and password are released by the admin to joined players before the match.</div>` : ''}
-    <button onclick="openJoinSheet(${t.id}, ${t.entry_fee||0})" class="btn btn-gold btn-full" style="margin-top:14px">${isUpcoming ? `Join Tournament - â‚¹${t.entry_fee||0}` : 'View Members'}</button>
+    <button onclick="openJoinSheet(${t.id}, ${t.entry_fee||0})" class="btn btn-gold btn-full" style="margin-top:14px">${isUpcoming ? `Join Tournament - ₹${t.entry_fee||0}` : 'View Members'}</button>
     <div style="margin-top:14px"><div style="font-size:12px;font-weight:600">Joined: ${members.length}/${t.slots_total||0}</div><div style="margin-top:8px;display:grid;gap:6px;max-height:160px;overflow:auto">${members.map(m=>`<div style="background:#0F1B2F;border:1px solid #1E3358;border-radius:8px;padding:8px;font-size:12px;display:flex;justify-content:space-between"><span>${m.phone||m.username||'Unknown'}</span><span style="color:#94A3B8">${m.game_id||'-'}</span></div>`).join('') || '<div style="font-size:12px;color:#64748B">No players yet</div>'}</div></div>
     <button onclick="closeSheet('detailSheet')" class="btn btn-dark btn-full" style="margin-top:12px">Close</button>
   `;
@@ -469,8 +469,8 @@ function openJoinSheet(id, fee){
   const t=tours.find(x=>x.id===id);
   if(!t || t.status!=='upcoming') return toast('Only upcoming tournaments can be joined');
   currentJoinId=id;
-  document.getElementById('joinTourInfo').innerText=`${t.title} - Entry â‚¹${fee} will be deducted from wallet`;
-  document.getElementById('joinFeeInfo').innerText=`Wallet balance: ${document.getElementById('wBal').innerText} - Entry fee â‚¹${fee}`;
+  document.getElementById('joinTourInfo').innerText=`${t.title} - Entry ₹${fee} will be deducted from wallet`;
+  document.getElementById('joinFeeInfo').innerText=`Wallet balance: ${document.getElementById('wBal').innerText} - Entry fee ₹${fee}`;
   document.getElementById('joinGameId').value='';
   document.getElementById('joinGameName').value='';
   closeSheet('detailSheet');
@@ -514,7 +514,7 @@ async function loadLeaderboard(){
     const body=document.getElementById('lbBody');
     if(!rows.length) body.innerHTML='<tr><td colspan=5 style="text-align:center;color:#64748B;padding:20px">No rankings yet</td></tr>';
     else body.innerHTML=rows.map((r,i)=>`
-      <tr style="border-bottom:1px solid rgba(30,51,88,0.6)"><td style="padding:10px;font-weight:700">#${i+1}</td><td style="padding:10px"><div style="font-weight:600">${r.username||'Player'}</div></td><td style="padding:10px;color:#C9A86A;font-weight:700">â‚¹${Number(r.total_winnings).toFixed(0)}</td><td style="padding:10px">${r.total_kills}</td><td style="padding:10px">${r.tournaments_played}</td></tr>
+      <tr style="border-bottom:1px solid rgba(30,51,88,0.6)"><td style="padding:10px;font-weight:700">#${i+1}</td><td style="padding:10px"><div style="font-weight:600">${r.username||'Player'}</div></td><td style="padding:10px;color:#C9A86A;font-weight:700">₹${Number(r.total_winnings).toFixed(0)}</td><td style="padding:10px">${r.total_kills}</td><td style="padding:10px">${r.tournaments_played}</td></tr>
     `).join('');
   }catch(e){ console.log('loadLeaderboard failed', e.message); }
 }
@@ -548,19 +548,19 @@ async function loadWallet(){
   try{
     const r=await apiFetchUser(API+'/api/my/wallet');
     const bal=r.balance||0;
-    const fmt = (n)=> 'â‚¹'+Number(n).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2});
-    document.getElementById('wBal').innerText = 'â‚¹'+Number(bal).toLocaleString('en-IN');
+    const fmt = (n)=> '₹'+Number(n).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2});
+    document.getElementById('wBal').innerText = '₹'+Number(bal).toLocaleString('en-IN');
     document.getElementById('wBig').innerText = fmt(bal);
     document.getElementById('txList').innerHTML=(r.tx||[]).map(t=>`
       <div style="background:#111E36;border:1px solid #1E3358;border-radius:10px;padding:10px;display:flex;justify-content:space-between;align-items:center;gap:8px">
-        <div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t.type==='credit'?'Added Money':'Entry Fee'} ${t.status!=='success'? '('+t.status+')':''}</div><div style="font-size:10px;color:#64748B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t.created_at} â€¢ ${t.method} ${t.utr? 'â€¢ UTR '+t.utr:''}</div></div>
-        <div style="font-weight:700;color:${t.type==='credit'?'#10B981':'#EF4444'};white-space:nowrap">${t.type==='credit'?'+':'-'}â‚¹${Number(t.amount).toLocaleString('en-IN')}</div>
+        <div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t.type==='credit'?'Added Money':'Entry Fee'} ${t.status!=='success'? '('+t.status+')':''}</div><div style="font-size:10px;color:#64748B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${t.created_at} • ${t.method} ${t.utr? '• UTR '+t.utr:''}</div></div>
+        <div style="font-weight:700;color:${t.type==='credit'?'#10B981':'#EF4444'};white-space:nowrap">${t.type==='credit'?'+':'-'}₹${Number(t.amount).toLocaleString('en-IN')}</div>
       </div>
     `).join('') || '<div style="font-size:12px;color:#64748B">No transactions</div>';
     const w=await apiFetchUser(API+'/api/my/withdraws');
     document.getElementById('wdList').innerHTML=w.map(x=>`
       <div style="background:#111E36;border:1px solid #1E3358;border-radius:10px;padding:10px;display:flex;justify-content:space-between;gap:8px">
-        <div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Withdraw â‚¹${Number(x.amount).toLocaleString('en-IN')} â†’ ${x.upi_id}</div><div style="font-size:10px;color:#64748B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${x.created_at} â€¢ ${x.status} ${x.admin_txn_id? 'â€¢ '+x.admin_txn_id:''}</div></div>
+        <div style="min-width:0;flex:1"><div style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Withdraw ₹${Number(x.amount).toLocaleString('en-IN')} → ${x.upi_id}</div><div style="font-size:10px;color:#64748B;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${x.created_at} • ${x.status} ${x.admin_txn_id? '• '+x.admin_txn_id:''}</div></div>
         <span class="badge" style="${x.status==='pending'?'background:rgba(245,158,11,0.15);color:#F59E0B':'background:rgba(16,185,129,0.15);color:#10B981'};height:fit-content;white-space:nowrap">${x.status}</span>
       </div>
     `).join('') || '<div style="font-size:12px;color:#64748B">No withdraws</div>';
@@ -575,8 +575,8 @@ async function loadMy(){
     if(!data.length) el.innerHTML='<div style="text-align:center;padding:30px;color:#64748B">No contests joined yet<br><span style="font-size:11px">Join from Home</span></div>';
     else el.innerHTML=data.map(t=>`
       <div class="t-card" onclick="openDetail(${t.id})">
-        <div class="t-head"><div class="t-icon">âœ“</div><div class="t-title"><h3>${t.title}</h3><p>${t.game} â€¢ ${t.map} â€¢ Joined as ${t.game_id}</p></div><span class="badge" style="margin-left:auto;position:relative;z-index:1;background:rgba(16,185,129,0.15);color:#34D399">${t.status}</span></div>
-        <div class="t-body"><div style="font-size:11px;color:#94A3B8">Match: ${t.match_time} â€¢ Entry â‚¹${t.entry_fee} â€¢ Prize â‚¹${t.prize_pool}</div></div>
+        <div class="t-head"><div class="t-icon">✓</div><div class="t-title"><h3>${t.title}</h3><p>${t.game} • ${t.map} • Joined as ${t.game_id}</p></div><span class="badge" style="margin-left:auto;position:relative;z-index:1;background:rgba(16,185,129,0.15);color:#34D399">${t.status}</span></div>
+        <div class="t-body"><div style="font-size:11px;color:#94A3B8">Match: ${t.match_time} • Entry ₹${t.entry_fee} • Prize ₹${t.prize_pool}</div></div>
       </div>
     `).join('');
   }catch(e){ console.log('loadMy failed', e.message); }
@@ -585,10 +585,10 @@ async function loadMy(){
 function loadProfile(){
   document.getElementById('pPhone').innerText=user.phone;
   document.getElementById('pAvatar').innerText=user.phone.slice(-2);
-  document.getElementById('pRef').innerText='Referral code: '+(user.referral_code||'â€”');
-  document.getElementById('myRef').innerText=user.referral_code||'â€”';
+  document.getElementById('pRef').innerText='Referral code: '+(user.referral_code||'—');
+  document.getElementById('myRef').innerText=user.referral_code||'—';
   document.getElementById('uInstalled').innerText='1.0 (code 1)';
-  document.getElementById('uAvailable').innerText='â€”';
+  document.getElementById('uAvailable').innerText='—';
   document.getElementById('uStatus').innerText='';
 }
 
@@ -613,7 +613,7 @@ async function checkAppUpdate(){
   const status=document.getElementById('uStatus');
   const avail=document.getElementById('uAvailable');
   status.innerText='Checking...';
-  avail.innerText='â€”';
+  avail.innerText='—';
   try{
     const r=await fetch(API+'/api/update-check?app=user&versionCode=1',{cache:'no-store'});
     const j=await r.json();

@@ -304,7 +304,7 @@ a{color:inherit;text-decoration:none}
       <div class="form-group"><label>Type</label><select id="fType" class="input"><option>Solo</option><option>Duo</option><option>Squad</option></select></div>
       <div class="form-group"><label>Map</label><select id="fMap" class="input"><option>Bermuda</option><option>Purgatory</option><option>Kalahari</option><option>Erangel</option></select></div>
       <div class="form-group"><label>Slots</label><input id="fSlots" type="number" class="input" value="48"></div>
-      <div class="form-group" style="grid-column:span 2"><label>Match Time (YYYY-MM-DD HH:MM:SS)</label><input id="fTime" class="input" placeholder="2026-09-05 18:00:00"></div>
+      <div class="form-group" style="grid-column:span 2"><label>Match Time</label><input id="fTime" type="datetime-local" class="input"></div>
       <div class="form-group"><label>Status</label><select id="fStatus" class="input"><option>upcoming</option><option>ongoing</option><option>result</option></select></div>
       <div class="form-group"><label>Room ID</label><input id="fRoom" class="input" placeholder="Only show to joined users"></div>
       <div class="form-group" style="grid-column:span 2"><label>Room Password</label><input id="fPass" class="input" placeholder="Hidden until released"></div>
@@ -557,7 +557,7 @@ function editTour(id){
   document.getElementById('fType').value=t.match_type;
   document.getElementById('fMap').value=t.map;
   document.getElementById('fSlots').value=t.slots_total;
-  document.getElementById('fTime').value=t.match_time;
+  document.getElementById('fTime').value=String(t.match_time||'').replace(' ','T').slice(0,16);
   document.getElementById('fStatus').value=t.status;
   document.getElementById('fRoom').value=t.room_id||'';
   document.getElementById('fPass').value=t.room_password||'';
