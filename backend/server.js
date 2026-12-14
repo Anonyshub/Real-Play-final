@@ -41,6 +41,17 @@ async function start() {
 
   assertProductionConfig();
 
+  // Fail at boot with a clear message instead of serving 500s on every API
+  // call when the service-account key was pasted incorrectly.
+  if (BACKEND === 'firestore') {
+    try {
+      await loaded.repo.getSettings();
+      console.log('[BOOT] Firestore connection OK.');
+    } catch (e) {
+      throw new Error(`Firestore connection failed: ${e.message || e}`);
+    }
+  }
+
   // Firestore has no init-db step, so the single admin is seeded on first boot
   // from ADMIN_USERNAME / ADMIN_PASSWORD, bcrypt-hashed, and only when the
   // admins collection is empty.

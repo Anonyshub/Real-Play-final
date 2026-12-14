@@ -4,6 +4,46 @@
 
 let _db = null;
 
+// Render (and some shells) can wrap a pasted secret in quotes, and a
+// single-line base64 value is easier to paste than multi-line JSON. Accept
+// both without ever logging the secret.
+function parseServiceAccount(raw) {
+  let text = String(raw || '').trim();
+  if (text.startsWith('"') && text.endsWith('"')) {
+    try {
+      const unwrapped = JSON.parse(text);
+      if (typeof unwrapped === 'string') text = unwrapped.trim();
+    } catch (_) {
+      text = text.slice(1, -1).trim();
+    }
+  } else if (text.startsWith("'") && text.endsWith("'")) {
+    text = text.slice(1, -1).trim();
+  }
+
+  const candidates = [text];
+  if (!text.startsWith('{')) {
+    try {
+      const decoded = Buffer.from(text, 'base64').toString('utf8').trim();
+      if (decoded.startsWith('{')) candidates.push(decoded);
+    } catch (_) { /* not base64; the JSON check below reports it */ }
+  }
+
+  let creds = null;
+  for (const candidate of candidates) {
+    try {
+      creds = JSON.parse(candidate);
+      break;
+    } catch (_) { /* try the next candidate */ }
+  }
+  if (!creds) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT is not valid JSON. Paste the entire service-account file contents, or a base64 encoding of them.');
+  }
+  if (!creds.project_id || !creds.client_email || !creds.private_key) {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT is missing project_id, client_email or private_key. Use the service-account JSON downloaded from Firebase.');
+  }
+  return creds;
+}
+
 function boot() {
   if (_db) return _db;
 
@@ -13,12 +53,7 @@ function boot() {
   if (!getApps().length) {
     const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
     if (raw) {
-      let creds;
-      try {
-        creds = JSON.parse(raw);
-      } catch (e) {
-        throw new Error('FIREBASE_SERVICE_ACCOUNT is not valid JSON');
-      }
+      const creds = parseServiceAccount(raw);
       initializeApp({ credential: cert(creds), projectId: creds.project_id });
     } else {
       // GOOGLE_APPLICATION_CREDENTIALS or the platform's metadata server.
