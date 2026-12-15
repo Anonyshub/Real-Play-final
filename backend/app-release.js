@@ -24,12 +24,12 @@ const RELEASES = {
   admin: {
     app: 'admin',
     name: 'REAL PLAY Admin',
-    versionCode: 8,
-    versionName: '1.6',
+    versionCode: 9,
+    versionName: '1.7',
     apkFile: 'RealPlay-Admin.apk',
     packageId: 'com.realplay.admin',
     mandatory: false,
-    notes: 'Searchable specific-player notifications, result publish/payout separation, and refunds desk.',
+    notes: 'Fixed result player autocomplete, phone-friendly prize layout, and searchable specific-player notifications.',
     releaseDate: '2026-12-15',
   },
 };

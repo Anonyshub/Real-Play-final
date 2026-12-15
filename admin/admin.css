@@ -188,7 +188,12 @@ textarea.input{min-height:84px;resize:vertical}
 .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .mt{margin-top:12px}
 .faq-row{display:grid;grid-template-columns:1fr 1.4fr auto;gap:8px;align-items:start;margin-bottom:8px}
-.res-row{display:grid;grid-template-columns:minmax(120px,1fr) 84px 84px minmax(120px,150px) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line-2)}
+.res-row{display:grid;grid-template-columns:minmax(110px,1fr) 76px 76px minmax(130px,1.4fr) auto;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line-2)}
+.res-row--head{font-size:9px;letter-spacing:1px;text-transform:uppercase;color:#5F6B7C}
+.res-field{min-width:0}
+.res-field--money{min-width:0}
+.res-field--actions{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
+.res-field::before{content:none}
 .result-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:6px 12px;font-size:11px;color:var(--muted)}
 .result-meta b{color:var(--text);font-weight:500}
 .result-meta .state{color:#C8F135;font-weight:600}
@@ -202,6 +207,9 @@ textarea.input{min-height:84px;resize:vertical}
 .player-selected b{color:#C8F135}
 .player-selected small{display:block;color:var(--muted-2);font-size:10px;margin-top:2px}
 .player-empty{padding:12px;color:var(--muted-2);font-size:11.5px}
+.player-search-group .player-suggest{position:absolute;left:0;right:0;top:100%;z-index:60;background:#111827;border:1px solid var(--line);border-radius:8px;max-height:210px;overflow:auto;box-shadow:0 18px 44px rgba(0,0,0,.55)}
+.player-search-group .player-suggest .player-option{white-space:normal}
+#playerSearch[type=search]::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
 .res-row:last-child{border-bottom:0}
 .res-row .name{font-size:12px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .res-row .name small{display:block;color:var(--muted-2);font-size:10px;font-weight:400}
@@ -235,4 +243,26 @@ textarea.input{min-height:84px;resize:vertical}
 .player-list table{min-width:100%}
 .pw-once{font-family:var(--font-mono);font-size:16px;letter-spacing:.5px;background:#0D1520;border:1px dashed var(--line);border-radius:6px;padding:10px;word-break:break-all}
 .flag-chip{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:3px;background:rgba(255,90,95,.16);color:#FF8A8D;font-size:9.5px;text-transform:uppercase;letter-spacing:.4px}
+/* Results screen on Android phones: stacked cards, no horizontal scroll. */
+@media(max-width:600px){
+  .modal{padding:10px 10px calc(16px + env(safe-area-inset-bottom));align-items:flex-start}
+  .modal-box{padding:14px;width:100%;border-radius:12px}
+  .modal-box--wide{width:100%}
+  .modal-head h3{font-size:18px}
+  .res-row--head{display:none}
+  .res-row{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:12px 0;border-bottom:1px solid var(--line-2)}
+  .res-row .res-field{width:100%;min-width:0}
+  .res-field::before{content:attr(data-label);display:block;color:var(--muted-2);font-size:9px;letter-spacing:.8px;text-transform:uppercase;margin-bottom:3px}
+  .res-row .name{white-space:normal;word-break:break-word;font-size:13px}
+  .res-field--money .money{display:block;white-space:normal;font-size:12px;line-height:1.6;word-break:break-word}
+  .res-field--actions{justify-content:stretch}
+  .res-field--actions .btn{flex:1 1 120px;min-height:38px}
+  .res-row .input{min-height:44px;font-size:14px}
+  .result-meta{grid-template-columns:1fr 1fr;font-size:10.5px}
+  .modal-actions{flex-wrap:wrap}
+  .modal-actions .btn{flex:1 1 45%;min-width:120px;min-height:42px}
+  .player-search-group .player-suggest{position:relative;top:auto;left:auto;right:auto;max-height:220px;box-shadow:none}
+  .player-option{min-height:48px}
+  .player-selected{padding:12px;min-height:48px}
+}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}

@@ -1854,6 +1854,7 @@ class Repo {
     const users = await this.db.getMany(COLL.users, joins.map((j) => j.userId));
     const byId = new Map(users.map((u) => [String(u.id), u]));
     const q = String(query || '').trim().toLowerCase();
+    if (q.length < 2) return { items: [], total: 0, query: q };
     const rows = joins
       .filter((j) => !j.refunded)
       .map((j) => {
