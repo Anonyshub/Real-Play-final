@@ -1337,4 +1337,6 @@
   } else {
     renderAuth();
   }
+  const bootSplash = document.getElementById('bootSplash');
+  if (bootSplash) bootSplash.remove();
 })();

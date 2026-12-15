@@ -8,6 +8,8 @@ import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -30,7 +32,10 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.TextView;
 
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -54,6 +59,8 @@ public class MainActivity extends Activity {
     private ProgressBar loadingBar;
     private Button retryButton;
     private FrameLayout container;
+    private FrameLayout loadingOverlay;
+    private TextView statusText;
 
     private static final String HOME_URL = "https://realplay-5cui.onrender.com/user/";
     private static final int REQUEST_INSTALL_PACKAGES = 1001;
@@ -121,31 +128,59 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         container = new FrameLayout(this);
+        container.setBackgroundColor(Color.parseColor("#05060D"));
         FrameLayout.LayoutParams matchParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
 
         webView = new WebView(this);
         container.addView(webView, matchParams);
 
+        // Branded loading/splash overlay: logo on the brand dark, centred, never stretched.
+        loadingOverlay = new FrameLayout(this);
+        loadingOverlay.setBackgroundColor(Color.parseColor("#05060D"));
+        container.addView(loadingOverlay, matchParams);
+
+        LinearLayout loadingPanel = new LinearLayout(this);
+        loadingPanel.setOrientation(LinearLayout.VERTICAL);
+        loadingPanel.setGravity(Gravity.CENTER_HORIZONTAL);
+        loadingOverlay.addView(loadingPanel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        ImageView splashLogo = new ImageView(this);
+        splashLogo.setImageResource(R.drawable.ic_splash_logo);
+        splashLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        splashLogo.setContentDescription("Real-Play logo");
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(132), dp(132));
+        logoLp.bottomMargin = dp(20);
+        loadingPanel.addView(splashLogo, logoLp);
+
         loadingBar = new ProgressBar(this);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.gravity = Gravity.CENTER;
-        loadingBar.setLayoutParams(lp);
         loadingBar.setVisibility(View.VISIBLE);
-        container.addView(loadingBar, lp);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        barLp.bottomMargin = dp(12);
+        loadingPanel.addView(loadingBar, barLp);
+
+        statusText = new TextView(this);
+        statusText.setText("Loading Real-Play");
+        statusText.setTextColor(Color.parseColor("#AFC7DB"));
+        statusText.setTextSize(12);
+        statusText.setGravity(Gravity.CENTER);
+        loadingPanel.addView(statusText, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         retryButton = new Button(this);
-        retryButton.setText("Retry");
-        retryButton.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER));
+        retryButton.setText("Tap to retry");
+        retryButton.setTextColor(Color.parseColor("#EAF4FF"));
+        retryButton.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#1B4A70")));
         retryButton.setVisibility(View.GONE);
         retryButton.setOnClickListener(v -> {
             retryButton.setVisibility(View.GONE);
             beginWaking();
         });
-        container.addView(retryButton, lp);
+        LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        retryLp.topMargin = dp(14);
+        loadingPanel.addView(retryButton, retryLp);
 
         setContentView(container);
 
@@ -216,7 +251,9 @@ public class MainActivity extends Activity {
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
                 if (!waking) {
+                    loadingOverlay.setVisibility(View.VISIBLE);
                     loadingBar.setVisibility(View.VISIBLE);
+                    statusText.setText("Loading Real-Play");
                     retryButton.setVisibility(View.GONE);
                 }
             }
@@ -230,7 +267,7 @@ public class MainActivity extends Activity {
                     }
                     return;
                 }
-                loadingBar.setVisibility(View.GONE);
+                loadingOverlay.setVisibility(View.GONE);
                 retryButton.setVisibility(View.GONE);
             }
 
@@ -293,10 +330,12 @@ public class MainActivity extends Activity {
         wakeAttempts = 0;
         wakeHandler.removeCallbacksAndMessages(null);
 
+        loadingOverlay.setVisibility(View.VISIBLE);
         loadingBar.setVisibility(View.VISIBLE);
-        retryButton.setText("Waking up server, please wait...");
-        retryButton.setEnabled(false);
-        retryButton.setVisibility(View.VISIBLE);
+        statusText.setText("Waking up server, please wait...");
+        statusText.setVisibility(View.VISIBLE);
+        retryButton.setEnabled(true);
+        retryButton.setVisibility(View.GONE);
 
         webView.loadUrl("about:blank");
         wakeHandler.postDelayed(startWakeAttempt, 2000L);
@@ -307,9 +346,9 @@ public class MainActivity extends Activity {
         wakeTimedOut = false;
         mainFrameError = false;
         wakeHandler.removeCallbacksAndMessages(null);
-        loadingBar.setVisibility(View.GONE);
+        loadingOverlay.setVisibility(View.GONE);
         retryButton.setEnabled(true);
-        retryButton.setText("Retry");
+        retryButton.setText("Tap to retry");
         retryButton.setVisibility(View.GONE);
     }
 
@@ -317,10 +356,17 @@ public class MainActivity extends Activity {
         waking = false;
         wakeTimedOut = true;
         wakeHandler.removeCallbacksAndMessages(null);
+        loadingOverlay.setVisibility(View.VISIBLE);
         loadingBar.setVisibility(View.GONE);
-        retryButton.setText("Server is taking too long. Tap to retry");
+        statusText.setText("Server is taking too long.");
+        statusText.setVisibility(View.VISIBLE);
+        retryButton.setText("Tap to retry");
         retryButton.setEnabled(true);
         retryButton.setVisibility(View.VISIBLE);
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
     private void openImageChooser() {
