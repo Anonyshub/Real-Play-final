@@ -92,7 +92,7 @@ public class AdminActivity extends Activity {
             try {
                 return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
             } catch (Exception e) {
-                return 7;
+                return 8;
             }
         }
 
@@ -101,7 +101,7 @@ public class AdminActivity extends Activity {
             try {
                 return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             } catch (Exception e) {
-                return "1.5";
+                return "1.6";
             }
         }
 
@@ -227,7 +227,7 @@ public class AdminActivity extends Activity {
         String ua = s.getUserAgentString();
         if (ua == null) ua = "";
         if (!ua.contains("RealPlayAndroid")) {
-            s.setUserAgentString(ua + " RealPlayAndroid/1.5 AdminApp/7");
+            s.setUserAgentString(ua + " RealPlayAndroid/1.6 AdminApp/8");
         }
 
         webView.addJavascriptInterface(new ReallyPlayUpdate(), "ReallyPlayUpdate");

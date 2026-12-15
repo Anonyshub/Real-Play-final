@@ -232,12 +232,18 @@
           <div class="card stack">
             <div class="form-group"><label for="pushTarget">Send to</label>
               <select id="pushTarget" class="input" onchange="togglePushTarget()">
-                <option value="all">All players</option>
-                <option value="specific">One player</option>
+                <option value="all">All Players</option>
+                <option value="specific">Specific Player</option>
                 <option value="match">Players in a match</option>
               </select>
             </div>
-            <div class="form-group" id="pushUserGroup" style="display:none"><label for="pushUserSelect">Player</label><select id="pushUserSelect" class="input"></select></div>
+            <div class="form-group" id="pushUserGroup" style="display:none">
+              <label for="pushPlayerSearch">Player</label>
+              <input id="pushPlayerSearch" class="input" autocomplete="off" placeholder="Search username, player ID or phone">
+              <div id="pushPlayerResults" class="player-results" style="display:none"></div>
+              <div id="pushSelectedPlayer" class="player-selected" style="display:none"></div>
+              <input type="hidden" id="pushUserId">
+            </div>
             <div class="form-group" id="pushMatchGroup" style="display:none"><label for="pushMatchSelect">Match</label><select id="pushMatchSelect" class="input"></select></div>
             <div class="form-group"><label for="pushTitle">Title</label><input id="pushTitle" class="input" maxlength="80" placeholder="Room details released"></div>
             <div class="form-group"><label for="pushMsg">Message</label><textarea id="pushMsg" class="input" rows="4" maxlength="500" placeholder="Room ID and password are now visible in My Matches."></textarea></div>
@@ -586,6 +592,8 @@ let resultPublished = false;
 let resultPaid = false;
 let refundSearchTimer = null;
 let activeRefund = null;
+let pushSearchTimer = null;
+let pushSearchSeq = 0;
 
 function esc(v) {
   return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -2427,27 +2435,85 @@ async function loadLeaderboard() {
 }
 
 /* notifications */
+function pushSelectedMarkup(p) {
+  return '<div><b>' + esc(p.username) + '</b><small>' + esc(p.short_id) +
+    (p.phone_hint ? ' · ' + esc(p.phone_hint) : '') + '</small></div>' +
+    '<button type="button" class="btn btn-ghost btn-sm" onclick="clearPushPlayer()">Clear</button>';
+}
+function renderPushSelected(p) {
+  const box = document.getElementById('pushSelectedPlayer');
+  if (!box) return;
+  if (!p) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  box.style.display = 'flex';
+  box.innerHTML = pushSelectedMarkup(p);
+}
+function selectPushPlayer(id, username, shortId, phoneHint) {
+  document.getElementById('pushUserId').value = String(id);
+  renderPushSelected({ username: username, short_id: shortId, phone_hint: phoneHint });
+  const input = document.getElementById('pushPlayerSearch');
+  if (input) input.value = username;
+  const results = document.getElementById('pushPlayerResults');
+  if (results) results.style.display = 'none';
+}
+function clearPushPlayer() {
+  document.getElementById('pushUserId').value = '';
+  const input = document.getElementById('pushPlayerSearch');
+  if (input) { input.value = ''; input.focus(); }
+  renderPushSelected(null);
+  const results = document.getElementById('pushPlayerResults');
+  if (results) { results.style.display = 'none'; results.innerHTML = ''; }
+}
+function renderPushResults(items, message) {
+  const box = document.getElementById('pushPlayerResults');
+  if (!box) return;
+  box.style.display = 'block';
+  if (message) { box.innerHTML = '<div class="player-empty">' + esc(message) + '</div>'; return; }
+  box.innerHTML = items.map(function (p) {
+    return '<button type="button" class="player-option" onclick="selectPushPlayer(\'' + jss(p.id) + '\',\'' +
+      jss(p.username) + '\',\'' + jss(p.short_id) + '\',\'' + jss(p.phone_hint || '') + '\')">' +
+      '<span><b>' + esc(p.username) + '</b><small>' + esc(p.short_id) +
+      (p.phone_hint ? ' · ' + esc(p.phone_hint) : '') + '</small></span><span class="muted">Select</span></button>';
+  }).join('');
+}
+async function searchPushPlayers() {
+  const input = document.getElementById('pushPlayerSearch');
+  if (!input) return;
+  const q = input.value.trim();
+  const seq = ++pushSearchSeq;
+  clearTimeout(pushSearchTimer);
+  if (q.length < 2) {
+    document.getElementById('pushUserId').value = '';
+    renderPushSelected(null);
+    renderPushResults([], q ? 'Type at least 2 characters to search.' : 'Search by username, player ID or phone number.');
+    return;
+  }
+  renderPushResults([], 'Searching players…');
+  pushSearchTimer = setTimeout(async function () {
+    try {
+      const r = await apiFetchAdmin(API + '/api/admin/players/search?q=' + encodeURIComponent(q) + '&limit=20');
+      if (seq !== pushSearchSeq) return;
+      const items = (r && r.items) || [];
+      renderPushResults(items, items.length ? '' : 'No players found for “' + q + '”.');
+    } catch (e) {
+      if (seq !== pushSearchSeq) return;
+      renderPushResults([], 'Could not load players: ' + e.message);
+    }
+  }, 250);
+}
 function togglePushTarget() {
   const mode = document.getElementById('pushTarget').value;
   document.getElementById('pushUserGroup').style.display = mode === 'specific' ? 'block' : 'none';
   document.getElementById('pushMatchGroup').style.display = mode === 'match' ? 'block' : 'none';
-  if (mode === 'specific') populatePushUsers();
+  if (mode === 'specific') {
+    renderPushResults([], 'Search by username, player ID or phone number.');
+  } else {
+    clearPushPlayer();
+  }
   if (mode === 'match') populatePushMatches();
-}
-async function populatePushUsers() {
-  const s = document.getElementById('pushUserSelect');
-  if (!s || s.dataset.loaded === '1') return;
-  try {
-    const rows = await apiFetchAdmin(API + '/api/admin/users');
-    s.innerHTML = rows.length ? rows.map(function (u) {
-      return '<option value="' + esc(u.id) + '">' + esc(u.username || 'Player') + ' — ' + esc(u.phone) + '</option>';
-    }).join('') : '<option value="">No players</option>';
-    s.dataset.loaded = '1';
-  } catch (e) { toast('Could not load players: ' + e.message, 'error'); }
 }
 function populatePushLists() {
   populatePushMatches();
-  if (document.getElementById('pushTarget').value === 'specific') populatePushUsers();
+  togglePushTarget();
 }
 function populatePushMatches() {
   const s = document.getElementById('pushMatchSelect');
@@ -2461,16 +2527,19 @@ async function sendPush() {
   const message = document.getElementById('pushMsg').value.trim();
   if (!title || !message) return toast('Title and message are required.', 'error');
   const mode = document.getElementById('pushTarget').value;
-  const targetUserId = mode === 'specific' ? document.getElementById('pushUserSelect').value : null;
+  const targetUserId = mode === 'specific' ? document.getElementById('pushUserId').value : null;
   const targetMatchId = mode === 'match' ? document.getElementById('pushMatchSelect').value : null;
-  if (mode === 'specific' && !targetUserId) return toast('Choose a player.', 'error');
+  if (mode === 'specific' && !targetUserId) return toast('Please select a player.', 'error');
   if (mode === 'match' && !targetMatchId) return toast('Choose a match.', 'error');
   try {
     const r = await apiFetchAdmin(API + '/api/admin/notifications', {
       method: 'POST',
       body: JSON.stringify({ title: title, message: message, target: mode, target_user_id: targetUserId, target_match_id: targetMatchId }),
     });
-    toast('Notification created for ' + (r.sent || 1) + ' player' + ((r.sent || 1) === 1 ? '' : 's') + '.', 'success');
+    const who = r.recipient ? ' to ' + r.recipient.username : '';
+    const push = r.push || {};
+    const note = push.noTokens ? ' (this player has no registered device)' : '';
+    toast('Notification created' + who + ' · ' + Number(r.sent || 0) + ' recipient' + ((Number(r.sent || 0) === 1) ? '' : 's') + note, 'success');
     document.getElementById('pushTitle').value = '';
     document.getElementById('pushMsg').value = '';
     loadPushHistory();
@@ -2572,8 +2641,14 @@ async function downloadAndInstallApk(apkUrl, apkSha256, appName) {
 
 const playerSearchInput = document.getElementById('playerSearch');
 if (playerSearchInput) playerSearchInput.addEventListener('input', searchResultPlayers);
+const pushSearchInput = document.getElementById('pushPlayerSearch');
+if (pushSearchInput) pushSearchInput.addEventListener('input', searchPushPlayers);
 document.addEventListener('click', function (e) {
   if (e.target && e.target.id !== 'playerSearch' && !e.target.closest('#playerSuggest')) showSuggestions([]);
+  if (e.target && e.target.id !== 'pushPlayerSearch' && !e.target.closest('#pushPlayerResults')) {
+    const results = document.getElementById('pushPlayerResults');
+    if (results) results.style.display = 'none';
+  }
 });
 </script>
 </body>

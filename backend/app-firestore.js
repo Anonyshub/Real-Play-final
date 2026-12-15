@@ -347,7 +347,7 @@ async function deliverPush(uids, payload, notificationId) {
     const tokens = await repo.tokensForUsers(uids, false);
     if (!tokens.length) {
       if (notificationId) await repo.touchNotification(notificationId, { pushStatus: 'no_tokens', sentCount: 0, failCount: 0 });
-      return result;
+      return Object.assign(result, { noTokens: true });
     }
     const res = await push.sendToTokens(tokens.map((t) => t.token), payload);
     result.sent = res.sent;
@@ -1390,6 +1390,14 @@ app.post('/api/admin/tournaments/:id/payout', adminAuth, requirePerm('managePayo
   });
 }));
 
+// Searchable player picker for admin notification recipients. Returns only
+// the fields needed to identify one player; nothing is trusted from the client.
+app.get('/api/admin/players/search', adminAuth, requirePerm('viewPlayers'), h(async (req, res) => {
+  res.json(await repo.searchPlayers(req.query.q || req.query.search || '', {
+    limit: Number(req.query.limit) || 20,
+  }));
+}));
+
 app.get('/api/admin/users', adminAuth, requirePerm('viewPlayers'), h(async (req, res) => {
   res.json(await repo.adminUsers(req.query.search, {
     page: Number(req.query.page) || 0,
@@ -1642,6 +1650,7 @@ app.post('/api/admin/notifications', adminAuth, requirePerm('sendNotifications')
   if (!title || !message) return res.status(400).json({ error: 'Title and message are required' });
   const mode = target || 'all';
   let sent = 0;
+  let recipient = null;
   let pushResult = { sent: 0, failed: 0 };
 
   if (mode === 'match') {
@@ -1670,13 +1679,19 @@ app.post('/api/admin/notifications', adminAuth, requirePerm('sendNotifications')
       });
     }
   } else if (mode === 'specific') {
-    if (!target_user_id) return res.status(400).json({ error: 'Choose a player' });
+    const uid = String(target_user_id || '').trim();
+    if (!uid) return res.status(400).json({ error: 'Please select a player.' });
+    // Never trust a client-supplied id or username: resolve against the user
+    // collection and send only to that database id.
+    const player = await repo.findUserById(uid);
+    if (!player) return res.status(404).json({ error: 'Player not found. Select a player from the list.' });
+    recipient = { id: player.id, username: player.username || 'Player' };
     const id = await repo.createNotification({
       title, body: message, target: 'specific',
-      targetUserId: target_user_id, targetMatchId: null,
+      targetUserId: player.id, targetMatchId: null,
       sentBy: req.admin.username, imageUrl: image_url,
     });
-    pushResult = await deliverPush([target_user_id], {
+    pushResult = await deliverPush([String(player.id)], {
       title, body: message, imageUrl: image_url, data: { screen: 'notifications' },
     }, id);
     sent = 1;
@@ -1695,7 +1710,17 @@ app.post('/api/admin/notifications', adminAuth, requirePerm('sendNotifications')
   await repo.audit(req.admin.username, 'send_notification', 'notification', null, {
     target: mode, sent, push_sent: pushResult.sent, push_failed: pushResult.failed,
   });
-  res.json({ success: true, sent, push: { sent: pushResult.sent, failed: pushResult.failed } });
+  res.json({
+    success: true,
+    sent,
+    recipient,
+    push: {
+      sent: pushResult.sent,
+      failed: pushResult.failed,
+      skipped: !!pushResult.skipped,
+      noTokens: !!(pushResult.noTokens || pushResult.skipped),
+    },
+  });
 }));
 
 // ----------------------------------------------------------- notifications

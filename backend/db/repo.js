@@ -1668,6 +1668,62 @@ class Repo {
     };
   }
 
+  // Minimal, privacy-safe player lookup for the notification picker. Uses
+  // indexed exact lookups and Firestore-compatible prefix ranges so the whole
+  // user collection is never read into the browser.
+  async searchPlayers(query, { limit = 20 } = {}) {
+    const q = String(query || '').trim();
+    const per = Math.min(Math.max(Number(limit) || 20, 1), 50);
+    if (q.length < 2) return { items: [], total: 0, query: q };
+
+    const found = new Map();
+    const add = (u) => {
+      if (!u) return;
+      found.set(String(u.id), u);
+    };
+    add(await this.db.get(COLL.users, q));
+    const phoneIdx = await this.db.get(COLL.phoneIndex, q);
+    if (phoneIdx) add(await this.db.get(COLL.users, phoneIdx.uid));
+    const byNameIndex = await this.db.get(COLL.usernameIndex, q.toLowerCase());
+    if (byNameIndex) add(await this.db.get(COLL.users, byNameIndex.uid));
+
+    const variants = [...new Set([
+      q,
+      q.toLowerCase(),
+      q.toUpperCase(),
+      q.charAt(0).toUpperCase() + q.slice(1).toLowerCase(),
+    ])].filter(Boolean);
+    const nameQueries = variants.map((variant) => this.db.query(COLL.users, {
+      where: [
+        { field: 'username', op: '>=', value: variant },
+        { field: 'username', op: '<=', value: variant + '\uffff' },
+      ],
+      orderBy: [{ field: 'username', dir: 'asc' }],
+      limit: per,
+    }));
+    const [nameRows, byPhone] = await Promise.all([
+      Promise.all(nameQueries),
+      this.db.query(COLL.users, {
+        where: [
+          { field: 'phone', op: '>=', value: q },
+          { field: 'phone', op: '<=', value: q + '\uffff' },
+        ],
+        orderBy: [{ field: 'phone', dir: 'asc' }],
+        limit: per,
+      }),
+    ]);
+    nameRows.forEach((rows) => rows.forEach(add));
+    byPhone.forEach(add);
+
+    const items = [...found.values()].slice(0, per).map((u) => ({
+      id: String(u.id),
+      short_id: shortId(u.id),
+      username: u.username || 'Player',
+      phone_hint: u.phone ? '••••' + String(u.phone).slice(-4) : '',
+    }));
+    return { items, total: items.length, query: q };
+  }
+
   async adminUserDetails(uid) {
     const user = await this.db.get(COLL.users, uid);
     if (!user) throw new RepoError('NOT_FOUND', 'Not found', 404);
