@@ -76,6 +76,14 @@ async function start() {
     }
   }
 
+  // Automatic insufficient-player refunds run on the server so they work while
+  // players are offline and the admin app is closed.
+  if (BACKEND !== 'sqlite' && loaded.repo) {
+    const { startRefundScheduler } = require('./refund-scheduler');
+    startRefundScheduler(loaded.repo);
+    console.log('[BOOT] Refund scheduler started.');
+  }
+
   const app = loaded.app;
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Real Play backend listening on http://localhost:${PORT} | data backend: ${BACKEND}`);

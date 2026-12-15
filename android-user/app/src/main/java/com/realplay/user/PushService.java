@@ -51,7 +51,7 @@ public class PushService extends FirebaseMessagingService {
     @Override
     public void onMessageReceived(RemoteMessage message) {
         ensureChannel(this);
-        String title = "Real-Play";
+        String title = "REAL PLAY";
         String body = "";
         if (message.getNotification() != null) {
             if (message.getNotification().getTitle() != null) title = message.getNotification().getTitle();

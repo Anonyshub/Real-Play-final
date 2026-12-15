@@ -2,39 +2,61 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Real Play - Privacy Policy</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Manrope:wght@700&display=swap" rel="stylesheet">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0B101B">
+<title>REAL PLAY — Privacy Policy</title>
 <style>
-body{font-family:'Inter',system-ui,sans-serif;background:#0B1426;color:#E2E8F0;max-width:800px;margin:0 auto;padding:24px;line-height:1.7}
-h1{font-family:'Manrope',sans-serif;font-size:24px;color:#F1F5F9}
-h2{font-size:16px;color:#C9A86A;margin-top:24px}
-p, li{font-size:13px;color:#94A3B8}
-a{color:#C9A86A}
-.card{background:#111E36;border:1px solid #1E3358;border-radius:12px;padding:16px;margin-top:16px}
+  :root{--bg:#0B101B;--panel:#111827;--blue:#526BFF;--white:#FFFFFF;--muted:#A7B0C0;--line:rgba(167,176,192,.18)}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--white);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.7;-webkit-font-smoothing:antialiased}
+  a{color:var(--white)}
+  .wrap{width:min(860px,100%);margin:0 auto;padding:0 20px}
+  .nav{height:66px;display:flex;align-items:center;border-bottom:1px solid var(--line)}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:800}
+  .brand__mark{width:36px;height:36px;border-radius:10px;background:var(--blue);display:grid;place-items:center;font-size:12px;letter-spacing:1px}
+  main{padding:44px 0 28px}
+  h1{font-size:32px;letter-spacing:-.6px}
+  .lede{color:var(--muted);margin-top:8px;font-size:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;margin-top:22px}
+  h2{font-size:15px;margin-bottom:8px;color:#A7B6FF}
+  p,li{color:var(--muted);font-size:13.5px}
+  ul{padding-left:18px}
+  li{margin:5px 0}
+  .footer{border-top:1px solid var(--line);padding:22px 0 36px;color:var(--muted);font-size:12px}
 </style>
 </head>
 <body>
-<div style="display:flex;align-items:center;gap:10px;margin-bottom:20px"><div style="width:40px;height:40px;background:linear-gradient(135deg,#C9A86A,#8B6F47);border-radius:10px;display:flex;align-items:center;justify-content:center;font-weight:800;color:#0B1426">RP</div><div><div style="font-weight:700">Real Play</div><div style="font-size:11px;color:#64748B">Premium Esports Platform</div></div></div>
-<h1>Privacy Policy</h1>
-<p>Last updated: August 31, 2026</p>
-<div class="card">
-<h2>1. Information We Collect</h2>
-<p>We collect only what is needed to run tournaments: phone number (for OTP login), username, game ID (Free Fire UID), wallet balance, and UTR for payment verification. We do not collect bank account numbers, passwords are hashed with bcrypt, and we never store your UPI PIN.</p>
-<h2>2. How We Use It</h2>
-<p>To create tournaments, verify fair play, credit winnings, and process withdrawals to your UPI ID. OTPs are stored hashed and expire in 5 minutes.</p>
-<h2>3. Sharing</h2>
-<p>We do not sell your data. Payment verification uses direct UPI intent (0% fee) and secure webhook on our server. No third-party gateway holds your money.</p>
-<h2>4. Security</h2>
-<p>All data stored securely on our server. Passwords hashed, payments verified, banned users blocked. APK is signed and verified.</p>
-<h2>5. Permissions</h2>
-<p>App requests only INTERNET and ACCESS_NETWORK_STATE to load tournaments and handle UPI intents. No access to contacts, SMS, or storage.</p>
-<h2>6. Contact</h2>
-<p>For data deletion or support: Contact admin via in-app Support or website. To delete account, request in admin panel.</p>
-<h2>7. Updates</h2>
-<p>We will notify via in-app push notification for any policy changes.</p>
-</div>
-<p style="margin-top:16px"><a href="/">← Back to Home</a> | <a href="/user/">User App</a></p>
-<div style="text-align:center;margin-top:24px;color:#475569;font-size:11px">© 2026 Real Play. All Rights Reserved.</div>
+<header class="nav"><div class="wrap brand"><span class="brand__mark">RP</span><span>REAL PLAY</span></div></header>
+<main class="wrap">
+  <h1>Privacy Policy</h1>
+  <p class="lede">This policy describes the information the REAL PLAY app uses to run accounts, tournaments and wallet activity. The app is installed from the APK on our website; there is no public web account area.</p>
+
+  <section class="card">
+    <h2>Information you provide</h2>
+    <p>We store the phone number, username and verified email you use to create an account, the in-game name you enter when joining a match, and the payment reference you supply when verifying an add-money request. Passwords are stored as hashes, not as readable text.</p>
+  </section>
+
+  <section class="card">
+    <h2>How information is used</h2>
+    <ul>
+      <li>To create and secure your account, sign you in and send account-related notices.</li>
+      <li>To record tournament entries, calculate published results and process winnings and refunds.</li>
+      <li>To keep a wallet transaction history and review payment references and withdrawal requests.</li>
+      <li>To prevent abuse of matches, accounts and payments.</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Sharing and visibility</h2>
+    <p>Phone numbers are not shown in public leaderboards or match member lists. Match lobbies show the username and in-game name of joined players. Entry fees and winnings are recorded in your wallet history. We do not sell personal information.</p>
+  </section>
+
+  <section class="card">
+    <h2>Your choices and support</h2>
+    <p>You can update your username, email address, password and contact details inside the app. For questions about your account, a match, a payment or a privacy request, open <strong style="color:var(--white)">Menu → Contact Us</strong> in the REAL PLAY app.</p>
+  </section>
+</main>
+<footer class="footer"><div class="wrap">© <span id="year">2026</span> REAL PLAY. All rights reserved. · <a href="/">Back to download</a></div></footer>
+<script>document.getElementById('year').textContent = String(new Date().getFullYear());</script>
 </body>
 </html>

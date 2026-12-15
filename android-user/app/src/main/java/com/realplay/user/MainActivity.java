@@ -91,6 +91,33 @@ public class MainActivity extends Activity {
         public void setAuthToken(final String jwt) {
             runOnUiThread(() -> PushRegistrar.setAuthToken(MainActivity.this, jwt));
         }
+
+        @JavascriptInterface
+        public int getVersionCode() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+            } catch (Exception e) {
+                return 7;
+            }
+        }
+
+        @JavascriptInterface
+        public String getVersionName() {
+            try {
+                return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Exception e) {
+                return "1.5";
+            }
+        }
+
+        @JavascriptInterface
+        public void openExternal(final String url) {
+            try {
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(intent);
+            } catch (Exception ignored) { /* no browser available */ }
+        }
     }
 
     // JavaScript interface exposed to the WebView for native update operations
@@ -162,7 +189,7 @@ public class MainActivity extends Activity {
         ImageView splashLogo = new ImageView(this);
         splashLogo.setImageResource(R.drawable.ic_splash_logo);
         splashLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        splashLogo.setContentDescription("Real-Play logo");
+        splashLogo.setContentDescription("REAL PLAY logo");
         LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(132), dp(132));
         logoLp.bottomMargin = dp(20);
         loadingPanel.addView(splashLogo, logoLp);
@@ -174,7 +201,7 @@ public class MainActivity extends Activity {
         loadingPanel.addView(loadingBar, barLp);
 
         statusText = new TextView(this);
-        statusText.setText("Loading Real-Play");
+        statusText.setText("Loading REAL PLAY");
         statusText.setTextColor(Color.parseColor("#AFC7DB"));
         statusText.setTextSize(12);
         statusText.setGravity(Gravity.CENTER);
@@ -204,6 +231,13 @@ public class MainActivity extends Activity {
         s.setJavaScriptCanOpenWindowsAutomatically(true);
         s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         s.setDomStorageEnabled(true);
+        // Let the server distinguish the two Android WebViews from a public
+        // browser while keeping the normal Android user-agent intact.
+        String ua = s.getUserAgentString();
+        if (ua == null) ua = "";
+        if (!ua.contains("RealPlayAndroid")) {
+            s.setUserAgentString(ua + " RealPlayAndroid/1.5 UserApp/7");
+        }
 
         // Expose JavaScript interface for native update operations
         webView.addJavascriptInterface(new ReallyPlayUpdate(), "ReallyPlayUpdate");
@@ -277,7 +311,7 @@ public class MainActivity extends Activity {
                 if (!waking) {
                     loadingOverlay.setVisibility(View.VISIBLE);
                     loadingBar.setVisibility(View.VISIBLE);
-                    statusText.setText("Loading Real-Play");
+                    statusText.setText("Loading REAL PLAY");
                     retryButton.setVisibility(View.GONE);
                 }
             }

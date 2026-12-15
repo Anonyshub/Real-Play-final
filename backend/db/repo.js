@@ -28,9 +28,30 @@ const COLL = {
   banners: 'banners',
   settings: 'settings',
   auditLog: 'auditLog',
+  refunds: 'refunds',
+  resultCorrections: 'resultCorrections',
 };
 
+// Kept as an exported legacy constant for old imports only. Result rewards are
+// never derived from this list; prizes come from each match's configured
+// positionPrizes (zero when no position prize is configured).
 const RANK_PRIZE_SHARE = [0.40, 0.20, 0.12, 0.08, 0.05];
+
+const PAYOUT_STATUS = {
+  NOT_PUBLISHED: 'NOT_PUBLISHED',
+  PUBLISHED: 'PUBLISHED',
+  PAYOUT_PENDING: 'PAYOUT_PENDING',
+  PROCESSING: 'PROCESSING',
+  PAID: 'PAID',
+  FAILED: 'FAILED',
+};
+
+const REFUND_STATUS = {
+  PENDING: 'pending',
+  PROCESSING: 'processing',
+  COMPLETED: 'completed',
+  FAILED: 'failed',
+};
 
 // Original placeholder art. No third-party game art is bundled.
 const GAME_SEED = [
@@ -100,6 +121,180 @@ function parseMatchTime(value) {
 
 function randCode() {
   return 'PC' + Math.random().toString(36).substring(2, 6).toUpperCase();
+}
+
+// ------------------------------------------------------------- coin/money math
+// Coins are whole integers. Every new financial path validates with these
+// helpers instead of trusting client-provided floats or strings.
+function asCoin(value, label, { min = 0, required = false } = {}) {
+  if (value === undefined || value === null || value === '') {
+    if (required) throw new RepoError('INVALID_AMOUNT', `${label} is required.`, 400);
+    return 0;
+  }
+  const n = typeof value === 'number' ? value : Number(String(value).trim());
+  if (!Number.isFinite(n) || !Number.isInteger(n)) {
+    throw new RepoError('INVALID_AMOUNT', `${label} must be a whole number of coins.`, 400);
+  }
+  if (n < min) {
+    throw new RepoError('INVALID_AMOUNT', `${label} must be at least ${min}.`, 400);
+  }
+  return n;
+}
+
+function optionalPositiveInt(value, label, { max = 1000000 } = {}) {
+  if (value === undefined || value === null || value === '') return null;
+  const n = asCoin(value, label, { min: 1, required: true });
+  if (n > max) throw new RepoError('INVALID_VALUE', `${label} is too large.`, 400);
+  return n;
+}
+
+function parsePositionPrizes(input) {
+  if (input === undefined || input === null || input === '') return [];
+  let entries = [];
+  if (Array.isArray(input)) {
+    entries = input.map((item, index) => {
+      if (item && typeof item === 'object') {
+        return {
+          position: item.position !== undefined ? item.position : (item.rank !== undefined ? item.rank : (item.pos !== undefined ? item.pos : index + 1)),
+          amount: item.amount !== undefined ? item.amount : (item.prize !== undefined ? item.prize : (item.reward !== undefined ? item.reward : item.value)),
+        };
+      }
+      return { position: index + 1, amount: item };
+    });
+  } else if (typeof input === 'object') {
+    entries = Object.keys(input).map((key) => ({ position: key, amount: input[key] }));
+  } else {
+    throw new RepoError('INVALID_POSITION_PRIZES', 'Position prizes must be a list or map.', 400);
+  }
+  const out = [];
+  const seen = new Set();
+  for (const entry of entries) {
+    if (entry === null || entry === undefined) continue;
+    const position = asCoin(entry.position, 'Prize position', { min: 1, required: true });
+    const amount = asCoin(entry.amount, `Prize for position ${position}`, { min: 0, required: true });
+    if (seen.has(position)) {
+      throw new RepoError('DUPLICATE_POSITION_PRIZE', `Position ${position} has more than one prize.`, 400);
+    }
+    seen.add(position);
+    if (amount > 0) out.push({ position, amount });
+  }
+  out.sort((a, b) => a.position - b.position);
+  return out;
+}
+
+function positionPrizeMap(t) {
+  const map = new Map();
+  try {
+    for (const item of parsePositionPrizes(t && t.positionPrizes)) map.set(item.position, item.amount);
+  } catch (_) {
+    // Legacy/corrupt configuration must never invent a prize.
+  }
+  return map;
+}
+
+function derivePayoutStatus(t) {
+  if (!t) return PAYOUT_STATUS.NOT_PUBLISHED;
+  if (t.payoutStatus && Object.prototype.hasOwnProperty.call(PAYOUT_STATUS, t.payoutStatus)) return t.payoutStatus;
+  if (t.resultDeclared) {
+    // Pre-migration matches credited winners inside declareResult. Treat them
+    // as paid without touching balances; new publishes always store a status.
+    return PAYOUT_STATUS.PAID;
+  }
+  return PAYOUT_STATUS.NOT_PUBLISHED;
+}
+
+function sanitizePositionPrizesForDto(t) {
+  try { return parsePositionPrizes(t && t.positionPrizes); } catch (_) { return []; }
+}
+
+function shortId(id) {
+  const s = String(id || '');
+  return s.length > 8 ? s.slice(-8) : s;
+}
+
+function walletTxFields({ id, userId, amount, type, status, method, tournamentId, reason, adminUsername, now, previousBalance, newBalance, initiator, idempotencyKey, extra }) {
+  const tx = Object.assign({
+    userId: String(userId),
+    amount,
+    type,
+    status: status || 'success',
+    method: method || null,
+    tournamentId: tournamentId ? String(tournamentId) : undefined,
+    reason: reason || undefined,
+    adminUsername: adminUsername || undefined,
+    createdAt: now || new Date(),
+    transactionId: String(id),
+    idempotencyKey: String(idempotencyKey || id),
+    initiator: initiator || 'system',
+    previousBalance: previousBalance == null ? null : Number(previousBalance),
+    newBalance: newBalance == null ? null : Number(newBalance),
+  }, extra || {});
+  // Undefined optional keys are dropped by the Firestore driver; clean anyway.
+  for (const k of Object.keys(tx)) if (tx[k] === undefined) delete tx[k];
+  return tx;
+}
+
+// Result rows are validated and recalculated here; the browser never decides
+// coin amounts. Supplied reward fields are accepted only when they agree with
+// the server calculation.
+function normalizeResultRows(t, results, { allowTies = false } = {}) {
+  if (!Array.isArray(results) || !results.length) {
+    throw new RepoError('EMPTY_RESULTS', 'Enter at least one result row.', 400);
+  }
+  const prizeMap = positionPrizeMap(t);
+  let perKill = 0;
+  try { perKill = asCoin(t && t.perKill, 'Per-kill reward', { min: 0 }); } catch (_) { perKill = 0; }
+
+  const seenUsers = new Set();
+  const seenPositions = new Map();
+  return results.map((r, index) => {
+    const row = r || {};
+    const userId = String(row.userId !== undefined ? row.userId : (row.user_id !== undefined ? row.user_id : '')).trim();
+    if (!userId) throw new RepoError('INVALID_USER', `Row ${index + 1} has no player.`, 400);
+    if (seenUsers.has(userId)) throw new RepoError('DUPLICATE_PLAYER', 'A player can appear only once in the results.', 409);
+    seenUsers.add(userId);
+
+    const kills = asCoin(row.kills, 'Kills', { min: 0, required: true });
+    const rawPosition = row.position !== undefined ? row.position : row.rank;
+    if (rawPosition === undefined || rawPosition === null || rawPosition === '' || Number(rawPosition) === 0) {
+      throw new RepoError('INVALID_POSITION', `Row ${index + 1} needs a positive integer position.`, 400);
+    }
+    const position = asCoin(rawPosition, 'Position', { min: 1, required: true });
+    if (!allowTies && seenPositions.has(position)) {
+      throw new RepoError('DUPLICATE_POSITION', `Position ${position} is used more than once.`, 409);
+    }
+    seenPositions.set(position, (seenPositions.get(position) || 0) + 1);
+
+    const killReward = kills * perKill;
+    const positionReward = position === null ? 0 : (prizeMap.get(position) || 0);
+    const totalReward = killReward + positionReward;
+    const checks = [
+      [['killReward', 'kill_reward'], killReward],
+      [['positionReward', 'position_reward'], positionReward],
+      [['totalReward', 'total_reward', 'winnings'], totalReward],
+    ];
+    for (const [keys, expected] of checks) {
+      for (const key of keys) {
+        if (row[key] === undefined || row[key] === null || row[key] === '') continue;
+        const given = Number(row[key]);
+        if (Number.isFinite(given) && given !== expected) {
+          throw new RepoError('REWARD_MISMATCH', `The ${key} for ${userId} does not match the configured prizes.`, 400);
+        }
+      }
+    }
+    return {
+      userId,
+      kills,
+      position,
+      rank: position,
+      killReward,
+      positionReward,
+      totalReward,
+      winnings: totalReward,
+      username: row.username || '',
+      inGameName: row.inGameName || row.in_game_name || row.game_id || '',
+    };
+  });
 }
 
 // A match is "ongoing" from its start time, without any server timer. Render's
@@ -209,6 +404,20 @@ class Repo {
       room_visible: !!t.roomVisible,
       rules: t.rules || '',
       result_declared: !!t.resultDeclared,
+      min_players: Number(t.minPlayers || 0),
+      position_prizes: sanitizePositionPrizesForDto(t),
+      registration_deadline: fmtDate(t.registrationDeadline),
+      allow_ties: !!t.allowTies,
+      payout_status: derivePayoutStatus(t),
+      result_published_at: fmtDate(t.resultPublishedAt),
+      result_published_by: t.resultPublishedBy || null,
+      result_version: Number(t.resultVersion || 0),
+      payout_completed_at: fmtDate(t.payoutCompletedAt),
+      payout_started_at: fmtDate(t.payoutStartedAt),
+      payout_initiated_by: t.payoutInitiatedBy || null,
+      payout_failure_reason: t.payoutFailureReason || null,
+      cancel_reason: t.cancelReason || null,
+      refunded_at: fmtDate(t.refundedAt || t.cancelledAt),
       created_at: fmtDate(t.createdAt),
     };
     if (includeRoom) {
@@ -230,6 +439,41 @@ class Repo {
       position: j.rank == null ? null : String(j.rank),
       status: j.status || 'joined',
       joined_at: fmtDate(j.joinedAt),
+      entry_fee: j.paidAmount != null ? Number(j.paidAmount) : (j.entryFee != null ? Number(j.entryFee) : null),
+      entry_transaction_id: j.entryTransactionId || null,
+      refunded: !!j.refunded,
+      refund_id: j.refundId || null,
+      kill_reward: Number(j.killReward || 0),
+      position_reward: Number(j.positionReward || 0),
+      total_reward: Number(j.winnings || 0),
+    };
+  }
+
+  refundDto(r) {
+    if (!r) return null;
+    return {
+      id: r.id,
+      refund_id: r.id,
+      user_id: r.userId,
+      username: r.username || 'Player',
+      tournament_id: r.tournamentId || null,
+      match_id: r.tournamentId || null,
+      match_name: r.matchName || r.title || '',
+      amount: Number(r.amount || 0),
+      type: r.type || 'manual',
+      reason: r.reason || '',
+      status: r.status || 'completed',
+      date: fmtDate(r.createdAt),
+      created_at: fmtDate(r.createdAt),
+      completed_at: fmtDate(r.completedAt),
+      initiated_by: r.initiatedBy || 'system',
+      original_transaction_id: r.originalTransactionId || null,
+      original_amount: r.originalAmount == null ? Number(r.amount || 0) : Number(r.originalAmount),
+      refund_transaction_id: r.refundTransactionId || null,
+      failure_reason: r.failureReason || null,
+      request_id: r.requestId || null,
+      player_short_id: shortId(r.userId),
+      audit_log: Array.isArray(r.auditLog) ? r.auditLog : [],
     };
   }
 
@@ -237,6 +481,7 @@ class Repo {
     if (!t) return null;
     return {
       id: t.id,
+      transaction_id: t.transactionId || t.id,
       user_id: t.userId,
       amount: Number(t.amount || 0),
       type: t.type,
@@ -248,6 +493,10 @@ class Repo {
       tournament_id: t.tournamentId || null,
       reason: t.reason || null,
       admin: t.adminUsername || null,
+      previous_balance: t.previousBalance == null ? null : Number(t.previousBalance),
+      new_balance: t.newBalance == null ? null : Number(t.newBalance),
+      initiator: t.initiator || null,
+      idempotency_key: t.idempotencyKey || null,
       created_at: fmtDate(t.createdAt),
     };
   }
@@ -564,18 +813,22 @@ class Repo {
 
           let balance = 0;
           if (referrer) {
-            tx.update(COLL.users, referrer.id, {
-              walletBalance: Number(referrer.walletBalance || 0) + 10,
-            });
-            tx.create(COLL.walletTx, this.db.genId(), {
-              userId: referrer.id, amount: 10, type: 'credit', status: 'success',
-              method: 'referral_bonus', createdAt: now,
-            });
+            const referrerBefore = Number(referrer.walletBalance || 0);
+            const referrerAfter = referrerBefore + 10;
+            tx.update(COLL.users, referrer.id, { walletBalance: referrerAfter });
+            const refTxId = `referral_${uid}_referrer`;
+            tx.create(COLL.walletTx, refTxId, walletTxFields({
+              id: refTxId, userId: referrer.id, amount: 10, type: 'credit', status: 'success',
+              method: 'referral_bonus', now, previousBalance: referrerBefore, newBalance: referrerAfter,
+              initiator: `user:${uid}`, idempotencyKey: refTxId,
+            }));
             tx.update(COLL.users, uid, { walletBalance: 10 });
-            tx.create(COLL.walletTx, this.db.genId(), {
-              userId: uid, amount: 10, type: 'credit', status: 'success',
-              method: 'referral_bonus', createdAt: now,
-            });
+            const inviteTxId = `referral_${uid}_invitee`;
+            tx.create(COLL.walletTx, inviteTxId, walletTxFields({
+              id: inviteTxId, userId: uid, amount: 10, type: 'credit', status: 'success',
+              method: 'referral_bonus', now, previousBalance: 0, newBalance: 10,
+              initiator: `system:referral:${referrer.id}`, idempotencyKey: inviteTxId,
+            }));
             balance = 10;
           }
 
@@ -777,11 +1030,65 @@ class Repo {
   }
 
   // ------------------------------------------------------------ tournaments
+  async resolveMinPlayers(t) {
+    if (!t) return 0;
+    const direct = Number(t.minPlayers || 0);
+    if (Number.isInteger(direct) && direct > 0) return direct;
+    let settings = null;
+    try { settings = await this.getSettings(); } catch (_) { settings = null; }
+    const keys = [t.type, t.matchType, t.gameId, t.game].filter((x) => x !== undefined && x !== null && x !== '');
+    for (const name of ['minPlayersByType', 'minPlayersByGame']) {
+      const map = settings && settings[name];
+      if (!map || typeof map !== 'object' || Array.isArray(map)) continue;
+      for (const key of keys) {
+        const n = Number(map[key]);
+        if (Number.isInteger(n) && n > 0) return n;
+      }
+    }
+    return 0;
+  }
+
+  _autoRefundDue(t, now = Date.now()) {
+    if (!t) return false;
+    if (!['upcoming', 'ongoing'].includes(t.status || 'upcoming')) return false;
+    if (t.resultDeclared || t.resultPublishedAt) return false;
+    const start = t.startTime ? new Date(t.startTime).getTime() : NaN;
+    const deadline = t.registrationDeadline ? new Date(t.registrationDeadline).getTime() : NaN;
+    const startDue = !isNaN(start) && start <= now;
+    const deadlineDue = !isNaN(deadline) && deadline <= now;
+    return startDue || deadlineDue;
+  }
+
+  async _autoCancelIfInsufficient(t, now = Date.now()) {
+    if (!t || !this._autoRefundDue(t, now)) return t;
+    const minPlayers = await this.resolveMinPlayers(t);
+    if (!(minPlayers > 0)) return t;
+    const joined = Number(t.joinedCount || 0);
+    if (joined >= minPlayers) return t;
+    try {
+      await this.cancelTournament(t.id, {
+        type: 'automatic',
+        reason: `Insufficient players: ${joined} joined, minimum ${minPlayers} required.`,
+        initiatedBy: 'system:refund-scheduler',
+        auto: true,
+        minPlayers,
+        now: new Date(now),
+      });
+    } catch (e) {
+      // Another reader/scheduler may already be cancelling it. Re-read below.
+      console.error('[AUTO REFUND] cancel attempt failed:', e && e.message);
+    }
+    return (await this.db.get(COLL.tournaments, t.id)) || t;
+  }
+
   // Lazily flips an upcoming match to ongoing once its start time has passed.
-  // Runs only when the derived status differs, so reads stay cheap after the
-  // first observation. Firestore transactions require reads before writes.
+  // Under-filled matches with a configured minimum are automatically cancelled
+  // and refunded before they can transition to ongoing.
   async _reconcileTournament(t) {
     if (!t) return t;
+    const auto = await this._autoCancelIfInsufficient(t, Date.now());
+    if (auto && (auto.status || 'upcoming') !== (t.status || 'upcoming')) return auto;
+    t = auto || t;
     const current = t.status || 'upcoming';
     const eff = effectiveStatus(t);
     if (eff === current) return t;
@@ -916,6 +1223,10 @@ class Repo {
       if (user.banned) throw new RepoError('BANNED', 'You are banned and cannot join tournaments.', 403);
       if (!tournament) throw new RepoError('TOURNAMENT_NOT_FOUND', 'Not found', 404);
       if (tournament.status !== 'upcoming') throw new RepoError('NOT_UPCOMING', 'Not upcoming', 400);
+      const deadline = tournament.registrationDeadline ? new Date(tournament.registrationDeadline).getTime() : NaN;
+      if (!isNaN(deadline) && deadline <= Date.now()) {
+        throw new RepoError('REGISTRATION_CLOSED', 'Registration closed for this match.', 400);
+      }
       if (effectiveStatus(tournament) !== 'upcoming') {
         throw new RepoError('MATCH_STARTED', 'Joining closed at the match start time.', 400);
       }
@@ -925,11 +1236,14 @@ class Repo {
       const max = Number(tournament.maxPlayers || 0);
       if (max > 0 && joined >= max) throw new RepoError('FULL', 'Full', 409);
 
-      const fee = Number(tournament.entryFee || 0);
+      const fee = asCoin(tournament.entryFee, 'Entry fee', { min: 0 });
       const balance = Number(user.walletBalance || 0);
+      if (!Number.isInteger(balance)) throw new RepoError('INVALID_BALANCE', 'Wallet balance is invalid. Contact support.', 500);
       if (balance < fee) throw new RepoError('INSUFFICIENT', 'Insufficient wallet. Add Money via UPI.', 402);
-
+      const newBalance = balance - fee;
+      const entryTxId = `entry_${String(tid)}_${String(uid)}`;
       const now = new Date();
+
       tx.create(COLL.joins, joinId, {
         tournamentId: String(tid),
         userId: String(uid),
@@ -937,19 +1251,28 @@ class Repo {
         joinedAt: now,
         kills: 0,
         rank: null,
+        killsReward: 0,
+        killReward: 0,
+        positionReward: 0,
         winnings: 0,
         paid: false,
+        entryPaid: true,
+        paidAmount: fee,
+        entryFee: fee,
+        entryTransactionId: entryTxId,
         refunded: false,
+        refundId: null,
         status: 'joined',
       });
       tx.update(COLL.tournaments, tid, { joinedCount: joined + 1 });
-      tx.update(COLL.users, uid, { walletBalance: balance - fee });
-      tx.create(COLL.walletTx, this.db.genId(), {
-        userId: String(uid), amount: -fee, type: 'debit', status: 'success',
-        method: 'entry_fee', tournamentId: String(tid), createdAt: now,
-      });
+      tx.update(COLL.users, uid, { walletBalance: newBalance });
+      tx.create(COLL.walletTx, entryTxId, walletTxFields({
+        id: entryTxId, userId: uid, amount: -fee, type: 'debit', status: 'success',
+        method: 'entry_fee', tournamentId: tid, now, previousBalance: balance, newBalance,
+        initiator: `user:${uid}`, idempotencyKey: entryTxId,
+      }));
 
-      return { balance: balance - fee, entry_fee: fee, join_id: joinId };
+      return { balance: newBalance, entry_fee: fee, join_id: joinId };
     });
   }
 
@@ -1006,10 +1329,11 @@ class Repo {
   }
 
   async createOrder(uid, amount) {
+    const coins = asCoin(amount, 'Add money amount', { min: 1, required: true });
     const orderId = 'RP' + Date.now() + Math.floor(Math.random() * 1000);
     await this.db.create(COLL.walletTx, orderId, {
       userId: String(uid),
-      amount: Number(amount),
+      amount: coins,
       type: 'credit',
       status: 'pending',
       method: 'upi',
@@ -1033,7 +1357,8 @@ class Repo {
   }
 
   // Idempotent credit: second call returns already:true and does not double-credit.
-  async creditOrder(orderId, { utr, source } = {}) {    return this.db.runTransaction(async (tx) => {
+  async creditOrder(orderId, { utr, source } = {}) {
+    return this.db.runTransaction(async (tx) => {
       const order = await tx.get(COLL.walletTx, orderId);
       if (!order) throw new RepoError('ORDER_NOT_FOUND', 'Order not found', 404);
       if (order.status === 'success') return { already: true, amount: Number(order.amount || 0) };
@@ -1046,15 +1371,25 @@ class Repo {
         if (used && used.txId !== orderId) throw new RepoError('UTR_USED', 'This UTR already used. Each payment has unique UTR.', 409);
       }
 
-      const amount = Number(order.amount || 0);
-      const patch = { status: 'success' };
+      const amount = asCoin(order.amount, 'Order amount', { min: 1, required: true });
+      const before = Number(user.walletBalance || 0);
+      if (!Number.isInteger(before)) throw new RepoError('INVALID_BALANCE', 'Wallet balance is invalid. Contact support.', 500);
+      const after = before + amount;
+      const now = new Date();
+      const patch = {
+        status: 'success',
+        transactionId: orderId,
+        previousBalance: before,
+        newBalance: after,
+        initiator: `system:${source || 'payment_verification'}`,
+        idempotencyKey: `order_${orderId}`,
+        completedAt: now,
+      };
       if (utr) patch.utr = utr;
       if (source) patch.verifiedBy = source;
 
       tx.update(COLL.walletTx, orderId, patch);
-      tx.update(COLL.users, order.userId, {
-        walletBalance: Number(user.walletBalance || 0) + amount,
-      });
+      tx.update(COLL.users, order.userId, { walletBalance: after });
       if (utr) tx.create(COLL.utrIndex, utr, { txId: orderId });
 
       return { credited: true, amount };
@@ -1064,10 +1399,11 @@ class Repo {
   // Admin-only wallet adjustment. requestId makes retries idempotent: the
   // ledger doc id is fixed, so a duplicate submission returns already:true.
   async adjustWallet(uid, amount, reason, requestId, adminUsername) {
-    const amt = Math.round(Number(amount) * 100) / 100;
-    if (!Number.isFinite(amt) || amt === 0) {
-      throw new RepoError('INVALID_AMOUNT', 'Enter a non-zero adjustment amount.', 400);
+    const raw = typeof amount === 'number' ? amount : Number(String(amount == null ? '' : amount).trim());
+    if (!Number.isFinite(raw) || !Number.isInteger(raw) || raw === 0) {
+      throw new RepoError('INVALID_AMOUNT', 'Enter a non-zero whole-coin adjustment amount.', 400);
     }
+    const amt = raw;
     if (Math.abs(amt) > 100000) {
       throw new RepoError('INVALID_AMOUNT', 'Adjustment must be between -100000 and 100000.', 400);
     }
@@ -1089,16 +1425,19 @@ class Repo {
       const user = await tx.get(COLL.users, String(uid));
       if (!user) throw new RepoError('USER_NOT_FOUND', 'Player not found', 404);
       const balance = Number(user.walletBalance || 0);
-      const next = Math.round((balance + amt) * 100) / 100;
+      if (!Number.isInteger(balance)) throw new RepoError('INVALID_BALANCE', 'Wallet balance is invalid. Contact support.', 500);
+      const next = balance + amt;
       if (next < 0) {
         throw new RepoError('INSUFFICIENT_BALANCE', 'That debit is larger than the player balance.', 400);
       }
+      const now = new Date();
       tx.update(COLL.users, String(uid), { walletBalance: next });
-      tx.create(COLL.walletTx, txId, {
-        userId: String(uid), amount: amt, type: amt > 0 ? 'credit' : 'debit',
+      tx.create(COLL.walletTx, txId, walletTxFields({
+        id: txId, userId: uid, amount: amt, type: amt > 0 ? 'credit' : 'debit',
         status: 'success', method: 'manual_adjustment', reason: text,
-        adminUsername: adminUsername || 'admin', createdAt: new Date(),
-      });
+        adminUsername: adminUsername || 'admin', now, previousBalance: balance, newBalance: next,
+        initiator: `admin:${adminUsername || 'admin'}`, idempotencyKey: txId, extra: { requestId: reqId },
+      }));
       return { adjusted: true, balance: next };
     });
   }
@@ -1190,29 +1529,35 @@ class Repo {
 
   // ------------------------------------------------------------- withdrawals
   async requestWithdraw(uid, amount, upiId) {
+    const amt = asCoin(amount, 'Withdrawal amount', { min: 1, required: true });
     return this.db.runTransaction(async (tx) => {
       const user = await tx.get(COLL.users, uid);
       if (!user) throw new RepoError('USER_NOT_FOUND', 'User not found', 404);
       if (user.status === 'locked') throw new RepoError('ACCOUNT_LOCKED', 'This account is locked. Withdrawals are blocked.', 403);
       const balance = Number(user.walletBalance || 0);
-      if (balance < amount) throw new RepoError('INSUFFICIENT', 'Insufficient balance', 400);
+      if (!Number.isInteger(balance)) throw new RepoError('INVALID_BALANCE', 'Wallet balance is invalid. Contact support.', 500);
+      if (balance < amt) throw new RepoError('INSUFFICIENT', 'Insufficient balance', 400);
 
       const createdAt = new Date();
-      const created = await tx.create(COLL.withdraws, this.db.genId(), {
+      const withdrawId = this.db.genId();
+      const txId = `withdraw_hold_${withdrawId}`;
+      tx.create(COLL.withdraws, withdrawId, {
         userId: String(uid),
-        amount: Number(amount),
+        amount: amt,
         upiId: upiId || '',
         status: 'pending',
         adminTxnId: '',
         adminNote: '',
+        transactionId: txId,
         createdAt,
       });
-      const withdrawId = created && created.id ? created.id : created;
-      tx.update(COLL.users, uid, { walletBalance: balance - amount });
-      tx.create(COLL.walletTx, this.db.genId(), {
-        userId: String(uid), amount: -Number(amount), type: 'debit', status: 'success',
-        method: 'withdraw_request', withdrawId, createdAt,
-      });
+      const after = balance - amt;
+      tx.update(COLL.users, uid, { walletBalance: after });
+      tx.create(COLL.walletTx, txId, walletTxFields({
+        id: txId, userId: uid, amount: -amt, type: 'debit', status: 'success',
+        method: 'withdraw_request', now: createdAt, previousBalance: balance, newBalance: after,
+        initiator: `user:${uid}`, idempotencyKey: txId, extra: { withdrawId },
+      }));
       return { id: withdrawId };
     });
   }
@@ -1242,22 +1587,34 @@ class Repo {
 
   // Idempotent: only a pending request can be actioned, so a repeated reject
   // can never refund twice.
-  async withdrawAction(id, status, adminTxnId, adminNote) {
+  async withdrawAction(id, status, adminTxnId, adminNote, adminUsername) {
+    if (!['approved', 'rejected'].includes(status)) {
+      throw new RepoError('INVALID_STATUS', 'Unknown withdrawal action.', 400);
+    }
     return this.db.runTransaction(async (tx) => {
       const w = await tx.get(COLL.withdraws, id);
       if (!w) throw new RepoError('NOT_FOUND', 'Not found', 404);
       if (w.status !== 'pending') return { already: true, status: w.status };
 
+      const now = new Date();
+      let user = null;
       if (status === 'rejected') {
-        const user = await tx.get(COLL.users, w.userId);
-        if (user) {
-          tx.update(COLL.users, w.userId, {
-            walletBalance: Number(user.walletBalance || 0) + Number(w.amount || 0),
-          });
-          tx.create(COLL.walletTx, this.db.genId(), {
-            userId: w.userId, amount: Number(w.amount || 0), type: 'credit',
-            status: 'success', method: 'withdraw_refund', createdAt: new Date(),
-          });
+        user = await tx.get(COLL.users, w.userId);
+      }
+      if (status === 'rejected' && user) {
+        const amount = asCoin(w.amount, 'Withdrawal amount', { min: 1, required: true });
+        const before = Number(user.walletBalance || 0);
+        const after = before + amount;
+        const refundTxId = `withdraw_refund_${id}`;
+        const existingRefund = await tx.get(COLL.walletTx, refundTxId);
+        tx.update(COLL.users, w.userId, { walletBalance: after });
+        if (!existingRefund) {
+          tx.create(COLL.walletTx, refundTxId, walletTxFields({
+            id: refundTxId, userId: w.userId, amount, type: 'credit', status: 'success',
+            method: 'withdraw_refund', now, previousBalance: before, newBalance: after,
+            initiator: `admin:${adminUsername || 'admin'}`, idempotencyKey: refundTxId,
+            adminUsername: adminUsername || undefined, extra: { withdrawId: id },
+          }));
         }
       }
 
@@ -1265,7 +1622,8 @@ class Repo {
         status,
         adminTxnId: adminTxnId || '',
         adminNote: adminNote || (status === 'rejected' ? 'Rejected' : 'Paid'),
-        processedAt: new Date(),
+        processedAt: now,
+        processedBy: adminUsername || null,
       });
       return { success: true };
     });
@@ -1414,14 +1772,123 @@ class Repo {
       const u = byId.get(j.userId);
       return {
         user_id: j.userId,
+        short_id: shortId(j.userId),
         username: u ? (u.username || 'Player') : 'Player',
         game_id: j.inGameName || '',
+        in_game_name: j.inGameName || '',
         kills: Number(j.kills || 0),
         rank: j.rank,
         winnings: Number(j.winnings || 0),
         paid: !!j.paid,
+        refunded: !!j.refunded,
       };
     });
+  }
+
+  // Debounced username autocomplete for result entry. Only joined players of
+  // this match can be selected, so a result can never be assigned to a stranger.
+  async searchTournamentPlayers(tid, query) {
+    const t = await this.db.get(COLL.tournaments, tid);
+    if (!t) throw new RepoError('NOT_FOUND', 'Match not found', 404);
+    const joins = await this.db.query(COLL.joins, {
+      where: [{ field: 'tournamentId', op: '==', value: String(tid) }],
+      orderBy: [{ field: 'joinedAt', dir: 'asc' }],
+      limit: 500,
+    });
+    const users = await this.db.getMany(COLL.users, joins.map((j) => j.userId));
+    const byId = new Map(users.map((u) => [String(u.id), u]));
+    const q = String(query || '').trim().toLowerCase();
+    const rows = joins
+      .filter((j) => !j.refunded)
+      .map((j) => {
+        const u = byId.get(String(j.userId));
+        return {
+          user_id: String(j.userId),
+          short_id: shortId(j.userId),
+          username: u ? (u.username || 'Player') : 'Player',
+          in_game_name: j.inGameName || '',
+          joined_at: fmtDate(j.joinedAt),
+        };
+      })
+      .filter((row) => {
+        if (!q) return true;
+        return row.username.toLowerCase().includes(q) ||
+          row.user_id.toLowerCase().includes(q) ||
+          row.short_id.toLowerCase().includes(q) ||
+          row.in_game_name.toLowerCase().includes(q);
+      });
+    rows.sort((a, b) => {
+      const ax = a.username.toLowerCase() === q ? 0 : 1;
+      const bx = b.username.toLowerCase() === q ? 0 : 1;
+      if (ax !== bx) return ax - bx;
+      const ap = a.username.toLowerCase().startsWith(q) ? 0 : 1;
+      const bp = b.username.toLowerCase().startsWith(q) ? 0 : 1;
+      if (ap !== bp) return ap - bp;
+      return a.username.localeCompare(b.username);
+    });
+    return { items: rows.slice(0, 20), total: rows.length, query: q };
+  }
+
+  // Live pre-match lobby data. Deliberately excludes room credentials, phone
+  // numbers and post-match results.
+  async getLobby(tid) {
+    const t = await this.getTournament(tid);
+    if (!t) throw new RepoError('NOT_FOUND', 'Match not found', 404);
+    const joins = await this.db.query(COLL.joins, {
+      where: [{ field: 'tournamentId', op: '==', value: String(tid) }],
+      orderBy: [{ field: 'joinedAt', dir: 'asc' }],
+      limit: 500,
+    });
+    const activeJoins = joins.filter((j) => !j.refunded);
+    const users = await this.db.getMany(COLL.users, activeJoins.map((j) => j.userId));
+    const byId = new Map(users.map((u) => [String(u.id), u]));
+    const players = activeJoins.map((j, index) => {
+      const u = byId.get(String(j.userId));
+      return {
+        slot: index + 1,
+        username: u ? (u.username || 'Player') : 'Player',
+        game_id: j.inGameName || '',
+        in_game_name: j.inGameName || '',
+        joined_at: fmtDate(j.joinedAt),
+      };
+    });
+    const total = Math.max(0, Number(t.maxPlayers || 0));
+    const joined = activeJoins.length;
+    const remaining = Math.max(0, total - joined);
+    const status = effectiveStatus(t);
+    return {
+      id: t.id,
+      match_id: t.id,
+      match_no: t.matchNo || String(t.id).slice(-6).toUpperCase(),
+      title: t.title || '',
+      game: t.game || t.gameId || 'Free Fire',
+      game_id: t.gameId || null,
+      match_type: t.type || t.matchType || 'Solo',
+      game_mode: t.type || t.matchType || 'Solo',
+      map: t.map || '',
+      status,
+      start_time: isoDate(t.startTime),
+      match_time: fmtDate(t.startTime),
+      registration_deadline: isoDate(t.registrationDeadline),
+      entry_fee: Number(t.entryFee || 0),
+      prize_pool: Number(t.prizePool || 0),
+      per_kill: Number(t.perKill || 0),
+      min_players: Number(t.minPlayers || 0),
+      max_slots: total,
+      slots_total: total,
+      joined_count: joined,
+      slots: {
+        total,
+        joined,
+        remaining,
+        available: remaining,
+      },
+      available_slots: remaining,
+      players,
+      joined_players: players,
+      instructions: t.rules || 'Join before the match start time. Room ID and password are released to joined players by the admin before the match begins.',
+      rules: t.rules || '',
+    };
   }
 
   async createTournament(data, createdBy) {
@@ -1434,6 +1901,17 @@ class Repo {
       if (game.title) gameTitle = game.title;
     }
     const status = data.status || 'upcoming';
+    const entryFee = asCoin(data.entry_fee, 'Entry fee', { min: 0 });
+    const prizePool = asCoin(data.prize_pool, 'Prize pool', { min: 0 });
+    const perKill = asCoin(data.per_kill, 'Per-kill reward', { min: 0 });
+    const slots = data.slots_total === undefined || data.slots_total === null || data.slots_total === ''
+      ? 48 : optionalPositiveInt(data.slots_total, 'Total slots');
+    const rawMin = data.min_players !== undefined ? data.min_players : data.minPlayers;
+    const minPlayers = rawMin === undefined || rawMin === null || rawMin === '' ? 0 : optionalPositiveInt(rawMin, 'Minimum players');
+    const rawPrizes = data.position_prizes !== undefined ? data.position_prizes : data.positionPrizes;
+    const positionPrizes = parsePositionPrizes(rawPrizes);
+    const deadlineRaw = data.registration_deadline !== undefined ? data.registration_deadline : data.registrationDeadline;
+    const registrationDeadline = deadlineRaw ? parseMatchTime(deadlineRaw) : null;
     await this.db.create(COLL.tournaments, id, {
       title: data.title,
       game: gameTitle,
@@ -1441,10 +1919,14 @@ class Repo {
       matchNo: Math.floor(100000 + Math.random() * 900000),
       type: data.match_type || 'Solo',
       map: data.map || 'Bermuda',
-      entryFee: Number(data.entry_fee || 0),
-      prizePool: Number(data.prize_pool || 0),
-      perKill: Number(data.per_kill || 0),
-      maxPlayers: Number(data.slots_total || 48),
+      entryFee,
+      prizePool,
+      perKill,
+      positionPrizes,
+      minPlayers,
+      registrationDeadline,
+      allowTies: !!(data.allow_ties || data.allowTies),
+      maxPlayers: slots,
       joinedCount: 0,
       startTime: data.match_time ? parseMatchTime(data.match_time) : new Date(),
       status,
@@ -1454,6 +1936,9 @@ class Repo {
       roomPassword: data.room_password || '',
       roomVisible: !!(data.room_id && Number(data.room_visible) === 1),
       resultDeclared: false,
+      payoutStatus: PAYOUT_STATUS.NOT_PUBLISHED,
+      resultVersion: 0,
+      publishedResults: [],
       createdBy: createdBy || null,
       createdAt: new Date(),
     });
@@ -1484,6 +1969,9 @@ class Repo {
       entry_fee: t.entryFee,
       prize_pool: t.prizePool,
       per_kill: t.perKill,
+      position_prizes: t.positionPrizes || [],
+      min_players: t.minPlayers || 0,
+      allow_ties: !!t.allowTies,
       slots_total: t.maxPlayers,
       match_time: new Date(Date.now() + 2 * 60 * 60 * 1000),
       status: 'upcoming',
@@ -1515,6 +2003,23 @@ class Repo {
 
     const nextStatus = data.status || cur.status || 'upcoming';
     const oldStatus = cur.status || 'upcoming';
+    const nextEntryFee = data.entry_fee !== undefined ? asCoin(data.entry_fee, 'Entry fee', { min: 0 }) : Number(cur.entryFee || 0);
+    const nextPrizePool = data.prize_pool !== undefined ? asCoin(data.prize_pool, 'Prize pool', { min: 0 }) : Number(cur.prizePool || 0);
+    const nextPerKill = data.per_kill !== undefined ? asCoin(data.per_kill, 'Per-kill reward', { min: 0 }) : Number(cur.perKill || 0);
+    const nextPositions = (data.position_prizes !== undefined || data.positionPrizes !== undefined)
+      ? parsePositionPrizes(data.position_prizes !== undefined ? data.position_prizes : data.positionPrizes)
+      : sanitizePositionPrizesForDto(cur);
+    const rawMin = data.min_players !== undefined ? data.min_players : data.minPlayers;
+    const nextMin = rawMin !== undefined
+      ? (rawMin === null || rawMin === '' || Number(rawMin) === 0 ? 0 : optionalPositiveInt(rawMin, 'Minimum players'))
+      : Number(cur.minPlayers || 0);
+    const nextSlots = data.slots_total !== undefined
+      ? optionalPositiveInt(data.slots_total, 'Total slots')
+      : Number(cur.maxPlayers || 0);
+    const deadlineRaw = data.registration_deadline !== undefined ? data.registration_deadline : data.registrationDeadline;
+    const nextDeadline = deadlineRaw !== undefined
+      ? (deadlineRaw ? parseMatchTime(deadlineRaw) : null)
+      : (cur.registrationDeadline || null);
 
     await this.db.update(COLL.tournaments, id, {
       title: data.title !== undefined ? data.title : cur.title,
@@ -1522,10 +2027,15 @@ class Repo {
       gameId,
       type: data.match_type !== undefined ? data.match_type : cur.type,
       map: data.map !== undefined ? data.map : cur.map,
-      entryFee: data.entry_fee !== undefined ? Number(data.entry_fee || 0) : Number(cur.entryFee || 0),
-      prizePool: data.prize_pool !== undefined ? Number(data.prize_pool || 0) : Number(cur.prizePool || 0),
-      perKill: data.per_kill !== undefined ? Number(data.per_kill || 0) : Number(cur.perKill || 0),
-      maxPlayers: data.slots_total !== undefined ? Number(data.slots_total || 0) : Number(cur.maxPlayers || 0),
+      entryFee: nextEntryFee,
+      prizePool: nextPrizePool,
+      perKill: nextPerKill,
+      positionPrizes: nextPositions,
+      minPlayers: nextMin,
+      registrationDeadline: nextDeadline,
+      allowTies: data.allow_ties !== undefined ? !!data.allow_ties
+        : (data.allowTies !== undefined ? !!data.allowTies : !!cur.allowTies),
+      maxPlayers: nextSlots,
       startTime: data.match_time ? parseMatchTime(data.match_time) : cur.startTime,
       status: nextStatus,
       bannerUrl: data.image_url !== undefined ? (data.image_url || null) : (cur.bannerUrl || null),
@@ -1599,164 +2109,640 @@ class Repo {
     return { firstRelease, joinedUserIds, title: t.title };
   }
 
-  // ------------------------------------------------------ cancel / results
-  // Refunds are chunked well under Firestore's 500-write transaction limit and
-  // guarded by a per-join `refunded` marker, so a retry is safe.
-  async cancelTournament(id) {
-    const t = await this.db.get(COLL.tournaments, id);
-    if (!t) throw new RepoError('NOT_FOUND', 'Not found', 404);
+  // ------------------------------------------------------ cancel / refunds
+  _refundDocId(tid, uid) {
+    return `refund_${String(tid)}_${String(uid)}`;
+  }
 
-    // Always re-mark, so a retry after a partial refund can resume safely.
-    if (t.status !== 'cancelled') {
-      await this.db.update(COLL.tournaments, id, { status: 'cancelled' });
+  // Legacy joins did not store the charged amount. Use the per-join receipt when
+  // available and only fall back to the match fee for old documents; later fee
+  // edits can never change an original refund amount.
+  _entryRefundAmount(join, t) {
+    if (!join || join.entryPaid === false || join.paymentStatus === 'unpaid') return 0;
+    let raw = join.paidAmount != null ? join.paidAmount : join.entryFee;
+    if (raw == null) raw = t && t.entryFee;
+    try { return asCoin(raw, 'Original entry fee', { min: 0 }); } catch (_) { return 0; }
+  }
+
+  // Cancellation and the insufficient-player scheduler share this engine.
+  // A deterministic refund/ledger id makes duplicate and simultaneous refunds
+  // impossible; the per-join `refunded` marker makes partial retries safe.
+  async cancelTournament(id, opts = {}) {
+    const t = await this.db.get(COLL.tournaments, id);
+    if (!t) throw new RepoError('NOT_FOUND', 'Match not found', 404);
+    if (t.resultDeclared || t.resultPublishedAt || derivePayoutStatus(t) !== PAYOUT_STATUS.NOT_PUBLISHED) {
+      throw new RepoError('RESULT_PUBLISHED', 'Results have been published. This match cannot be cancelled.', 409);
+    }
+
+    const type = opts.type === 'automatic' ? 'automatic' : 'manual';
+    const reason = String(opts.reason || (type === 'automatic'
+      ? 'Match could not start: not enough players joined.'
+      : 'Match cancelled by admin')).trim();
+    const initiatedBy = opts.initiatedBy || (type === 'automatic' ? 'system:refund-scheduler' : 'admin:system');
+    const now = opts.now ? new Date(opts.now) : new Date();
+
+    if ((t.status || 'upcoming') !== 'cancelled') {
+      await this.db.update(COLL.tournaments, id, {
+        status: 'cancelled',
+        cancelReason: reason,
+        cancelledAt: now,
+        cancelledBy: initiatedBy,
+        refundedAt: now,
+        cancellationType: type,
+      });
       if ((t.status || 'upcoming') === 'upcoming') await this._bumpGameUpcoming(t.gameId, -1);
     }
 
-    const fee = Number(t.entryFee || 0);
-    let refunded = 0;
+    const allJoins = await this.db.query(COLL.joins, {
+      where: [{ field: 'tournamentId', op: '==', value: String(id) }],
+      orderBy: [{ field: 'joinedAt', dir: 'asc' }],
+      limit: 500,
+    });
+    const pending = allJoins.filter((j) => !j.refunded);
+    let creditedTotal = 0;
 
-    // Query only unrefunded joins; each successful transaction flips the
-    // per-join marker, so this resumes cleanly and never refunds twice.
-    for (;;) {
-      const page = await this.db.query(COLL.joins, {
-        where: [
-          { field: 'tournamentId', op: '==', value: String(id) },
-          { field: 'refunded', op: '==', value: false },
-        ],
-        limit: 100,
-      });
-      if (!page.length) break;
-
-      const ids = page.map((j) => j.id);
-      if (ids.length) {
-        refunded += await this.db.runTransaction(async (tx) => {
-          // Firestore requires every read before every write.
-          const pending = [];
-          for (const joinId of ids) {
-            const join = await tx.get(COLL.joins, joinId);
-            if (!join || join.refunded) continue;
-            pending.push(join);
-          }
-          const users = new Map();
-          for (const join of pending) {
-            if (!users.has(join.userId)) users.set(join.userId, await tx.get(COLL.users, join.userId));
-          }
-
-          const now = new Date();
-          for (const join of pending) {
-            const user = users.get(join.userId);
-            if (user) {
-              tx.update(COLL.users, join.userId, {
-                walletBalance: Number(user.walletBalance || 0) + fee,
-              });
-              tx.create(COLL.walletTx, this.db.genId(), {
-                userId: join.userId, amount: fee, type: 'credit', status: 'success',
-                method: 'match_cancelled_refund', tournamentId: String(id), createdAt: now,
-              });
-            }
-            tx.update(COLL.joins, join.id, { refunded: true, status: 'refunded' });
-          }
-          return pending.length;
-        });
-      }
-    }
-
-    return { success: true, refunded };
-  }
-
-  rankPrize(prizePool, rank) {
-    const share = RANK_PRIZE_SHARE[rank - 1];
-    return share ? Math.round(Number(prizePool || 0) * share) : 0;
-  }
-
-  // Returns computed winnings so the admin UI can confirm before committing.
-  // Duplicate rows for one user are collapsed, so a user can never be paid twice.
-  computeResult(t, results) {
-    const byUser = new Map();
-    for (const r of results || []) {
-      const kills = Number(r.kills || 0);
-      const rank = Number(r.rank || 0);
-      const userId = String(r.userId);
-      byUser.set(userId, {
-        userId,
-        kills,
-        rank: rank || null,
-        winnings: kills * Number(t.perKill || 0) + this.rankPrize(t.prizePool, rank),
-      });
-    }
-    return [...byUser.values()];
-  }
-
-  // Idempotent through `resultDeclared` + per-join `paid` markers.
-  async declareResult(id, results) {
-    const t = await this.db.get(COLL.tournaments, id);
-    if (!t) throw new RepoError('NOT_FOUND', 'Not found', 404);
-    if (t.resultDeclared) return { already: true, paid: 0 };
-
-    const computed = this.computeResult(t, results);
-    let paid = 0;
-
-    for (let i = 0; i < computed.length; i += 100) {
-      const chunk = computed.slice(i, i + 100);
-      paid += await this.db.runTransaction(async (tx) => {
-        // Firestore requires every read before every write.
-        const pending = [];
-        for (const row of chunk) {
-          const joinId = String(id) + '_' + row.userId;
-          const join = await tx.get(COLL.joins, joinId);
-          if (!join || join.paid) continue;
-          pending.push({ row, join });
-        }
-        const users = new Map();
-        for (const { row } of pending) {
-          if (!users.has(row.userId)) users.set(row.userId, await tx.get(COLL.users, row.userId));
-        }
-
-        const now = new Date();
-        for (const { row, join } of pending) {
-          const user = users.get(row.userId);
-          if (user) {
-            tx.update(COLL.users, row.userId, {
-              walletBalance: Number(user.walletBalance || 0) + row.winnings,
-              totalKills: Number(user.totalKills || 0) + row.kills,
-              totalEarning: Number(user.totalEarning || 0) + row.winnings,
-              matchesPlayed: Number(user.matchesPlayed || 0) + 1,
-            });
-            if (row.winnings > 0) {
-              tx.create(COLL.walletTx, this.db.genId(), {
-                userId: row.userId, amount: row.winnings, type: 'credit', status: 'success',
-                method: 'match_winnings', tournamentId: String(id), createdAt: now,
-              });
-            }
-          }
-
-          tx.update(COLL.joins, join.id, {
-            kills: row.kills, rank: row.rank, winnings: row.winnings,
-            paid: true, status: 'resulted',
+    for (let i = 0; i < pending.length; i += 50) {
+      const chunk = pending.slice(i, i + 50);
+      creditedTotal += await this.db.runTransaction(async (tx) => {
+        // Every read happens before every write (Firestore transaction rule).
+        const rows = [];
+        for (const join of chunk) {
+          const fresh = await tx.get(COLL.joins, join.id);
+          if (!fresh || fresh.refunded) continue;
+          const refundId = this._refundDocId(id, fresh.userId);
+          rows.push({
+            join: fresh,
+            refundId,
+            refund: await tx.get(COLL.refunds, refundId),
+            user: await tx.get(COLL.users, fresh.userId),
+            ledger: await tx.get(COLL.walletTx, refundId),
           });
         }
-        return pending.length;
+
+        const stamp = new Date();
+        let credited = 0;
+        for (const row of rows) {
+          const { join, refundId, refund, user, ledger } = row;
+          const amount = this._entryRefundAmount(join, t);
+          const originalTransactionId = join.entryTransactionId || `entry_${String(id)}_${String(join.userId)}`;
+          const base = {
+            userId: String(join.userId),
+            username: user ? (user.username || 'Player') : 'Player',
+            tournamentId: String(id),
+            matchName: t.title || '',
+            amount,
+            type,
+            reason,
+            initiatedBy,
+            originalTransactionId,
+            originalAmount: amount,
+            refundTransactionId: (ledger || amount > 0) ? refundId : null,
+            status: 'completed',
+            createdAt: join.refundedAt || stamp,
+            completedAt: stamp,
+            adminUsername: initiatedBy.startsWith('admin:') ? initiatedBy.slice(6) : null,
+            requestId: opts.requestId || null,
+            auditLog: [{ action: type === 'automatic' ? 'automatic_refund' : 'cancel_refund', by: initiatedBy, at: stamp, reason }],
+          };
+
+          if (!user && !refund) {
+            tx.create(COLL.refunds, refundId, Object.assign({}, base, {
+              status: 'failed', failureReason: 'User account not found', refundTransactionId: null,
+            }));
+            continue;
+          }
+          if (!user) continue;
+
+          if (!ledger && amount > 0 && (!refund || refund.status !== 'completed')) {
+            const before = Number(user.walletBalance || 0);
+            if (!Number.isInteger(before)) {
+              if (!refund) {
+                tx.create(COLL.refunds, refundId, Object.assign({}, base, {
+                  status: 'failed', failureReason: 'Invalid wallet balance', refundTransactionId: null,
+                }));
+              }
+              continue;
+            }
+            const after = before + amount;
+            tx.update(COLL.users, join.userId, { walletBalance: after });
+            tx.create(COLL.walletTx, refundId, walletTxFields({
+              id: refundId, userId: join.userId, amount, type: 'credit', status: 'success',
+              method: 'match_cancelled_refund', tournamentId: id, now: stamp,
+              previousBalance: before, newBalance: after,
+              initiator: initiatedBy, idempotencyKey: refundId,
+              extra: { refundType: type, originalTransactionId },
+            }));
+            credited++;
+          }
+
+          if (!refund) tx.create(COLL.refunds, refundId, base);
+          else tx.update(COLL.refunds, refundId, Object.assign({}, base, { failureReason: null }));
+          tx.update(COLL.joins, join.id, {
+            refunded: true,
+            refundId,
+            refundedAt: stamp,
+            refundedAmount: amount,
+            status: 'refunded',
+          });
+        }
+        return credited;
       });
     }
 
-    const resultUsers = await this.db.getMany(COLL.users, computed.map((r) => r.userId));
-    const nameById = new Map(resultUsers.map((u) => [String(u.id), u.username || 'Player']));
-    const resultSummary = computed
+    this._clearContentCache();
+    this._statsCache = null;
+    // credited counts wallet movements; free joins are still marked refunded.
+    return { success: true, refunded: pending.length, credited: creditedTotal, type, reason, status: 'cancelled' };
+  }
+
+  // Prize for a position comes only from the match's configured positionPrizes.
+  // A position with no configured prize pays zero; there is no percentage split.
+  rankPrize(t, rank) {
+    return positionPrizeMap(t).get(Number(rank)) || 0;
+  }
+
+  // Validate and calculate every row server-side. Client-supplied reward values
+  // are never trusted: if they are present and wrong, publishing is rejected.
+  computeResult(t, results) {
+    return normalizeResultRows(t, results, { allowTies: !!(t && t.allowTies) });
+  }
+
+  _resultSummary(rows) {
+    return rows
       .slice()
-      .sort((a, b) => (a.rank || 999) - (b.rank || 999) || b.kills - a.kills)
+      .sort((a, b) => (a.position || 999) - (b.position || 999) || b.kills - a.kills)
       .slice(0, 3)
       .map((r) => ({
-        username: nameById.get(String(r.userId)) || 'Player',
+        username: r.username || 'Player',
         kills: r.kills,
-        rank: r.rank,
-        winnings: r.winnings,
+        rank: r.position,
+        winnings: r.totalReward,
+      }));
+  }
+
+  // Publishes results without moving any coins. Payout is a separate explicit
+  // action. Re-publishing is blocked; corrections go through correctResult().
+  async publishResult(id, results, adminUsername) {
+    const published = await this.db.runTransaction(async (tx) => {
+      const cur = await tx.get(COLL.tournaments, id);
+      if (!cur) throw new RepoError('NOT_FOUND', 'Match not found', 404);
+      if (cur.resultDeclared || cur.resultPublishedAt || derivePayoutStatus(cur) !== PAYOUT_STATUS.NOT_PUBLISHED) {
+        throw new RepoError('ALREADY_PUBLISHED', 'Results for this match have already been published.', 409);
+      }
+      if (cur.status === 'cancelled' || derivePayoutStatus(cur) === PAYOUT_STATUS.PAID) {
+        throw new RepoError('MATCH_CLOSED', 'Results cannot be published for this match.', 409);
+      }
+      const effective = effectiveStatus(cur);
+      if (cur.status === 'upcoming' && effective === 'upcoming') {
+        throw new RepoError('MATCH_NOT_STARTED', 'Results can only be published after the match starts.', 409);
+      }
+      const rows = normalizeResultRows(cur, results, { allowTies: !!cur.allowTies });
+      if (rows.length > 200) throw new RepoError('TOO_MANY_RESULTS', 'A match can have at most 200 result rows.', 400);
+
+      const joins = await tx.query(COLL.joins, {
+        where: [{ field: 'tournamentId', op: '==', value: String(id) }], limit: 500,
+      });
+      const joinById = new Map(joins.map((j) => [String(j.userId), j]));
+      const users = new Map();
+      for (const row of rows) {
+        const join = joinById.get(row.userId);
+        if (!join || join.refunded) {
+          throw new RepoError('NOT_JOINED', `${row.username || row.userId} did not join this match.`, 400);
+        }
+        if (!users.has(row.userId)) users.set(row.userId, await tx.get(COLL.users, row.userId));
+      }
+
+      const now = new Date();
+      const game = cur.status === 'upcoming' && cur.gameId ? await tx.get(COLL.games, cur.gameId) : null;
+      const enriched = rows.map((row) => Object.assign({}, row, {
+        username: (users.get(row.userId) && users.get(row.userId).username) || 'Player',
+        inGameName: joinById.get(row.userId).inGameName || '',
+        publishedAt: now,
       }));
 
-    await this.db.update(COLL.tournaments, id, {
-      resultDeclared: true, status: 'result', resultedAt: new Date(), resultSummary,
+      for (const row of enriched) {
+        tx.update(COLL.joins, joinById.get(row.userId).id, {
+          kills: row.kills,
+          rank: row.position,
+          killReward: row.killReward,
+          killsReward: row.killReward,
+          positionReward: row.positionReward,
+          totalReward: row.totalReward,
+          winnings: row.totalReward,
+          resultPublished: true,
+          publishedAt: now,
+          paid: false,
+          payoutStatus: 'pending',
+          status: 'resulted',
+        });
+      }
+      tx.update(COLL.tournaments, id, {
+        status: 'result',
+        resultDeclared: true,
+        resultedAt: now,
+        resultPublishedAt: now,
+        resultPublishedBy: adminUsername || 'admin',
+        resultVersion: Number(cur.resultVersion || 0) + 1,
+        publishedResults: enriched,
+        resultSummary: this._resultSummary(enriched),
+        payoutStatus: PAYOUT_STATUS.PUBLISHED,
+        payoutStartedAt: null,
+        payoutCompletedAt: null,
+        payoutInitiatedBy: null,
+        payoutFailureReason: null,
+        payoutSummary: null,
+      });
+      if (game) {
+        tx.update(COLL.games, game.id, {
+          upcomingCount: Math.max(0, Number(game.upcomingCount || 0) - 1),
+        });
+      }
+      return { success: true, results: enriched, version: Number(cur.resultVersion || 0) + 1 };
     });
-    if ((t.status || 'upcoming') === 'upcoming') await this._bumpGameUpcoming(t.gameId, -1);
-    return { success: true, paid, results: computed };
+    this._clearContentCache();
+    this._statsCache = null;
+    return published;
+  }
+
+  // Audited correction for published-but-unpaid results. Replays with the same
+  // requestId are harmless; paid matches are locked against silent changes.
+  async correctResult(id, results, adminUsername, { reason, requestId } = {}) {
+    const text = String(reason || '').trim();
+    if (text.length < 5) throw new RepoError('REASON_REQUIRED', 'A correction reason of at least 5 characters is required.', 400);
+    const current = await this.db.get(COLL.tournaments, id);
+    if (!current) throw new RepoError('NOT_FOUND', 'Match not found', 404);
+    const status = derivePayoutStatus(current);
+    if (!current.resultPublishedAt || status === PAYOUT_STATUS.NOT_PUBLISHED) {
+      throw new RepoError('NOT_PUBLISHED', 'Only published results can be corrected.', 409);
+    }
+    if (requestId && current.lastCorrectionRequestId === requestId) {
+      return { already: true, results: current.publishedResults || [] };
+    }
+
+    const correctionId = requestId || this.db.genId();
+    const corrected = await this.db.runTransaction(async (tx) => {
+      const cur = await tx.get(COLL.tournaments, id);
+      if (!cur) throw new RepoError('NOT_FOUND', 'Match not found', 404);
+      const rows = normalizeResultRows(cur, results, { allowTies: !!cur.allowTies });
+      const joins = await tx.query(COLL.joins, {
+        where: [{ field: 'tournamentId', op: '==', value: String(id) }], limit: 500,
+      });
+      if (joins.some((j) => j.paid) || [PAYOUT_STATUS.PROCESSING, PAYOUT_STATUS.PAID].includes(derivePayoutStatus(cur))) {
+        throw new RepoError('PAYOUT_LOCKED', 'Winnings have already been paid. Use an audited wallet adjustment for financial corrections.', 409);
+      }
+      const existingCorrection = await tx.get(COLL.resultCorrections, correctionId);
+      const joinById = new Map(joins.map((j) => [String(j.userId), j]));
+      const users = new Map();
+      for (const row of rows) {
+        const join = joinById.get(row.userId);
+        if (!join || join.refunded) {
+          throw new RepoError('NOT_JOINED', `${row.username || row.userId} did not join this match.`, 400);
+        }
+        if (!users.has(row.userId)) users.set(row.userId, await tx.get(COLL.users, row.userId));
+      }
+      const now = new Date();
+      const enriched = rows.map((row) => Object.assign({}, row, {
+        username: (users.get(row.userId) && users.get(row.userId).username) || 'Player',
+        inGameName: joinById.get(row.userId).inGameName || '',
+        publishedAt: now,
+      }));
+      const before = Array.isArray(cur.publishedResults) ? cur.publishedResults : [];
+      const nextIds = new Set(enriched.map((r) => r.userId));
+
+      for (const old of before) {
+        if (nextIds.has(String(old.userId))) continue;
+        const join = joinById.get(String(old.userId));
+        if (join) {
+          tx.update(COLL.joins, join.id, {
+            kills: 0, rank: null, killReward: 0, positionReward: 0, totalReward: 0, winnings: 0,
+            resultPublished: false, payoutStatus: 'pending',
+          });
+        }
+      }
+      for (const row of enriched) {
+        tx.update(COLL.joins, joinById.get(row.userId).id, {
+          kills: row.kills,
+          rank: row.position,
+          killReward: row.killReward,
+          killsReward: row.killReward,
+          positionReward: row.positionReward,
+          totalReward: row.totalReward,
+          winnings: row.totalReward,
+          resultPublished: true,
+          publishedAt: now,
+          paid: false,
+          payoutStatus: 'pending',
+        });
+      }
+      tx.update(COLL.tournaments, id, {
+        publishedResults: enriched,
+        resultSummary: this._resultSummary(enriched),
+        resultVersion: Number(cur.resultVersion || 0) + 1,
+        correctedAt: now,
+        correctedBy: adminUsername || 'admin',
+        lastCorrectionRequestId: requestId || null,
+        payoutStatus: PAYOUT_STATUS.PUBLISHED,
+        payoutFailureReason: null,
+      });
+      const record = {
+        tournamentId: String(id),
+        adminUsername: adminUsername || 'admin',
+        reason: text,
+        requestId: requestId || null,
+        before,
+        after: enriched,
+        createdAt: now,
+      };
+      if (existingCorrection) tx.set(COLL.resultCorrections, correctionId, record, { merge: true });
+      else tx.create(COLL.resultCorrections, correctionId, record);
+      return { success: true, results: enriched, correctionId, version: Number(cur.resultVersion || 0) + 1 };
+    });
+    return corrected;
+  }
+
+  // Explicit, backend-only payout. Each player has a deterministic ledger id
+  // (`payout_<match>_<user>`) and the per-join `paid` marker, so simultaneous
+  // calls and replays can never credit twice. A failed run can be retried.
+  async processPayout(id, adminUsername) {
+    const t = await this.db.get(COLL.tournaments, id);
+    if (!t) throw new RepoError('NOT_FOUND', 'Match not found', 404);
+    const rows = Array.isArray(t.publishedResults) ? t.publishedResults : [];
+    if (!rows.length || !t.resultPublishedAt) {
+      throw new RepoError('NOT_PUBLISHED', 'Publish the results before processing payouts.', 409);
+    }
+    const status = derivePayoutStatus(t);
+    if (status === PAYOUT_STATUS.NOT_PUBLISHED) {
+      throw new RepoError('NOT_PUBLISHED', 'Publish the results before processing payouts.', 409);
+    }
+
+    const buildSummary = (tour) => {
+      const published = Array.isArray(tour.publishedResults) ? tour.publishedResults : [];
+      const totalPayout = published.reduce((sum, r) => sum + Number(r.totalReward || r.winnings || 0), 0);
+      return {
+        players: published.length,
+        totalPayout,
+        status: derivePayoutStatus(tour),
+        payoutCompletedAt: fmtDate(tour.payoutCompletedAt),
+        payoutInitiatedBy: tour.payoutInitiatedBy || null,
+      };
+    };
+
+    if (status === PAYOUT_STATUS.PAID) {
+      return { already: true, paid: 0, skipped: rows.length, summary: buildSummary(t) };
+    }
+
+    const lock = await this.db.runTransaction(async (tx) => {
+      const cur = await tx.get(COLL.tournaments, id);
+      if (!cur) throw new RepoError('NOT_FOUND', 'Match not found', 404);
+      const now = new Date();
+      const st = derivePayoutStatus(cur);
+      if (st === PAYOUT_STATUS.PAID) return { already: true, cur };
+      if (!cur.resultPublishedAt || !Array.isArray(cur.publishedResults) || !cur.publishedResults.length) {
+        throw new RepoError('NOT_PUBLISHED', 'Publish the results before processing payouts.', 409);
+      }
+      tx.update(COLL.tournaments, id, {
+        payoutStatus: PAYOUT_STATUS.PROCESSING,
+        payoutStartedAt: cur.payoutStartedAt || now,
+        payoutInitiatedBy: adminUsername || 'admin',
+        payoutFailureReason: null,
+      });
+      return { proceed: true, results: cur.publishedResults };
+    });
+    if (lock.already) return { already: true, paid: 0, skipped: rows.length, summary: buildSummary(lock.cur) };
+
+    let paid = 0;
+    let skipped = 0;
+    let totalPaid = 0;
+    try {
+      for (const row of lock.results) {
+        const uid = String(row.userId);
+        const joinId = `${String(id)}_${uid}`;
+        const payoutTxId = `payout_${String(id)}_${uid}`;
+        const amount = asCoin(row.totalReward != null ? row.totalReward : row.winnings, 'Winning amount', { min: 0 });
+        const kills = asCoin(row.kills, 'Kills', { min: 0 });
+        const result = await this.db.runTransaction(async (tx) => {
+          // All reads before writes.
+          const join = await tx.get(COLL.joins, joinId);
+          const user = await tx.get(COLL.users, uid);
+          const existing = await tx.get(COLL.walletTx, payoutTxId);
+          if (!join) throw new RepoError('JOIN_NOT_FOUND', 'A result player is no longer joined to this match.', 409);
+          if (join.paid) return { skipped: true };
+          if (!user) throw new RepoError('USER_NOT_FOUND', 'A result player no longer exists.', 409);
+
+          const now = new Date();
+          const before = Number(user.walletBalance || 0);
+          if (!Number.isInteger(before)) throw new RepoError('INVALID_BALANCE', 'Player wallet balance is invalid. Contact support.', 500);
+          const after = before + amount;
+          tx.update(COLL.users, uid, {
+            walletBalance: after,
+            totalKills: Number(user.totalKills || 0) + kills,
+            totalEarning: Number(user.totalEarning || 0) + amount,
+            matchesPlayed: Number(user.matchesPlayed || 0) + 1,
+          });
+          if (amount > 0 && !existing) {
+            tx.create(COLL.walletTx, payoutTxId, walletTxFields({
+              id: payoutTxId, userId: uid, amount, type: 'credit', status: 'success',
+              method: 'match_winnings', tournamentId: id, now,
+              previousBalance: before, newBalance: after,
+              initiator: `admin:${adminUsername || 'admin'}`,
+              idempotencyKey: payoutTxId,
+              extra: {
+                position: row.position || row.rank || null,
+                kills,
+                resultVersion: Number(t.resultVersion || 0),
+                payoutStatus: 'completed',
+              },
+            }));
+          }
+          tx.update(COLL.joins, join.id, {
+            kills,
+            rank: row.position || row.rank || null,
+            killReward: Number(row.killReward || 0),
+            positionReward: Number(row.positionReward || 0),
+            totalReward: amount,
+            winnings: amount,
+            paid: true,
+            payoutStatus: 'completed',
+            payoutAmount: amount,
+            payoutAt: now,
+            payoutTransactionId: amount > 0 ? payoutTxId : null,
+            payoutBy: adminUsername || 'admin',
+            status: 'resulted',
+          });
+          return { paid: true, amount, skipped: false };
+        });
+        if (result.skipped) skipped++;
+        else { paid++; totalPaid += result.amount; }
+      }
+    } catch (e) {
+      try {
+        await this.db.update(COLL.tournaments, id, {
+          payoutStatus: PAYOUT_STATUS.FAILED,
+          payoutFailureReason: String(e && e.message ? e.message : e).slice(0, 300),
+          payoutFailedAt: new Date(),
+        });
+      } catch (_) { /* best effort */ }
+      throw new RepoError('PAYOUT_FAILED', `Payout stopped after ${paid} player(s). Retry is safe: already paid players are skipped. Reason: ${e && e.message ? e.message : e}`, 500);
+    }
+
+    const finished = await this.db.runTransaction(async (tx) => {
+      const cur = await tx.get(COLL.tournaments, id);
+      if (!cur) return null;
+      if (derivePayoutStatus(cur) === PAYOUT_STATUS.PAID) return cur;
+      const now = new Date();
+      tx.update(COLL.tournaments, id, {
+        payoutStatus: PAYOUT_STATUS.PAID,
+        payoutCompletedAt: now,
+        payoutInitiatedBy: adminUsername || 'admin',
+        payoutFailureReason: null,
+        payoutSummary: {
+          players: lock.results.length,
+          paid: paid + skipped,
+          totalPayout: lock.results.reduce((sum, r) => sum + Number(r.totalReward != null ? r.totalReward : (r.winnings || 0)), 0),
+          initiatedBy: adminUsername || 'admin',
+          at: now,
+        },
+      });
+      return cur;
+    });
+    this._statsCache = null;
+    const latest = await this.db.get(COLL.tournaments, id) || finished || t;
+    return {
+      success: true,
+      paid,
+      skipped,
+      totalPaid,
+      payoutStatus: PAYOUT_STATUS.PAID,
+      summary: buildSummary(latest),
+      payoutCompletedAt: fmtDate(latest.payoutCompletedAt),
+      payoutInitiatedBy: latest.payoutInitiatedBy || adminUsername || 'admin',
+    };
+  }
+
+  // --------------------------------------------------------------- refunds
+  async listRefunds({ type, status, search, page = 0, limit = 50 } = {}) {
+    const rows = await this.db.query(COLL.refunds, {
+      orderBy: [{ field: 'createdAt', dir: 'desc' }], limit: 500,
+    });
+    const q = String(search || '').trim().toLowerCase();
+    const filtered = rows.filter((r) => {
+      if (type && String(r.type || '') !== String(type)) return false;
+      if (status && String(r.status || '') !== String(status)) return false;
+      if (!q) return true;
+      return String(r.username || '').toLowerCase().includes(q) ||
+        String(r.tournamentId || '').toLowerCase().includes(q) ||
+        String(r.id || '').toLowerCase().includes(q) ||
+        String(r.userId || '').toLowerCase().includes(q);
+    });
+    const per = Math.min(Math.max(Number(limit) || 50, 1), 100);
+    const p = Math.max(Number(page) || 0, 0);
+    return {
+      items: filtered.slice(p * per, p * per + per).map((r) => this.refundDto(r)),
+      page: p,
+      limit: per,
+      total: filtered.length,
+      counts: {
+        automatic: rows.filter((r) => r.type === 'automatic').length,
+        manual: rows.filter((r) => r.type === 'manual').length,
+        completed: rows.filter((r) => r.status === 'completed').length,
+        failed: rows.filter((r) => r.status === 'failed').length,
+        pending: rows.filter((r) => ['pending', 'processing'].includes(r.status)).length,
+      },
+    };
+  }
+
+  async getRefundDetails(refundId) {
+    const r = await this.db.get(COLL.refunds, refundId);
+    if (!r) throw new RepoError('NOT_FOUND', 'Refund not found', 404);
+    const dto = this.refundDto(r);
+    const [original, refundTx] = await Promise.all([
+      dto.original_transaction_id ? this.db.get(COLL.walletTx, dto.original_transaction_id) : null,
+      dto.refund_transaction_id ? this.db.get(COLL.walletTx, dto.refund_transaction_id) : null,
+    ]);
+    dto.original_transaction = original ? this.walletTxDto(original) : null;
+    dto.refund_transaction = refundTx ? this.walletTxDto(refundTx) : null;
+    return dto;
+  }
+
+  // Authorized manual refund of an exact original entry debit. The deterministic
+  // refund id and the join marker prevent duplicate or simultaneous refunds.
+  async manualRefund(tid, uid, { reason, requestId, adminUsername } = {}) {
+    const text = String(reason || '').trim();
+    if (text.length < 5) throw new RepoError('REASON_REQUIRED', 'A reason of at least 5 characters is required.', 400);
+    const t = await this.db.get(COLL.tournaments, tid);
+    if (!t) throw new RepoError('NOT_FOUND', 'Match not found', 404);
+    const refundId = this._refundDocId(tid, uid);
+    const existing = await this.db.get(COLL.refunds, refundId);
+    if (existing && requestId && existing.requestId === requestId) {
+      return { already: true, refund: this.refundDto(existing) };
+    }
+
+    const result = await this.db.runTransaction(async (tx) => {
+      const join = await tx.get(COLL.joins, `${String(tid)}_${String(uid)}`);
+      if (!join) throw new RepoError('NOT_JOINED', 'This player did not join the match.', 404);
+      if (join.refunded) throw new RepoError('ALREADY_REFUNDED', 'This entry fee was already refunded.', 409);
+      if (join.entryPaid === false || join.paymentStatus === 'unpaid') {
+        throw new RepoError('NOT_PAID', 'No entry fee was charged for this player.', 400);
+      }
+      const refundDoc = await tx.get(COLL.refunds, refundId);
+      if (refundDoc && refundDoc.status === 'completed') {
+        throw new RepoError('ALREADY_REFUNDED', 'This entry fee was already refunded.', 409);
+      }
+      const user = await tx.get(COLL.users, join.userId);
+      if (!user) throw new RepoError('USER_NOT_FOUND', 'Player not found', 404);
+      const existingLedger = await tx.get(COLL.walletTx, refundId);
+      const amount = this._entryRefundAmount(join, t);
+      const originalTransactionId = join.entryTransactionId || `entry_${String(tid)}_${String(join.userId)}`;
+      const now = new Date();
+      const by = `admin:${adminUsername || 'admin'}`;
+      const before = Number(user.walletBalance || 0);
+      if (!Number.isInteger(before)) throw new RepoError('INVALID_BALANCE', 'Wallet balance is invalid. Contact support.', 500);
+      const after = before + amount;
+
+      if (amount > 0 && !existingLedger) {
+        tx.update(COLL.users, join.userId, { walletBalance: after });
+        tx.create(COLL.walletTx, refundId, walletTxFields({
+          id: refundId, userId: join.userId, amount, type: 'credit', status: 'success',
+          method: 'manual_refund', tournamentId: tid, now,
+          previousBalance: before, newBalance: after,
+          initiator: by, idempotencyKey: refundId,
+          adminUsername: adminUsername || undefined,
+          extra: { refundType: 'manual', originalTransactionId, reason: text },
+        }));
+      }
+      const record = {
+        userId: String(join.userId),
+        username: user.username || 'Player',
+        tournamentId: String(tid),
+        matchName: t.title || '',
+        amount,
+        type: 'manual',
+        reason: text,
+        status: 'completed',
+        initiatedBy: by,
+        adminUsername: adminUsername || 'admin',
+        originalTransactionId,
+        originalAmount: amount,
+        refundTransactionId: amount > 0 ? refundId : null,
+        completedAt: now,
+        createdAt: refundDoc && refundDoc.createdAt ? refundDoc.createdAt : now,
+        requestId: requestId || null,
+        auditLog: [{ action: 'manual_refund', by, at: now, reason: text }],
+      };
+      if (refundDoc) tx.set(COLL.refunds, refundId, record, { merge: true });
+      else tx.create(COLL.refunds, refundId, record);
+      tx.update(COLL.joins, join.id, {
+        refunded: true,
+        refundId,
+        refundedAt: now,
+        refundedAmount: amount,
+        refundedBy: by,
+        status: 'refunded',
+      });
+      return { success: true, refund: record };
+    });
+    this._statsCache = null;
+    return { success: true, already: false, refund: this.refundDto(result.refund) };
   }
 
   // -------------------------------------------------------- games / banners
@@ -1929,13 +2915,27 @@ class Repo {
   }
 
   async updateSettings(patch) {
-    const allowed = ['announcementText', 'importanceNotice', 'contact', 'faq', 'aboutUs', 'privacyPolicy', 'terms'];
+    const allowed = [
+      'announcementText', 'importanceNotice', 'contact', 'faq', 'aboutUs', 'privacyPolicy', 'terms',
+      'minPlayersByType', 'minPlayersByGame',
+    ];
     const clean = {};
     for (const key of allowed) {
       if (patch && patch[key] !== undefined) clean[key] = patch[key];
     }
     if (clean.faq !== undefined && !Array.isArray(clean.faq)) {
       throw new RepoError('INVALID_FAQ', 'FAQ must be a list', 400);
+    }
+    for (const key of ['minPlayersByType', 'minPlayersByGame']) {
+      if (clean[key] === undefined) continue;
+      if (clean[key] === null || typeof clean[key] !== 'object' || Array.isArray(clean[key])) {
+        throw new RepoError('INVALID_MIN_PLAYERS', `${key} must be an object.`, 400);
+      }
+      const map = {};
+      for (const [name, value] of Object.entries(clean[key])) {
+        map[name] = optionalPositiveInt(value, `Minimum players for ${name}`) || 0;
+      }
+      clean[key] = map;
     }
     if (clean.contact !== undefined && (typeof clean.contact !== 'object' || Array.isArray(clean.contact))) {
       throw new RepoError('INVALID_CONTACT', 'Contact must be an object', 400);
@@ -2264,4 +3264,7 @@ class Repo {
   }
 }
 
-module.exports = { Repo, RepoError, COLL, RANK_PRIZE_SHARE, effectiveStatus, INDIAN_MOBILE, EMAIL_RE };
+module.exports = {
+  Repo, RepoError, COLL, RANK_PRIZE_SHARE, PAYOUT_STATUS, REFUND_STATUS,
+  effectiveStatus, INDIAN_MOBILE, EMAIL_RE,
+};

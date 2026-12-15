@@ -13,6 +13,7 @@ const crypto = require('crypto');
 
 const { createRepo, RepoError } = require('./db');
 const { can, isOwner, ADMIN_EDITABLE_SETTINGS } = require('./permissions');
+const releases = require('./app-release');
 const push = require('./push');
 const email = require('./email');
 
@@ -30,12 +31,8 @@ const MANUAL_DEPOSITS = /^(1|true|yes|on)$/i.test(String(process.env.MANUAL_DEPO
 const ALLOW_EMAIL_SKIP = /^(1|true|yes|on)$/i.test(String(process.env.ALLOW_EMAIL_SKIP || ''));
 const OTP_RESEND_SECONDS = Math.max(0, Number(process.env.OTP_RESEND_SECONDS == null ? 60 : process.env.OTP_RESEND_SECONDS));
 
-const APP_VERSIONS = {
-  user: { versionCode: 6, versionName: '1.4', apkFile: 'RealPlay-User.apk', packageId: 'com.realplay.user' },
-  admin: { versionCode: 6, versionName: '1.4', apkFile: 'RealPlay-Admin.apk', packageId: 'com.realplay.admin' },
-};
-
-const downloadDir = path.join(__dirname, '..', 'downloads');
+const rootDir = path.join(__dirname, '..');
+const downloadDir = releases.DOWNLOAD_DIR;
 const uploadDir = path.join(__dirname, '..', 'uploads');
 if (!fs.existsSync(uploadDir)) fs.mkdirSync(uploadDir, { recursive: true });
 
@@ -57,12 +54,30 @@ app.use((req, res, next) => {
   next();
 });
 
-app.get('/', (req, res) => res.redirect(302, '/user/'));
-app.use('/admin', express.static(path.join(__dirname, '..', 'admin')));
-app.use('/user', express.static(path.join(__dirname, '..', 'user-app')));
-app.use('/assets', express.static(path.join(__dirname, '..', 'assets')));
-app.use('/downloads', express.static(downloadDir));
+// The public website is APK-download only. The app shells stay available to
+// installed Android WebViews (including older builds with the standard `wv`
+// marker) but are not reachable from an ordinary browser.
+function isAppWebView(req) {
+  const ua = String(req.headers['user-agent'] || '');
+  return /RealPlayAndroid/i.test(ua) ||
+    /;\s*wv\)/i.test(ua) ||
+    String(req.headers['x-realplay-app'] || '') === '1';
+}
+function appOnly(req, res, next) {
+  if (!isAppWebView(req)) return res.status(404).type('text/plain').send('Not found');
+  next();
+}
+function requestOrigin(req) {
+  return `${req.protocol}://${req.get('host')}`;
+}
+
+app.get('/', (req, res) => res.sendFile(path.join(rootDir, 'index.html')));
+app.get('/index.html', (req, res) => res.sendFile(path.join(rootDir, 'index.html')));
+app.get(['/privacy', '/privacy.html'], (req, res) => res.sendFile(path.join(rootDir, 'privacy.html')));
+app.use('/assets', express.static(path.join(rootDir, 'assets')));
 app.use('/uploads', express.static(uploadDir));
+app.use('/admin', appOnly, express.static(path.join(rootDir, 'admin')));
+app.use('/user', appOnly, express.static(path.join(rootDir, 'user-app')));
 
 const imageUpload = multer({
   storage: multer.memoryStorage(),
@@ -968,6 +983,11 @@ app.get('/api/tournaments/:id', h(async (req, res) => {
   res.json(repo.tournamentDto(t, !!join));
 }));
 
+// Live pre-match lobby (no room credentials and no post-match results).
+app.get('/api/tournaments/:id/lobby', h(async (req, res) => {
+  res.json(await repo.getLobby(req.params.id));
+}));
+
 app.get('/api/tournaments/:id/members', h(async (req, res) => {
   res.json(await repo.tournamentMembers(req.params.id));
 }));
@@ -1148,7 +1168,7 @@ app.post('/api/upi-sms-webhook', requireManualDeposits, h(async (req, res) => {
   res.json({ success: true, message: `Bank SMS logged UTR ${u} for Rs.${a} (no pending order for this amount)` });
 }));
 
-app.post('/api/admin/simulate-bank-sms', requireManualDeposits, adminAuth, h(async (req, res) => {
+app.post('/api/admin/simulate-bank-sms', requireManualDeposits, adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
   const { utr, amount, raw_sms } = req.body || {};
   if (!utr || !/^[0-9]{12}$/.test(String(utr))) return res.json({ error: '12-digit UTR required' });
   const r = await repo.logBankSms(String(utr), Number(amount), raw_sms || 'Simulated');
@@ -1157,15 +1177,15 @@ app.post('/api/admin/simulate-bank-sms', requireManualDeposits, adminAuth, h(asy
   res.json({ success: true, message: `Bank SMS logged but no pending order for Rs.${amount}` });
 }));
 
-app.get('/api/admin/bank-sms', adminAuth, h(async (req, res) => {
+app.get('/api/admin/bank-sms', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
   res.json(await repo.bankSmsLog());
 }));
 
-app.get('/api/admin/pending-orders', adminAuth, h(async (req, res) => {
+app.get('/api/admin/pending-orders', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
   res.json(await repo.pendingOrders());
 }));
 
-app.post('/api/admin/verify-order-manual/:id', requireManualDeposits, adminAuth, h(async (req, res) => {
+app.post('/api/admin/verify-order-manual/:id', requireManualDeposits, adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
   const r = await repo.creditOrder(req.params.id, { source: 'manual_admin' });
   if (r.already) return res.json({ error: 'Already done' });
   await repo.audit(req.admin.username, 'verify_order', 'walletTx', req.params.id, { amount: r.amount });
@@ -1239,8 +1259,16 @@ app.post('/api/admin/tournaments/:id/release-room', adminAuth, requirePerm('mana
 
 app.post('/api/admin/tournaments/:id/cancel', adminAuth, requirePerm('manageMatches'), h(async (req, res) => {
   const joins = await repo.tournamentJoins(req.params.id);
-  const r = await repo.cancelTournament(req.params.id);
-  await repo.audit(req.admin.username, 'cancel_tournament', 'tournament', req.params.id, r);
+  const body = req.body || {};
+  const r = await repo.cancelTournament(req.params.id, {
+    type: 'manual',
+    reason: body.reason || 'Match cancelled by admin',
+    initiatedBy: `admin:${req.admin.username}`,
+    requestId: body.request_id || null,
+  });
+  await repo.audit(req.admin.username, 'cancel_tournament', 'tournament', req.params.id, {
+    refunded: r.refunded, reason: r.reason,
+  });
   const uids = [...new Set(joins.map((j) => j.user_id))];
   if (uids.length) {
     await deliverPush(uids, {
@@ -1249,33 +1277,117 @@ app.post('/api/admin/tournaments/:id/cancel', adminAuth, requirePerm('manageMatc
       data: { screen: 'matches' },
     });
   }
-  res.json({ success: true, message: `Cancelled and refunded ${r.refunded} player(s)`, refunded: r.refunded || 0 });
+  res.json({
+    success: true,
+    message: `Cancelled and refunded ${r.refunded} player(s)`,
+    refunded: r.refunded || 0,
+    type: r.type,
+  });
 }));
 
 app.get('/api/admin/tournaments/:id/joins', adminAuth, h(async (req, res) => {
   res.json(await repo.tournamentJoins(req.params.id));
 }));
 
-// Preview (no confirm) returns computed winnings for the admin to review.
+// Debounced result-entry autocomplete: only joined players of this match.
+app.get('/api/admin/tournaments/:id/players', adminAuth, requirePerm('declareResults'), h(async (req, res) => {
+  res.json(await repo.searchTournamentPlayers(req.params.id, req.query.search || req.query.q || ''));
+}));
+
+// Preview (no confirm) returns calculated rewards for the admin to review.
+// Confirm publishes results only: no wallet is credited here.
 app.post('/api/admin/tournaments/:id/result', adminAuth, requirePerm('declareResults'), h(async (req, res) => {
   const t = await repo.getTournament(req.params.id);
   if (!t) return res.status(404).json({ error: 'Not found' });
   const body = req.body || {};
   if (!body.confirm) {
-    return res.json({ preview: true, results: repo.computeResult(t, body.results || []) });
+    return res.json({
+      preview: true,
+      results: repo.computeResult(t, body.results || []),
+      match: {
+        id: t.id,
+        title: t.title,
+        game: t.game,
+        match_type: t.type || t.matchType,
+        match_no: t.matchNo,
+        start_time: t.startTime,
+        entry_fee: Number(t.entryFee || 0),
+        prize_pool: Number(t.prizePool || 0),
+        per_kill: Number(t.perKill || 0),
+        position_prizes: repo.tournamentDto(t, false).position_prizes,
+        status: t.status,
+        joined_count: Number(t.joinedCount || 0),
+        payout_status: repo.tournamentDto(t, false).payout_status,
+      },
+    });
   }
-  const r = await repo.declareResult(req.params.id, body.results || []);
-  await repo.audit(req.admin.username, 'declare_result', 'tournament', req.params.id, { paid: r.paid });
+  const r = await repo.publishResult(req.params.id, body.results || [], req.admin.username);
+  await repo.audit(req.admin.username, 'publish_result', 'tournament', req.params.id, {
+    players: r.results.length, version: r.version,
+  });
   const joins = await repo.tournamentJoins(req.params.id);
   const uids = [...new Set(joins.map((j) => j.user_id))];
   if (uids.length) {
     await deliverPush(uids, {
-      title: 'Result declared',
-      body: 'Kills, rank and winnings are now in your match history.',
+      title: 'Result published',
+      body: 'Kills, position and prize breakdown are now in your match history. Payout is processed separately.',
       data: { screen: `match:${req.params.id}` },
     });
   }
-  res.json({ success: true, already: !!r.already, paid: r.paid || 0, results: r.results || [] });
+  res.json({
+    success: true,
+    published: true,
+    results: r.results,
+    version: r.version,
+    payout_status: repo.tournamentDto(await repo.getTournament(req.params.id), false).payout_status,
+  });
+}));
+
+// Explicit audited correction of published-but-unpaid results.
+app.post('/api/admin/tournaments/:id/result/correct', adminAuth, requirePerm('declareResults'), h(async (req, res) => {
+  const body = req.body || {};
+  const r = await repo.correctResult(req.params.id, body.results || [], req.admin.username, {
+    reason: body.reason,
+    requestId: body.request_id,
+  });
+  if (!r.already) {
+    await repo.audit(req.admin.username, 'correct_result', 'tournament', req.params.id, {
+      reason: String(body.reason || '').trim(), version: r.version, correction_id: r.correctionId,
+    });
+  }
+  res.json({ success: true, already: !!r.already, results: r.results, version: r.version, correction_id: r.correctionId });
+}));
+
+// Payout is a separate, transactionally idempotent backend-only action.
+app.post('/api/admin/tournaments/:id/payout', adminAuth, requirePerm('managePayouts'), h(async (req, res) => {
+  const r = await repo.processPayout(req.params.id, req.admin.username);
+  if (!r.already) {
+    await repo.audit(req.admin.username, 'process_payout', 'tournament', req.params.id, {
+      paid: r.paid, skipped: r.skipped, total_payout: r.totalPaid,
+    });
+  }
+  if (!r.already && r.paid > 0) {
+    const rows = await repo.tournamentJoins(req.params.id);
+    const uids = [...new Set(rows.filter((x) => x.paid).map((x) => x.user_id))];
+    if (uids.length) {
+      await deliverPush(uids, {
+        title: 'Winnings credited',
+        body: 'Your match winnings are now in your REAL PLAY wallet.',
+        data: { screen: 'wallet' },
+      });
+    }
+  }
+  res.json({
+    success: true,
+    already: !!r.already,
+    paid: r.paid,
+    skipped: r.skipped,
+    total_payout: r.totalPaid,
+    payout_status: r.payoutStatus,
+    summary: r.summary,
+    payout_completed_at: r.payoutCompletedAt,
+    payout_initiated_by: r.payoutInitiatedBy,
+  });
 }));
 
 app.get('/api/admin/users', adminAuth, requirePerm('viewPlayers'), h(async (req, res) => {
@@ -1387,13 +1499,57 @@ app.post('/api/admin/users/:id/wallet-adjust', adminAuth, requirePerm('walletAdj
   });
 }));
 
-app.get('/api/admin/withdraws', adminAuth, h(async (req, res) => {
+// ------------------------------------------------------------------ refunds
+app.get('/api/admin/refunds', adminAuth, requirePerm('viewRefunds'), h(async (req, res) => {
+  res.json(await repo.listRefunds({
+    type: req.query.type || null,
+    status: req.query.status || null,
+    search: req.query.search || req.query.q || '',
+    page: Number(req.query.page) || 0,
+    limit: Number(req.query.limit) || 50,
+  }));
+}));
+
+app.get('/api/admin/refunds/:id', adminAuth, requirePerm('viewRefunds'), h(async (req, res) => {
+  res.json(await repo.getRefundDetails(req.params.id));
+}));
+
+app.post('/api/admin/refunds/manual', adminAuth, requirePerm('manageRefunds'), h(async (req, res) => {
+  const body = req.body || {};
+  const tid = body.tournament_id || body.match_id || body.tournamentId || body.matchId;
+  const uid = body.user_id || body.player_id || body.userId;
+  if (!tid || !uid) return res.status(400).json({ error: 'Player and match are required.' });
+  const r = await repo.manualRefund(tid, uid, {
+    reason: body.reason,
+    requestId: body.request_id || body.requestId || null,
+    adminUsername: req.admin.username,
+  });
+  if (!r.already) {
+    await repo.audit(req.admin.username, 'manual_refund', 'refund', r.refund.refund_id, {
+      reason: String(body.reason || '').trim(),
+      amount: r.refund.amount,
+      tournament_id: String(tid),
+      user_id: String(uid),
+    });
+  }
+  const join = await repo.hasJoined(tid, uid);
+  if (join) {
+    await deliverPush([String(uid)], {
+      title: 'Entry fee refunded',
+      body: 'Your entry fee was refunded to your wallet by support.',
+      data: { screen: 'wallet' },
+    });
+  }
+  res.json({ success: true, already: !!r.already, refund: r.refund });
+}));
+
+app.get('/api/admin/withdraws', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
   res.json(await repo.adminWithdraws(req.query.status));
 }));
 
 app.post('/api/admin/withdraws/:id/action', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
   const { status, admin_txn_id, admin_note } = req.body || {};
-  const r = await repo.withdrawAction(req.params.id, status, admin_txn_id, admin_note);
+  const r = await repo.withdrawAction(req.params.id, status, admin_txn_id, admin_note, req.admin.username);
   await repo.audit(req.admin.username, 'withdraw_' + status, 'withdraw', req.params.id, { amount: admin_txn_id || null });
   res.json({ success: true, already: !!r.already });
 }));
@@ -1558,51 +1714,144 @@ app.get('/api/settings', h(async (req, res) => {
 }));
 
 // --------------------------------------------------------------- app update
-app.get('/api/update-check', (req, res) => {
-  const { app: appName, versionCode } = req.query;
-  const info = APP_VERSIONS[appName];
-  if (!info) return res.status(400).json({ error: 'Unknown app' });
-  const instVc = parseInt(versionCode, 10) || 0;
-  const updateAvailable = info.versionCode > instVc;
-  const apkUrl = updateAvailable ? `${req.protocol}://${req.get('host')}/api/downloads/${info.apkFile}` : null;
-
-  const base = {
-    app: appName, packageId: info.packageId,
-    installedVersionCode: instVc,
-    availableVersionCode: info.versionCode,
-    versionName: info.versionName,
-    updateAvailable, mandatory: false,
-    apkUrl: null, apkSha256: null,
-  };
-
-  if (!updateAvailable) return res.json(Object.assign(base, { message: 'App is up to date' }));
-
-  const apkPath = path.join(downloadDir, info.apkFile);
-  if (!fs.existsSync(apkPath)) {
-    return res.json(Object.assign(base, { updateAvailable: true, apkUrl, message: 'APK not found on server' }));
+// App release metadata comes from backend/app-release.js. No page hardcodes an
+// APK URL or a stale installed version, and versionName is never used as the
+// primary comparison.
+app.get('/api/app-download', (req, res) => {
+  try {
+    const info = releases.meta('user', { baseUrl: requestOrigin(req) });
+    if (!info || !info.apkAvailable) {
+      return res.status(503).json({
+        success: false, available: false, app: 'user', name: 'REAL PLAY',
+        error: 'Download is temporarily unavailable. Please try again.',
+      });
+    }
+    res.json({
+      success: true,
+      available: true,
+      app: 'user',
+      name: 'REAL PLAY',
+      version: info.versionName,
+      version_code: info.versionCode,
+      version_name: info.versionName,
+      apk_url: info.apkUrl,
+      file_size: info.fileSize,
+      sha256: info.sha256,
+      release_date: info.releaseDate,
+      notes: info.notes,
+      mandatory: info.mandatory,
+      package_id: info.packageId,
+    });
+  } catch (e) {
+    res.status(503).json({ success: false, available: false, error: 'Download metadata is unavailable.' });
   }
-  const hash = crypto.createHash('sha256');
-  const stream = fs.createReadStream(apkPath);
-  stream.on('data', (d) => hash.update(d));
-  stream.on('end', () => {
-    res.json(Object.assign(base, {
-      apkUrl,
-      apkSha256: hash.digest('hex'),
-      apkSize: fs.statSync(apkPath).size,
-      message: 'Update available',
-    }));
-  });
-  stream.on('error', () => res.status(500).json({ error: 'Cannot read APK' }));
 });
 
-app.get('/api/downloads/:filename', (req, res) => {
-  const filename = req.params.filename;
-  const allowed = Object.values(APP_VERSIONS).map((v) => v.apkFile);
-  if (!allowed.includes(filename)) return res.status(403).json({ error: 'Forbidden' });
+function adminUpdateGate(req, res, next) {
+  if (String(req.query.app || '') === 'admin') return adminAuth(req, res, next);
+  next();
+}
+
+app.get('/api/update-check', adminUpdateGate, (req, res) => {
+  const appName = String(req.query.app || '');
+  if (!['user', 'admin'].includes(appName)) {
+    return res.status(400).json({ error: 'Unknown app', updateAvailable: false, status: 'invalid_app' });
+  }
+  const rawVc = req.query.versionCode;
+  const installedVersionCode = Number(rawVc);
+  if (!Number.isInteger(installedVersionCode) || installedVersionCode <= 0) {
+    return res.status(400).json({
+      error: 'A valid installed versionCode is required.',
+      updateAvailable: false,
+      status: 'invalid_version_code',
+    });
+  }
+  let info;
+  try {
+    info = releases.meta(appName, {
+      baseUrl: requestOrigin(req),
+      adminToken: appName === 'admin' ? releases.adminDownloadToken(JWT_SECRET) : null,
+    });
+    if (!info || !info.valid) throw new Error('Invalid release metadata');
+  } catch (e) {
+    return res.status(503).json({
+      error: 'Update metadata is unavailable.', updateAvailable: false, status: 'metadata_invalid', apkUrl: null,
+    });
+  }
+
+  const base = {
+    app: appName,
+    packageId: info.packageId,
+    installedVersionCode,
+    availableVersionCode: info.versionCode,
+    versionCode: info.versionCode,
+    versionName: info.versionName,
+    availableVersionName: info.versionName,
+    version_name: info.versionName,
+    notes: info.notes,
+    mandatory: !!info.mandatory,
+    releaseDate: info.releaseDate,
+    apkSha256: null,
+    apkSize: null,
+    apkUrl: null,
+  };
+
+  if (!info.apkAvailable) {
+    return res.status(503).json(Object.assign(base, {
+      updateAvailable: false,
+      status: 'metadata_unavailable',
+      apkAvailable: false,
+      error: 'Update information is temporarily unavailable. Please try again later.',
+    }));
+  }
+
+  if (installedVersionCode === info.versionCode) {
+    return res.json(Object.assign(base, {
+      updateAvailable: false, status: 'current', message: "You're using the latest version.",
+    }));
+  }
+  if (installedVersionCode > info.versionCode) {
+    return res.json(Object.assign(base, {
+      updateAvailable: false, status: 'ahead',
+      message: 'Installed version is newer than the published release. No downgrade required.',
+    }));
+  }
+  return res.json(Object.assign(base, {
+    updateAvailable: true,
+    status: 'update_available',
+    message: 'Update available',
+    apkUrl: info.apkUrl,
+    apkSha256: info.sha256,
+    apkSize: info.apkSize,
+    apkAvailable: true,
+  }));
+});
+
+function adminDownloadAllowed(req) {
+  const header = String(req.headers.authorization || '');
+  if (header.startsWith('Bearer ')) {
+    try {
+      const decoded = jwt.verify(header.replace('Bearer ', ''), JWT_SECRET);
+      if (decoded.role === 'admin') return true;
+    } catch (_) { /* fall through to signed-link check */ }
+  }
+  return releases.verifyAdminDownloadToken(req.query.token, JWT_SECRET);
+}
+
+app.get('/api/downloads/:filename', h(async (req, res) => {
+  const filename = String(req.params.filename || '');
+  const userFile = releases.RELEASES.user.apkFile;
+  const adminFile = releases.RELEASES.admin.apkFile;
+  if (filename !== userFile && filename !== adminFile) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+  if (filename === adminFile && !adminDownloadAllowed(req)) {
+    return res.status(403).json({ error: 'Admin download requires an authorized admin session.' });
+  }
   const filePath = path.join(downloadDir, filename);
   if (!fs.existsSync(filePath)) return res.status(404).json({ error: 'APK not found' });
   res.download(filePath, filename);
-});
+}));
 
 // Readable JSON for upload-size/type failures instead of Express' HTML page.
 app.use((err, req, res, next) => {

@@ -12,7 +12,7 @@
     </queries>
     <application
         android:allowBackup="true"
-        android:label="Real-Play Admin"
+        android:label="REAL PLAY Admin"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.NoTitleBar"

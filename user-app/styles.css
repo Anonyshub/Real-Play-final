@@ -434,3 +434,66 @@ textarea.input { min-height: 92px; padding: var(--s3); resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+
+/* Live pre-match lobby: dark navy, white panels, blue headers, gold titles. */
+.view--lobby {
+  min-height: 100vh;
+  background: #0B101B;
+  color: #FFFFFF;
+  padding: 0 0 calc(28px + env(safe-area-inset-bottom));
+  font-family: inherit;
+}
+.lobby__top {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 14px;
+  background: #111827;
+  border-bottom: 1px solid rgba(167,176,192,.18);
+}
+.lobby__top h1 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: .2px; }
+.lobby__top p { margin: 1px 0 0; font-size: 11px; color: #A7B0C0; }
+.lobby__back {
+  width: 38px; height: 38px; flex: none; display: grid; place-items: center;
+  border-radius: 10px; border: 1px solid rgba(167,176,192,.25); background: #0B101B; color: #fff;
+}
+.lobby__back .icon { width: 18px; height: 18px; }
+.lobby__live {
+  margin-left: auto; padding: 5px 9px; border-radius: 999px;
+  background: #526BFF; color: #fff; font-size: 10px; font-weight: 800; letter-spacing: 1px;
+}
+.lobby__body { padding: 14px; display: grid; gap: 12px; }
+.lobby__skeleton { height: 320px; border-radius: 14px; background: linear-gradient(110deg,#111827 20%,#1a2436 45%,#111827 70%); background-size: 220% 100%; animation: lobbyShimmer 1.5s linear infinite; }
+@keyframes lobbyShimmer { to { background-position: -220% 0; } }
+.lobby__panel, .lobby__hero, .lobby__facts, .lobby__section {
+  background: #FFFFFF; color: #0B101B; border-radius: 14px; padding: 16px;
+  box-shadow: 0 12px 32px rgba(0,0,0,.28);
+}
+.lobby__panel h2 { margin: 6px 0; font-size: 20px; }
+.lobby__gold { color: #C8952B; font-size: 12px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; }
+.lobby__hero { background: linear-gradient(135deg,#526BFF,#3449C8); color: #fff; }
+.lobby__hero .lobby__gold { color: #FFE1A3; font-size: 19px; font-weight: 800; letter-spacing: .2px; }
+.lobby__hero-meta { margin-top: 6px; font-size: 12px; color: rgba(255,255,255,.85); }
+.lobby__facts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.lobby__fact { border-left: 3px solid #526BFF; padding-left: 9px; min-width: 0; }
+.lobby__fact small { display: block; color: #6B7280; font-size: 10px; text-transform: uppercase; letter-spacing: .7px; }
+.lobby__fact strong { display: block; font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+.lobby__section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.lobby__section-head h2 { margin: 0; font-size: 15px; }
+.lobby__section-head span { font-size: 11px; color: #526BFF; font-weight: 700; }
+.lobby__slots { display: grid; grid-template-columns: repeat(auto-fill,minmax(104px,1fr)); gap: 8px; }
+.lobby__slot {
+  border: 1px solid #E4E8F0; border-radius: 10px; padding: 9px; min-width: 0;
+  background: #F8FAFF;
+}
+.lobby__slot span { display: inline-block; font-size: 10px; color: #526BFF; font-weight: 800; }
+.lobby__slot b { display: block; font-size: 12px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobby__slot small { display: block; font-size: 10px; color: #6B7280; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lobby__slot--empty { border-style: dashed; background: #F3F5FA; opacity: .78; }
+.lobby__subtle { color: #6B7280; font-size: 12px; line-height: 1.5; }
+.lobby__instructions { margin: 0; font-size: 12.5px; line-height: 1.6; color: #374151; }
+.lobby__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.lobby__refresh { text-align: center; font-size: 10px; color: #A7B0C0; letter-spacing: .3px; }
+.lobby__panel--error { border: 1px solid rgba(255,138,141,.4); background: #1B1420; color: #fff; }
+.lobby__panel--error h2 { color: #FF8A8D; }
+.lobby__panel--error .lobby__subtle { color: #A7B0C0; }
+

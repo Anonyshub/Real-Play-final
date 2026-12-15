@@ -284,9 +284,10 @@ async function uidOf(phone) {
       }
     }),
 
-    t('result declaration is idempotent and updates stats once', async () => {
+    t('publishing results does not credit; explicit payout is idempotent', async () => {
       const tid = await repo.createTournament({
         title: 'Result Match', entry_fee: 10, prize_pool: 1000, per_kill: 20,
+        position_prizes: [{ position: 1, amount: 400 }],
         slots_total: 10, match_time: new Date(Date.now() + 3600000), status: 'upcoming',
       }, 'admin');
       const uid = userA.user.id;
@@ -297,39 +298,60 @@ async function uidOf(phone) {
       await repo.db.update('tournaments', tid, { status: 'ongoing' });
       await repo.endTournament(tid);
 
-      const payload = { results: [{ userId: uid, kills: 3, rank: 1 }], confirm: true };
+      const payload = { results: [{ userId: uid, kills: 3, position: 1 }], confirm: true };
       const first = await post('/api/admin/tournaments/' + tid + '/result', payload, adminToken);
       assert.strictEqual(first.status, 200, JSON.stringify(first.body));
-      assert.strictEqual(first.body.success, true);
+      assert.strictEqual(first.body.published, true);
+      assert.strictEqual(first.body.payout_status, 'PUBLISHED');
+      assert.strictEqual(first.body.results[0].winnings, 460, '3*20 + configured 400');
 
-      const afterFirst = await repo.db.get('users', uid);
-      // 3 kills * 20 + 40% of 1000 = 60 + 400 = 460
-      assert.strictEqual(first.body.results[0].winnings, 460);
-      assert.strictEqual(afterFirst.walletBalance, 490 + 460);
-      assert.strictEqual(afterFirst.totalKills, 3);
-      assert.strictEqual(afterFirst.totalEarning, 460);
-      assert.strictEqual(afterFirst.matchesPlayed, 1);
+      const afterPublish = await repo.db.get('users', uid);
+      assert.strictEqual(afterPublish.walletBalance, 490, 'publish must not credit coins');
+      assert.strictEqual(afterPublish.totalEarning, 0, 'publish must not update earnings');
+      const beforeLedger = await repo.db.query('walletTx', {
+        where: [{ field: 'userId', op: '==', value: uid }, { field: 'method', op: '==', value: 'match_winnings' }],
+      });
+      assert.strictEqual(beforeLedger.length, 0, 'no payout ledger before payout');
 
-      const second = await post('/api/admin/tournaments/' + tid + '/result', payload, adminToken);
-      assert.strictEqual(second.status, 200, JSON.stringify(second.body));
-      assert.strictEqual(second.body.already, true);
-      assert.strictEqual(second.body.paid, 0);
+      const pay = await post('/api/admin/tournaments/' + tid + '/payout', {}, adminToken);
+      assert.strictEqual(pay.status, 200, JSON.stringify(pay.body));
+      assert.strictEqual(pay.body.paid, 1);
+      assert.strictEqual(pay.body.total_payout, 460, JSON.stringify(pay.body));
+      assert.strictEqual(pay.body.summary.status, 'PAID', JSON.stringify(pay.body.summary));
 
-      const afterSecond = await repo.db.get('users', uid);
-      assert.strictEqual(afterSecond.walletBalance, afterFirst.walletBalance, 'no double credit');
-      assert.strictEqual(afterSecond.totalEarning, 460, 'no double stat update');
-      assert.strictEqual((await repo.getTournament(tid)).resultDeclared, true);
+      const afterPaid = await repo.db.get('users', uid);
+      assert.strictEqual(afterPaid.walletBalance, 490 + 460);
+      assert.strictEqual(afterPaid.totalKills, 3);
+      assert.strictEqual(afterPaid.totalEarning, 460);
+      assert.strictEqual(afterPaid.matchesPlayed, 1);
+      const ledger = await repo.db.query('walletTx', {
+        where: [{ field: 'userId', op: '==', value: uid }, { field: 'method', op: '==', value: 'match_winnings' }],
+      });
+      assert.strictEqual(ledger.length, 1);
+      const ledgerDto = repo.walletTxDto(ledger[0]);
+      assert.strictEqual(ledgerDto.transaction_id, `payout_${tid}_${uid}`);
+      assert.strictEqual(ledgerDto.previous_balance, 490);
+      assert.strictEqual(ledgerDto.new_balance, 950);
+      assert.strictEqual(ledgerDto.initiator, 'admin:admin');
+
+      const replay = await post('/api/admin/tournaments/' + tid + '/payout', {}, adminToken);
+      assert.strictEqual(replay.body.already, true);
+      assert.strictEqual((await repo.db.get('users', uid)).walletBalance, 950, 'no double credit');
+      assert.strictEqual((await repo.getTournament(tid)).payoutStatus, 'PAID');
+      const republish = await post('/api/admin/tournaments/' + tid + '/result', payload, adminToken);
+      assert.strictEqual(republish.status, 409, 'duplicate publish is blocked');
     }),
 
-    t('result preview computes winnings without crediting', async () => {
+    t('result preview uses configured position prizes without crediting', async () => {
       const tid = await repo.createTournament({
         title: 'Preview Match', entry_fee: 0, prize_pool: 1000, per_kill: 5,
+        position_prizes: [{ position: 2, amount: 200 }],
         slots_total: 4, match_time: new Date(Date.now() + 3600000), status: 'ongoing',
       }, 'admin');
       const uid = userA.user.id;
       const before = (await repo.db.get('users', uid)).walletBalance;
       const r = await post('/api/admin/tournaments/' + tid + '/result', {
-        results: [{ userId: uid, kills: 2, rank: 2 }],
+        results: [{ userId: uid, kills: 2, position: 2 }],
       }, adminToken);
       assert.strictEqual(r.body.preview, true);
       assert.strictEqual(r.body.results[0].winnings, 2 * 5 + 200);
@@ -450,14 +472,18 @@ async function uidOf(phone) {
       assert.strictEqual(after.length, 0, 'no orphan joins');
     }),
 
-    t('duplicate result rows for one user are collapsed', async () => {
+    t('duplicate result rows for one user are rejected', async () => {
+      assert.throws(() => repo.computeResult({ perKill: 5, prizePool: 0 }, [
+        { userId: 'u1', kills: 1, position: 1 },
+        { userId: 'u1', kills: 2, position: 2 },
+        { userId: 'u2', kills: 3, position: 3 },
+      ]), /only once/);
       const rows = repo.computeResult({ perKill: 5, prizePool: 0 }, [
-        { userId: 'u1', kills: 1, rank: 0 },
-        { userId: 'u1', kills: 2, rank: 0 },
-        { userId: 'u2', kills: 3, rank: 0 },
+        { userId: 'u1', kills: 1, position: 1 },
+        { userId: 'u2', kills: 3, position: 2 },
       ]);
       assert.strictEqual(rows.length, 2);
-      assert.strictEqual(rows.find((r) => r.userId === 'u1').winnings, 10);
+      assert.strictEqual(rows.find((r) => r.userId === 'u1').winnings, 5);
       assert.strictEqual(rows.find((r) => r.userId === 'u2').winnings, 15);
     }),
 

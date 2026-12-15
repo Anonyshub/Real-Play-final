@@ -29,6 +29,10 @@
   let matchesTab = 'ongoing';
   let lbBy = 'earnings';
   let lbLimit = 10;
+  let lobbyTimer = null;
+  let lobbyState = null;
+  let updateMandatory = false;
+  let lastUpdateInfo = null;
 
   class ApiError extends Error {
     constructor(message, status = 0, data = null) {
@@ -174,6 +178,61 @@
     };
   }
 
+  // ------------------------------------------------------------- app updates
+  function installedVersionCode() {
+    try {
+      if (window.RPAndroid && window.RPAndroid.getVersionCode) {
+        const n = Number(window.RPAndroid.getVersionCode());
+        if (Number.isInteger(n) && n > 0) return n;
+      }
+    } catch { /* no native bridge */ }
+    const m = /(?:RealPlayAndroid\/[\d.]+\s*)?UserApp\/(\d+)/.exec(navigator.userAgent);
+    return m ? Number(m[1]) : 0;
+  }
+  function installedVersionName() {
+    try {
+      if (window.RPAndroid && window.RPAndroid.getVersionName) return String(window.RPAndroid.getVersionName() || '');
+    } catch { /* no native bridge */ }
+    return '';
+  }
+  async function checkUpdates(manual = false) {
+    const code = installedVersionCode();
+    if (!(code > 0)) {
+      if (manual) toast('Unable to determine the installed version. Please update the app from the website.', 'error');
+      return null;
+    }
+    try {
+      const info = await request(`/api/update-check?app=user&versionCode=${encodeURIComponent(code)}`, { auth: false });
+      lastUpdateInfo = info;
+      if (info && info.updateAvailable) showUpdateDialog(info);
+      else if (manual) toast((info && info.message) || "You're using the latest version.");
+      return info;
+    } catch (e) {
+      if (manual) toast('Unable to check for updates right now. Check your connection and try again.', 'error');
+      return null;
+    }
+  }
+  function showUpdateDialog(info) {
+    updateMandatory = !!info.mandatory;
+    openSheet(`
+      <h2>Update Available</h2>
+      <p style="font-size:13px;color:var(--ink-2)">A new version of REAL PLAY is available. Please update the application to continue enjoying the latest improvements.</p>
+      ${info.notes ? `<p class="subtle" style="font-size:12px">${esc(info.notes)}</p>` : ''}
+      <p class="subtle num" style="font-size:11px">Version ${esc(info.versionName || info.version_name || '')} (code ${esc(info.availableVersionCode || info.versionCode || '')})</p>
+      <div class="sheet__actions">
+        <button class="btn btn--primary btn--full" data-action="update-now">UPDATE NOW</button>
+        ${updateMandatory ? '' : '<button class="btn btn--ghost btn--full" data-action="update-later">LATER</button>'}
+      </div>`, { center: true });
+  }
+  function openWebsiteDownload() {
+    const url = location.origin + '/#download';
+    try {
+      if (window.RPAndroid && window.RPAndroid.openExternal) { window.RPAndroid.openExternal(url); return; }
+    } catch { /* fall through */ }
+    try { window.open(url, '_blank', 'noopener'); }
+    catch { location.href = url; }
+  }
+
   // ------------------------------------------------------------- feedback
   function toast(message, type = 'info') {
     const el = document.createElement('div');
@@ -212,7 +271,7 @@
     if (e.state && e.state.rpSheet) return;
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && sheetOpen) closeSheet();
+    if (e.key === 'Escape' && sheetOpen && !updateMandatory) closeSheet();
   });
 
   function confirmSheet(title, text, confirmLabel, onConfirm) {
@@ -454,6 +513,7 @@
       setSession(r.token, r.user);
       authRoot.hidden = true;
       showApp();
+      checkUpdates();
       if (r.user && r.user.must_change_password) {
         navigate('page/change-password');
         toast('Set a new password to continue.');
@@ -532,6 +592,7 @@
       setSession(r.token, r.user);
       authRoot.hidden = true;
       showApp();
+      checkUpdates();
       if (!location.hash || location.hash === '#login') location.hash = '#home'; else route();
       toast('Account created.');
     } catch (e) {
@@ -710,7 +771,7 @@
     location.hash = target;
   }
   function setNavActive(path) {
-    const map = { home: 'home', game: 'home', matches: 'matches', earn: 'earn', leaderboard: 'leaderboard', menu: 'menu', page: 'menu' };
+    const map = { home: 'home', game: 'home', lobby: 'matches', matches: 'matches', earn: 'earn', leaderboard: 'leaderboard', menu: 'menu', page: 'menu' };
     const active = map[path] || '';
     $$('.nav-item').forEach((b) => b.classList.toggle('is-active', b.dataset.nav === active));
   }
@@ -734,6 +795,7 @@
     if (!appRoot.querySelector('#viewRoot')) showApp();
     const seq = ++renderSeq;
     if (slideTimer) { clearInterval(slideTimer); slideTimer = null; }
+    if (lobbyTimer) { clearInterval(lobbyTimer); lobbyTimer = null; }
     if (sentinelObserver) { sentinelObserver.disconnect(); sentinelObserver = null; }
     const { path, param, query } = parseHash();
     const viewRoot = $('#viewRoot');
@@ -758,6 +820,7 @@
     try {
       if (path === 'home') await renderHome(viewRoot, seq);
       else if (path === 'game') await renderGame(viewRoot, seq, param);
+      else if (path === 'lobby') await renderLobby(viewRoot, seq, param);
       else if (path === 'matches') await renderMatches(viewRoot, seq, param || matchesTab);
       else if (path === 'earn') await renderEarn(viewRoot, seq);
       else if (path === 'leaderboard') await renderLeaderboard(viewRoot, seq);
@@ -1100,7 +1163,9 @@
         ${t.my_result && isResulted ? `<div class="own-result"><span>Your result: Rank ${t.my_result.position || '—'} · ${Number(t.my_result.kills || 0)} kills</span><b>${money(t.my_result.prize_won)}</b></div>` : ''}
         <div class="match__actions">
           <span class="subtle">${esc(t.game || '')}</span>
-          <button class="btn btn--sm ${btnClass}" ${joinedDisabled ? 'disabled' : ''} data-action="open-join" data-id="${esc(t.id)}">${label}</button>
+          ${t.joined
+            ? `<button class="btn btn--sm btn--primary" data-action="go" data-to="lobby/${esc(t.id)}">Live lobby</button>`
+            : `<button class="btn btn--sm ${btnClass}" ${joinedDisabled ? 'disabled' : ''} data-action="open-join" data-id="${esc(t.id)}">${label}</button>`}
         </div>
       </div>
     </article>`;
@@ -1389,11 +1454,112 @@
     }
   }
 
+  // -------------------------------------------------------------- LIVE LOBBY
+  function lobbyShell(title = 'Live Lobby') {
+    return `<div class="view view--lobby">
+      <div class="lobby__top">
+        <button class="lobby__back" data-action="back" aria-label="Back">${icon('back')}</button>
+        <div><h1>${esc(title)}</h1><p>${esc(title === 'Live Lobby' ? 'Pre-match room' : 'Match centre')}</p></div>
+        <span class="lobby__live">LIVE</span>
+      </div>
+      <div id="lobbyBody" class="lobby__body">
+        <div class="lobby__skeleton"></div>
+      </div>
+    </div>`;
+  }
+  function lobbyOffline(root, message) {
+    lobbyState = null;
+    if (lobbyTimer) { clearInterval(lobbyTimer); lobbyTimer = null; }
+    const body = root.querySelector('#lobbyBody');
+    if (!body) return;
+    body.innerHTML = `<div class="lobby__panel lobby__panel--error">
+      <h2>Live updates paused</h2>
+      <p>${esc(message || 'We could not refresh this lobby. Any previous slot information may be out of date.')}</p>
+      <p class="lobby__subtle">Check your connection, then try again. Nothing here is shown as current while offline.</p>
+      <div class="lobby__actions">
+        <button class="btn btn--primary" data-action="lobby-retry">Try again</button>
+        <button class="btn btn--ghost" data-action="go" data-to="matches/upcoming">All matches</button>
+      </div>
+    </div>`;
+  }
+  function renderLobbyBody(root, d) {
+    const body = root.querySelector('#lobbyBody');
+    if (!body) return;
+    if (['result', 'resulted', 'cancelled'].includes(String(d.status || '').toLowerCase())) {
+      if (lobbyTimer) { clearInterval(lobbyTimer); lobbyTimer = null; }
+      const cancelled = d.status === 'cancelled';
+      body.innerHTML = `<div class="lobby__panel">
+        <div class="lobby__gold">${esc(d.title || 'Match')}</div>
+        <h2>${cancelled ? 'Match cancelled' : 'Match completed'}</h2>
+        <p class="lobby__subtle">The pre-match lobby is closed. ${cancelled ? 'Entry fees were refunded to joined players.' : 'Results and winnings are in your match history.'}</p>
+        <div class="lobby__actions">
+          <button class="btn btn--primary" data-action="go" data-to="game/${esc(d.match_id || d.id)}">${cancelled ? 'Match details' : 'View results'}</button>
+          <button class="btn btn--ghost" data-action="go" data-to="matches/completed">My matches</button>
+        </div>
+      </div>`;
+      return;
+    }
+    const slots = d.slots || { total: d.slots_total || 0, joined: d.joined_count || 0, remaining: d.available_slots || 0 };
+    const players = Array.isArray(d.joined_players || d.players) ? (d.joined_players || d.players) : [];
+    const empty = Math.max(0, Number(slots.remaining || 0));
+    const emptySlots = Array.from({ length: Math.min(empty, 100) }, (_, i) =>
+      `<div class="lobby__slot lobby__slot--empty"><span>${Number(slots.joined || 0) + i + 1}</span><b>Open slot</b><small>Available</small></div>`).join('');
+    const playerSlots = players.map((p) =>
+      `<div class="lobby__slot"><span>#${esc(p.slot || '')}</span><b>${esc(p.username || 'Player')}</b><small>${esc(p.game_id || p.in_game_name || 'Joined')}</small></div>`).join('');
+    const facts = [
+      ['Status', String(d.status || 'upcoming').toUpperCase()],
+      ['Start time', fmtDateTime(d.start_time || d.match_time)],
+      ['Entry fee', money(d.entry_fee)],
+      ['Prize pool', money(d.prize_pool)],
+      ['Per kill', money(d.per_kill)],
+      ['Game mode', d.game_mode || d.match_type || '—'],
+      ['Match ID', '#' + (d.match_no || String(d.match_id || '').slice(-6))],
+      ['Slots', `${slots.joined}/${slots.total} · ${empty} open`],
+    ];
+    body.innerHTML = `<div class="lobby__hero">
+        <div class="lobby__gold">${esc(d.title || 'Match')}</div>
+        <div class="lobby__hero-meta">${esc(d.game || '')} · ${esc(d.map || '')} · ${esc(d.game_mode || d.match_type || '')}</div>
+      </div>
+      <div class="lobby__facts">
+        ${facts.map(([k, v]) => `<div class="lobby__fact"><small>${esc(k)}</small><strong>${esc(v)}</strong></div>`).join('')}
+      </div>
+      <div class="lobby__section">
+        <div class="lobby__section-head"><h2>Joined players</h2><span class="num">${slots.joined}/${slots.total} · ${empty} available</span></div>
+        <div class="lobby__slots">${playerSlots}${emptySlots || '<div class="lobby__slot lobby__slot--empty"><span>—</span><b>No open slots</b><small>Match full</small></div>'}</div>
+      </div>
+      <div class="lobby__section">
+        <div class="lobby__section-head"><h2>Instructions</h2></div>
+        <p class="lobby__instructions">${esc(d.instructions || d.rules || 'Join before the match starts.')}</p>
+      </div>
+      <div class="lobby__refresh" id="lobbyUpdated">Live · updated ${esc(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }))} · refreshes every 6s</div>`;
+  }
+  async function renderLobby(root, seq, id) {
+    if (!id) { navigate('matches/upcoming'); return; }
+    root.innerHTML = lobbyShell();
+    const load = async () => {
+      try {
+        const d = await request('/api/tournaments/' + encodeURIComponent(id) + '/lobby', { auth: false });
+        if (seq !== renderSeq) return;
+        lobbyState = d;
+        renderLobbyBody(root, d);
+        const stamp = root.querySelector('#lobbyUpdated');
+        if (stamp) stamp.textContent = 'Live · updated ' + new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' · refreshes every 6s';
+      } catch (e) {
+        if (seq !== renderSeq) return;
+        lobbyOffline(root, e.message);
+      }
+    };
+    await load();
+    if (seq === renderSeq && lobbyState && lobbyTimer === null) {
+      lobbyTimer = setInterval(load, 6000);
+    }
+  }
+
   // ------------------------------------------------------------------- MENU
   async function renderMenu(root, seq) {
     root.innerHTML = `<div class="view view--menu">${ptrHtml()}
       <div class="menu-head"><div class="menu-title"><button class="top__back" style="border-color:var(--line);background:#fff;color:var(--ink)" data-action="go" data-to="home" aria-label="Back">${icon('back')}</button><h1>Menu</h1></div></div>
-      <div class="menu-profile"><div class="menu-avatar"><div>${esc(initials(user.username))}</div></div><strong>${esc(user.username || 'Player')}</strong><small>${esc(user.phone ? '••••••' + String(user.phone).slice(-4) : 'Real-Play player')}</small></div>
+      <div class="menu-profile"><div class="menu-avatar"><div>${esc(initials(user.username))}</div></div><strong>${esc(user.username || 'Player')}</strong><small>${esc(user.phone ? '••••••' + String(user.phone).slice(-4) : 'REAL PLAY player')}</small></div>
       <div class="menu-stats"><div><strong class="num">–</strong><small>Matches Played</small></div><div><strong class="num">–</strong><small>Total Kills</small></div><div><strong class="num">–</strong><small>Total Earning</small></div></div>
       <div class="menu-list">${'<div class="skeleton skeleton--light" style="height:52px;margin:8px"></div>'.repeat(4)}</div>
     </div>`;
@@ -1409,6 +1575,7 @@
       ['page/change-password', 'shield', 'Change password'],
       ['leaderboard', 'trophy', 'Top Players'],
       ['page/notifications', 'bell', 'Notifications'],
+      ['__update', 'refresh', 'Check Updates', 'update'],
       ['page/contact', 'phone', 'Contact Us'],
       ['__notice', 'alert', 'Importance Notice', 'toggle'],
       ['page/faq', 'help', 'FAQ'],
@@ -1420,7 +1587,7 @@
     root.innerHTML = `<div class="view view--menu">
       ${ptrHtml()}
       <div class="menu-head"><div class="menu-title"><button class="top__back" style="border-color:var(--line);background:#fff;color:var(--ink)" data-action="go" data-to="home" aria-label="Back">${icon('back')}</button><h1>Menu</h1></div></div>
-      <div class="menu-profile"><div class="menu-avatar"><div>${esc(initials(user.username))}</div></div><strong>${esc(user.username || 'Player')}</strong><small>${esc(user.phone ? '••••••' + String(user.phone).slice(-4) : 'Real-Play player')}</small></div>
+      <div class="menu-profile"><div class="menu-avatar"><div>${esc(initials(user.username))}</div></div><strong>${esc(user.username || 'Player')}</strong><small>${esc(user.phone ? '••••••' + String(user.phone).slice(-4) : 'REAL PLAY player')}</small></div>
       ${showNotice && noticeText ? `<div class="page-pad"><div class="own-result" style="align-items:flex-start"><span>${esc(noticeText)}</span></div></div>` : ''}
       <div class="menu-stats">
         <div><strong class="num">${stats.played}</strong><small>Matches Played</small></div>
@@ -1428,7 +1595,7 @@
         <div><strong class="num">${money(stats.earning)}</strong><small>Total Earning</small></div>
       </div>
       <div class="menu-list">
-        ${rows.map(([to, ic, label, kind]) => `<button class="menu-row" ${kind === 'toggle' ? 'data-action="toggle-notice"' : kind === 'logout' ? 'data-action="logout"' : `data-action="go" data-to="${to}"`}>
+        ${rows.map(([to, ic, label, kind]) => `<button class="menu-row" ${kind === 'toggle' ? 'data-action="toggle-notice"' : kind === 'logout' ? 'data-action="logout"' : kind === 'update' ? 'data-action="check-updates"' : `data-action="go" data-to="${to}"`}>
           ${icon(ic)}<span>${label}</span>
           ${kind === 'toggle' ? `<span class="switch${showNotice ? ' is-on' : ''}" id="noticeSwitch" role="switch" aria-checked="${showNotice}"></span>` : icon('chev', 'chev')}
         </button>`).join('')}
@@ -1552,7 +1719,7 @@
   }
 
   async function renderContact(root, seq) {
-    root.innerHTML = `<div class="view view--menu">${lightTop('Contact Us', 'Reach the Real-Play team')}<div class="content"><div class="skeleton skeleton--light" style="height:120px"></div></div></div>`;
+    root.innerHTML = `<div class="view view--menu">${lightTop('Contact Us', 'Reach the REAL PLAY team')}<div class="content"><div class="skeleton skeleton--light" style="height:120px"></div></div></div>`;
     const settings = await getSettings(false);
     if (seq !== renderSeq) return;
     const c = settings.contact || {};
@@ -1560,7 +1727,7 @@
     if (c.whatsapp) rows.push(['WhatsApp', String(c.whatsapp).startsWith('http') ? c.whatsapp : `https://wa.me/${String(c.whatsapp).replace(/\D/g, '')}`, 'phone']);
     if (c.email) rows.push(['Email', `mailto:${c.email}`, 'send']);
     if (c.telegram) rows.push(['Telegram', String(c.telegram).startsWith('http') ? c.telegram : `https://t.me/${String(c.telegram).replace(/^@/, '')}`, 'send']);
-    root.innerHTML = `<div class="view view--menu">${lightTop('Contact Us', 'Reach the Real-Play team')}<div class="content">
+    root.innerHTML = `<div class="view view--menu">${lightTop('Contact Us', 'Reach the REAL PLAY team')}<div class="content">
       ${rows.length ? `<div class="menu-list" style="margin:0">${rows.map(([label, href, ic]) => `<a class="menu-row" href="${esc(href)}" target="_blank" rel="noopener">${icon(ic)}<span>${label}</span>${icon('chev', 'chev')}</a>`).join('')}</div>`
         : `<div class="empty"><div class="empty__icon">${icon('phone')}</div><h3>Contact details coming soon</h3><p>The admin has not published support channels yet.</p></div>`}
       <p>For match issues include your in-game name, match number and a screenshot of the lobby.</p>
@@ -2054,7 +2221,7 @@
   document.addEventListener('click', async (e) => {
     const closeEl = e.target.closest('[data-close]');
     if (closeEl) { closeSheet(); return; }
-    if (e.target.matches('[data-scrim]')) { closeSheet(); return; }
+    if (e.target.matches('[data-scrim]')) { if (updateMandatory) return; closeSheet(); return; }
 
     const authTab = e.target.closest('[data-auth-tab]');
     if (authTab) {
@@ -2081,7 +2248,15 @@
     }
     if (action === 'go') { closeSheet(); navigate(el.dataset.to); return; }
     if (action === 'back') { if (history.length > 1) history.back(); else navigate('home'); return; }
-    if (action === 'retry') { route(); return; }
+    if (action === 'retry' || action === 'lobby-retry') { route(); return; }
+    if (action === 'check-updates') { checkUpdates(true); return; }
+    if (action === 'update-now') {
+      updateMandatory = false;
+      closeSheet();
+      openWebsiteDownload();
+      return;
+    }
+    if (action === 'update-later') { updateMandatory = false; closeSheet(); return; }
     if (action === 'logout') { confirmSheet('Log out?', 'You will need your phone number and password to sign in again.', 'Log out', () => logout()); return; }
     if (action === 'forgot') { openForgot(); return; }
     if (action === 'reg-send' || action === 'reg-resend') { await sendRegisterCode(el); return; }
@@ -2140,7 +2315,7 @@
     if (action === 'view-joined-match') {
       const id = el.dataset.id;
       closeSheet();
-      navigate('game/' + id);
+      navigate('lobby/' + id);
       return;
     }
     if (action === 'add-money-from-join' || action === 'go-wallet-add') {
@@ -2169,8 +2344,8 @@
       return;
     }
     if (action === 'share-referral') {
-      const text = `Join Real-Play with my referral code ${user.referral_code || ''} and we both get ₹10 in our wallet.`;
-      if (navigator.share) { try { await navigator.share({ title: 'Real-Play', text }); } catch {} }
+      const text = `Join REAL PLAY with my referral code ${user.referral_code || ''} and we both get ₹10 in our wallet.`;
+      if (navigator.share) { try { await navigator.share({ title: 'REAL PLAY', text }); } catch {} }
       else { try { await navigator.clipboard.writeText(text); toast('Invite message copied.'); } catch { toast('Sharing is not available here.', 'error'); } }
       return;
     }
@@ -2239,6 +2414,7 @@
 
   // Android hardware back: sheets first, then the screen stack, then exit.
   window.RPBack = function () {
+    if (updateMandatory && sheetOpen) return 'handled';
     if (sheetOpen) { closeSheet(); return 'handled'; }
     if (location.hash && location.hash !== '#home') {
       if (history.length > 1) history.back();
@@ -2270,6 +2446,7 @@
   if (token && user) {
     showApp();
     syncPushAuth();
+    checkUpdates();
     if (!location.hash) location.hash = '#home'; else route();
     (async () => {
       try {

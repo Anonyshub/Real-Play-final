@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#0A0E14">
-<title>Real-Play Admin — Match Control</title>
+<title>REAL PLAY Admin — Match Control</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -46,7 +46,7 @@
   <div class="login-card">
     <div class="logo">
       <img class="logo-mark" src="/assets/branding/logo-256.png" alt="" width="38" height="38">
-      <div class="logo-text"><h1>Real-Play</h1><p>Match Control</p></div>
+      <div class="logo-text"><h1>REAL PLAY</h1><p>Match Control</p></div>
     </div>
     <h2>Operations sign in</h2>
     <p class="sub">Matches, rooms, results, payouts and content in one console.</p>
@@ -62,7 +62,7 @@
 <div id="appView" class="app">
   <aside class="sidebar" id="sidebar">
     <div class="side-head">
-      <div class="logo"><img class="logo-mark" src="/assets/branding/logo-256.png" alt="" width="38" height="38"><div class="logo-text"><h1>Real-Play</h1><p>Match Control</p></div></div>
+      <div class="logo"><img class="logo-mark" src="/assets/branding/logo-256.png" alt="" width="38" height="38"><div class="logo-text"><h1>REAL PLAY</h1><p>Match Control</p></div></div>
       <button class="drawer-x" id="drawerClose" onclick="closeDrawer()" aria-label="Close menu"><svg class="icon"><use href="#i-x"/></svg></button>
     </div>
     <nav class="side-nav" aria-label="Admin sections">
@@ -77,6 +77,7 @@
       <div class="nav-item" data-tab="users" onclick="switchTab('users')"><svg class="icon"><use href="#i-users"/></svg>Players</div>
       <div class="nav-group">Money</div>
       <div class="nav-item" data-tab="withdraws" onclick="switchTab('withdraws')"><svg class="icon"><use href="#i-wallet"/></svg>Withdrawals</div>
+    <div class="nav-item" data-tab="refunds" onclick="switchTab('refunds')"><svg class="icon"><use href="#i-refresh"/></svg>Refunds</div>
       <div class="nav-item" id="navDeposits" data-tab="deposits" onclick="switchTab('deposits')"><svg class="icon"><use href="#i-bank"/></svg>Deposits / UTR</div>
       <div class="nav-item" data-tab="leaderboard" onclick="switchTab('leaderboard')"><svg class="icon"><use href="#i-chart"/></svg>Leaderboard</div>
       <div class="nav-group">Site</div>
@@ -368,6 +369,32 @@
         </div>
       </div>
 
+      <!-- REFUNDS -->
+      <div id="tab-refunds" style="display:none">
+        <div class="section-head"><div><h3>Refunds</h3><p>Permanent record of automatic and manual entry-fee refunds. Completed records cannot be deleted from here.</p></div><button onclick="loadRefunds()" class="btn btn-ghost">Reload</button></div>
+        <div class="card stack" style="margin-bottom:10px">
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <input id="refSearch" class="input" style="max-width:280px" placeholder="Search player, match ID or refund ID" oninput="refundSearchDebounced()">
+            <select id="refType" class="input" style="max-width:150px" onchange="loadRefunds()">
+              <option value="">All types</option><option value="automatic">Automatic</option><option value="manual">Manual</option>
+            </select>
+            <select id="refStatus" class="input" style="max-width:150px" onchange="loadRefunds()">
+              <option value="">All statuses</option><option value="completed">Completed</option><option value="pending">Pending</option><option value="failed">Failed</option>
+            </select>
+          </div>
+          <div id="refCounts" class="form-hint" style="margin:0"></div>
+        </div>
+        <div class="card card--flush">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Refund ID</th><th>Player</th><th>Match</th><th>Amount</th><th>Type</th><th>Reason</th><th>Status</th><th>Initiated by</th><th>Date</th><th></th></tr></thead>
+              <tbody id="refRows"><tr><td colspan="10" class="empty-cell">Loading…</td></tr></tbody>
+            </table>
+          </div>
+          <div id="refPager"></div>
+        </div>
+      </div>
+
       <!-- SETTINGS -->
       <div id="tab-settings" style="display:none">
         <div class="section-head"><div><h3>Settings</h3><p>Payment destination and app release state. Content lives under Announcement.</p></div></div>
@@ -381,7 +408,7 @@
           <div class="card stack">
             <div class="card-head" style="padding:0 0 4px;border:0"><h3>App release</h3></div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;font-size:11.5px">
-              <div style="color:#8A97A8">Installed build</div><div id="uInstalled" class="mono">1.3 (code 1)</div>
+              <div style="color:#8A97A8">Installed build</div><div id="uInstalled" class="mono">—</div>
               <div style="color:#8A97A8">Published build</div><div id="uAvailable" class="mono">—</div>
             </div>
             <div class="btn-group">
@@ -440,7 +467,9 @@
       <div class="form-group"><label for="fPrize">Prize pool (₹)</label><input id="fPrize" type="number" min="0" class="input" value="2500"></div>
       <div class="form-group"><label for="fKill">Per kill (₹)</label><input id="fKill" type="number" min="0" class="input" value="20"></div>
       <div class="form-group"><label for="fSlots">Slots</label><input id="fSlots" type="number" min="2" class="input" value="48"></div>
+      <div class="form-group"><label for="fMin">Minimum players to start</label><input id="fMin" type="number" min="0" class="input" value="0"><p class="form-hint">0 disables automatic refunds for this match.</p></div>
       <div class="form-group"><label for="fMap">Map</label><select id="fMap" class="input"><option>Bermuda</option><option>Purgatory</option><option>Kalahari</option><option>Erangel</option><option>Livik</option><option>TBA</option></select></div>
+      <div class="form-group span-2"><label for="fPrizes">Position prizes (coins, integer)</label><input id="fPrizes" class="input mono" placeholder='[{"position":1,"amount":400},{"position":2,"amount":200}]'><p class="form-hint">JSON list. Positions without an entry receive zero. Kills are paid separately from per-kill.</p></div>
       <div class="form-group"><label for="fStatus">Status</label><select id="fStatus" class="input"><option value="upcoming">Upcoming</option><option value="ongoing">Ongoing</option><option value="result">Result</option><option value="cancelled">Cancelled</option></select></div>
       <div class="form-group"><label for="fTime">Start time (local)</label><input id="fTime" type="datetime-local" class="input"></div>
       <div class="form-group"><label for="fRoom">Room ID</label><input id="fRoom" class="input" maxlength="30" placeholder="Visible only after release"></div>
@@ -458,16 +487,36 @@
   </div>
 </div>
 
-<!-- RESULT MODAL -->
+<!-- REFUND DETAIL -->
+<div id="refundModal" class="modal">
+  <div class="modal-box modal-box--wide">
+    <div class="modal-head"><h3>Refund details</h3><button class="modal-x" onclick="rpCloseModal('refundModal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
+    <div id="refundBody"><div class="empty-cell">Loading…</div></div>
+    <div class="modal-actions"><button id="refManualBtn" class="btn" style="display:none" onclick="manualRefundFromDetail()">Issue manual refund</button><button class="btn btn-ghost" onclick="rpCloseModal('refundModal')">Close</button></div>
+  </div>
+</div>
+
+<!-- RESULT / PAYOUT MODAL -->
 <div id="resultModal" class="modal">
   <div class="modal-box modal-box--wide">
-    <div class="modal-head"><h3>Declare result</h3><button class="modal-x" onclick="closeResultModal()" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
-    <p id="resultMeta" class="form-hint" style="margin-bottom:10px"></p>
+    <div class="modal-head"><h3>Result &amp; payout</h3><button class="modal-x" onclick="closeResultModal()" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
+    <div id="resultMeta" class="result-meta" style="margin-bottom:10px"></div>
+    <div id="resultState" class="note" style="display:none;margin-bottom:10px"></div>
+    <div class="res-row" style="font-size:9px;letter-spacing:1px;text-transform:uppercase;color:#5F6B7C"><span>Player</span><span>Position</span><span>Kills</span><span>Rewards</span><span></span></div>
     <div id="resultRows"></div>
+    <div class="form-group" style="position:relative;margin-top:10px">
+      <label for="playerSearch">Add or replace a joined player</label>
+      <input id="playerSearch" class="input" autocomplete="off" placeholder="Type username, user ID or in-game name">
+      <div id="playerSuggest" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:20;background:#111827;border:1px solid var(--line);border-radius:6px;max-height:180px;overflow:auto"></div>
+      <p id="playerSearchHint" class="form-hint" style="margin:0">Select a player to add a row, or press Replace on a row to swap its player.</p>
+    </div>
     <div id="resultPreview" class="mt"></div>
-    <div class="modal-actions">
-      <button onclick="previewResults()" class="btn btn-ghost">Preview payouts</button>
-      <button onclick="declareResults()" class="btn" id="declareBtn" disabled>Declare &amp; credit</button>
+    <div class="modal-actions" style="flex-wrap:wrap">
+      <button onclick="previewResults()" class="btn btn-ghost" id="previewBtn">Preview results</button>
+      <button onclick="publishResults()" class="btn" id="publishBtn" disabled>PUBLISH RESULTS</button>
+      <button onclick="openPayout()" class="btn" id="payoutBtn" disabled>PROCESS PAYOUT</button>
+      <button onclick="openCorrection()" class="btn btn-ghost" id="correctBtn" style="display:none">Correct results</button>
+      <span id="payoutDone" class="badge b-result" style="display:none"></span>
     </div>
   </div>
 </div>
@@ -525,16 +574,43 @@ const API = location.origin;
 let token = localStorage.getItem('rp_admin_token');
 let tours = [];
 let curFilter = 'all';
-let S = { games: [], banners: [], users: [], withdraws: [], settings: null, joins: [], admins: [] };
-let pages = { tours: 1, users: 1, withdraws: 1, games: 1, banners: 1 };
+let S = { games: [], banners: [], users: [], withdraws: [], settings: null, joins: [], admins: [], refunds: null };
+let pages = { tours: 1, users: 1, withdraws: 1, games: 1, banners: 1, refunds: 1 };
 let resultTourId = null;
 let resultPreviewData = null;
+let resultMatch = null;
+let resultRowsData = [];
+let resultSearchTarget = null;
+let resultAutoTimer = null;
+let resultPublished = false;
+let resultPaid = false;
+let refundSearchTimer = null;
+let activeRefund = null;
 
 function esc(v) {
   return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
     .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
+function jss(v) {
+  return String(v == null ? '' : v).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
 function money(n) { return '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
+function parsePrizeInput(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return [];
+  try {
+    const parsed = JSON.parse(text);
+    if (!Array.isArray(parsed)) throw new Error('Use a JSON list such as [{"position":1,"amount":400}].');
+    return parsed.map(function (p, i) {
+      const position = Number(p.position != null ? p.position : (p.rank != null ? p.rank : i + 1));
+      const amount = Number(p.amount != null ? p.amount : (p.prize != null ? p.prize : p.value));
+      if (!Number.isInteger(position) || position < 1 || !Number.isInteger(amount) || amount < 0) {
+        throw new Error('Every prize needs a positive integer position and a non-negative integer amount.');
+      }
+      return { position: position, amount: amount };
+    });
+  } catch (e) { throw new Error('Position prizes: ' + e.message); }
+}
 function fmt(value) {
   if (!value) return '—';
   const d = new Date(String(value).replace(' ', 'T'));
@@ -779,6 +855,7 @@ async function adminLogin() {
     localStorage.setItem('rp_admin_token', j.token);
     token = j.token;
     showApp();
+    checkCurrentUpdate();
     loginStage('Signed in.', true);
   } catch (e) {
     loginStage(e.message, false);
@@ -831,7 +908,7 @@ function switchTab(t, opts) {
   opts = opts || {};
   if (t === 'deposits' && !(S.settings && S.settings.features && S.settings.features.manualDeposits === true)) t = 'dash';
   if ((t === 'admins' || t === 'audit') && !(ME && ME.is_owner)) t = 'dash';
-  const tabs = ['dash', 'tournaments', 'games', 'banners', 'announcement', 'push', 'users', 'withdraws', 'deposits', 'leaderboard', 'settings', 'admins', 'audit'];
+  const tabs = ['dash', 'tournaments', 'games', 'banners', 'announcement', 'push', 'users', 'withdraws', 'refunds', 'deposits', 'leaderboard', 'settings', 'admins', 'audit'];
   document.querySelectorAll('.nav-item').forEach(function (el) { el.classList.toggle('active', el.dataset.tab === t); });
   tabs.forEach(function (x) {
     const el = document.getElementById('tab-' + x);
@@ -840,7 +917,7 @@ function switchTab(t, opts) {
   document.getElementById('pageTitle').textContent = {
     dash: 'Dashboard', tournaments: 'Matches', games: 'Games', banners: 'Banners',
     announcement: 'Announcement', push: 'Notifications', users: 'Players',
-    withdraws: 'Withdrawals', deposits: 'Deposits / UTR', leaderboard: 'Leaderboard', settings: 'Settings',
+    withdraws: 'Withdrawals', refunds: 'Refunds', deposits: 'Deposits / UTR', leaderboard: 'Leaderboard', settings: 'Settings',
     admins: 'Admins', audit: 'Audit log',
   }[t] || t;
   if (!opts.fromPop && t !== RP.tab) {
@@ -853,6 +930,7 @@ function switchTab(t, opts) {
   if (t === 'announcement') loadAnnouncement();
   if (t === 'users') loadUsers();
   if (t === 'withdraws') loadWithdraws();
+  if (t === 'refunds') loadRefunds();
   if (t === 'deposits') loadDeposits();
   if (t === 'leaderboard') loadLeaderboard();
   if (t === 'push') { loadPushHistory(); populatePushLists(); }
@@ -928,6 +1006,7 @@ function pageGo(key, delta) {
   if (key === 'tours') renderTours();
   if (key === 'users') renderUsers();
   if (key === 'withdraws') renderWithdraws();
+  if (key === 'refunds') renderRefunds();
   if (key === 'games') renderGames();
   if (key === 'banners') renderBanners();
 }
@@ -1002,6 +1081,8 @@ async function openTournamentModal() {
   document.getElementById('fPrize').value = 2500;
   document.getElementById('fKill').value = 20;
   document.getElementById('fSlots').value = 48;
+  document.getElementById('fMin').value = 0;
+  document.getElementById('fPrizes').value = '';
   document.getElementById('fTime').value = '';
   document.getElementById('fRoom').value = '';
   document.getElementById('fPass').value = '';
@@ -1027,6 +1108,9 @@ function editTour(id) {
   document.getElementById('fType').value = t.match_type || 'Squad';
   document.getElementById('fMap').value = t.map || 'Bermuda';
   document.getElementById('fSlots').value = t.slots_total || 0;
+  document.getElementById('fMin').value = Number(t.min_players || 0);
+  document.getElementById('fPrizes').value = (t.position_prizes && t.position_prizes.length)
+    ? JSON.stringify(t.position_prizes) : '';
   document.getElementById('fTime').value = String(t.match_time || '').replace(' ', 'T').slice(0, 16);
   document.getElementById('fStatus').value = t.status || 'upcoming';
   document.getElementById('fRoom').value = t.room_id || '';
@@ -1052,6 +1136,8 @@ async function saveTournament() {
     match_type: document.getElementById('fType').value,
     map: document.getElementById('fMap').value,
     slots_total: +document.getElementById('fSlots').value,
+    min_players: +document.getElementById('fMin').value,
+    position_prizes: [],
     match_time: document.getElementById('fTime').value,
     status: document.getElementById('fStatus').value,
     room_id: document.getElementById('fRoom').value.trim(),
@@ -1064,6 +1150,7 @@ async function saveTournament() {
   if (!body.game_id) return toast('Select a game. Add one under Games if the list is empty.', 'error');
   if (!body.match_time) return toast('Choose a start time.', 'error');
   try {
+    body.position_prizes = parsePrizeInput(document.getElementById('fPrizes').value);
     const r = await apiFetchAdmin(id ? API + '/api/admin/tournaments/' + encodeURIComponent(id) : API + '/api/admin/tournaments', {
       method: id ? 'PUT' : 'POST', body: JSON.stringify(body),
     });
@@ -1104,71 +1191,415 @@ async function cancelTour(id) {
   } catch (e) { toast('Cancel failed: ' + e.message, 'error'); }
 }
 
-/* results */
+/* results: publish, then payout as two separate audited actions */
+function resultPrizeMap() {
+  const map = {};
+  ((resultMatch && resultMatch.position_prizes) || []).forEach(function (p) {
+    map[Number(p.position)] = Number(p.amount || 0);
+  });
+  return map;
+}
+function calcRow(row) {
+  const kills = Math.max(0, Number(row.kills || 0));
+  const perKill = Number((resultMatch && resultMatch.per_kill) || 0);
+  const prize = resultPrizeMap()[Number(row.position)] || 0;
+  const killReward = kills * perKill;
+  const totalReward = killReward + prize;
+  return Object.assign({}, row, {
+    kills, position: row.position === '' ? null : Number(row.position),
+    killReward, positionReward: prize, totalReward, winnings: totalReward,
+  });
+}
+function resultValidation() {
+  const errors = [];
+  const users = new Set();
+  const positions = new Set();
+  if (!resultRowsData.length) errors.push('Add at least one player.');
+  resultRowsData.forEach(function (r, i) {
+    if (!r.userId) errors.push('Row ' + (i + 1) + ' has no selected player.');
+    if (users.has(r.userId)) errors.push('A player can appear only once.');
+    users.add(r.userId);
+    if (!Number.isInteger(Number(r.kills)) || Number(r.kills) < 0) errors.push('Kills for ' + (r.username || 'a player') + ' must be a non-negative whole number.');
+    if (r.position !== '' && r.position != null) {
+      const p = Number(r.position);
+      if (!Number.isInteger(p) || p < 1) errors.push('Position for ' + (r.username || 'a player') + ' must be a positive whole number.');
+      else if (positions.has(p) && !(resultMatch && resultMatch.allow_ties)) errors.push('Position ' + p + ' is used more than once.');
+      positions.add(p);
+    }
+  });
+  if (!errors.some((e) => /position|Position/.test(e)) && resultRowsData.some((r) => r.position === '' || r.position == null)) {
+    errors.push('Every result row needs a position.');
+  }
+  return errors;
+}
+function collectResults() {
+  return resultRowsData.map(function (r) {
+    const c = calcRow(r);
+    return {
+      userId: String(r.userId), username: r.username || '', inGameName: r.inGameName || '',
+      kills: c.kills, position: c.position || null, rank: c.position || null,
+      killReward: c.killReward, positionReward: c.positionReward,
+      totalReward: c.totalReward, winnings: c.totalReward,
+    };
+  });
+}
+function renderResultMeta() {
+  const t = resultMatch || {};
+  const meta = document.getElementById('resultMeta');
+  if (!meta) return;
+  const pairs = [
+    ['Match', t.title], ['Game', (t.game || '') + (t.match_type ? ' · ' + t.match_type : '')],
+    ['Match ID', '#' + (t.match_no || String(t.id || '').slice(-6))],
+    ['Start', fmt(t.match_time)], ['Entry fee', money(t.entry_fee)],
+    ['Prize pool', money(t.prize_pool)], ['Per kill', money(t.per_kill)],
+    ['Joined', Number(t.slots_joined || 0) + ' / ' + Number(t.slots_total || 0)],
+    ['Status', t.status],
+  ];
+  meta.innerHTML = pairs.map(function (p) {
+    return '<div>' + esc(p[0]) + ': <b>' + esc(p[1] == null || p[1] === '' ? '—' : p[1]) + '</b></div>';
+  }).join('');
+}
+function renderResultState() {
+  const box = document.getElementById('resultState');
+  const publishBtn = document.getElementById('publishBtn');
+  const payoutBtn = document.getElementById('payoutBtn');
+  const done = document.getElementById('payoutDone');
+  const correctBtn = document.getElementById('correctBtn');
+  if (!box) return;
+  if (resultPaid) {
+    box.style.display = 'block';
+    box.innerHTML = '<strong>PAID</strong> · Winnings credited to ' + Number((resultMatch && resultMatch.slots_joined) || resultRowsData.length) +
+      ' player(s) on ' + esc(fmt((resultMatch && resultMatch.payout_completed_at) || new Date())) +
+      ' by ' + esc((resultMatch && resultMatch.payout_initiated_by) || 'admin') + '. Results are locked.';
+    box.classList.remove('note--warn');
+  } else if (resultPublished) {
+    box.style.display = 'block';
+    box.innerHTML = 'Results published (v' + Number((resultMatch && resultMatch.result_version) || 1) +
+      '). Wallets are <strong>not</strong> credited until payout is processed.';
+    box.classList.remove('note--warn');
+  } else box.style.display = 'none';
+  if (publishBtn) { publishBtn.disabled = true; publishBtn.style.display = resultPublished ? 'none' : ''; }
+  if (payoutBtn) {
+    payoutBtn.disabled = !resultPublished || resultPaid || !can('managePayouts');
+    payoutBtn.style.display = resultPaid ? 'none' : '';
+    payoutBtn.textContent = 'PROCESS PAYOUT';
+  }
+  if (done) {
+    done.style.display = resultPaid ? 'inline-block' : 'none';
+    done.textContent = 'PAID · ' + fmt((resultMatch && resultMatch.payout_completed_at) || new Date());
+  }
+  if (correctBtn) correctBtn.style.display = resultPublished && !resultPaid ? '' : 'none';
+  const search = document.getElementById('playerSearch');
+  if (search) search.disabled = resultPublished;
+}
+function renderResultRows() {
+  const box = document.getElementById('resultRows');
+  if (!box) return;
+  if (!resultRowsData.length) { box.innerHTML = '<div class="empty-cell">No players joined this match.</div>'; return; }
+  box.innerHTML = resultRowsData.map(function (r, i) {
+    const c = calcRow(r);
+    return '<div class="res-row">' +
+      '<div class="name">' + esc(r.username || 'Unknown') + '<small>' + esc(r.inGameName || r.short_id || 'ID ' + String(r.userId).slice(-8)) + '</small></div>' +
+      '<input class="input" type="number" min="1" step="1" value="' + esc(r.position) + '" data-res-field="position" data-index="' + i + '" aria-label="Position">' +
+      '<input class="input" type="number" min="0" step="1" value="' + esc(r.kills) + '" data-res-field="kills" data-index="' + i + '" aria-label="Kills">' +
+      '<div class="money mono">' + money(c.killReward) + ' kills + ' + money(c.positionReward) + ' place = <b>' + money(c.totalReward) + '</b></div>' +
+      '<div class="btn-group">' +
+        (resultPublished ? '' : '<button class="btn btn-ghost btn-sm" onclick="replaceResultRow(' + i + ')">Replace</button>' +
+          '<button class="btn btn-danger btn-sm" onclick="removeResultRow(' + i + ')">Remove</button>') +
+      '</div></div>';
+  }).join('');
+  box.querySelectorAll('[data-res-field]').forEach(function (input) {
+    input.oninput = function () {
+      const row = resultRowsData[Number(input.dataset.index)];
+      row[input.dataset.resField] = input.value;
+      renderResultRows();
+    };
+  });
+  resultPreviewData = null;
+  const previewBtn = document.getElementById('previewBtn');
+  if (previewBtn) previewBtn.disabled = false;
+}
+function removeResultRow(i) {
+  if (resultPublished) return;
+  resultRowsData.splice(i, 1);
+  renderResultRows();
+}
+function replaceResultRow(i) {
+  if (resultPublished) return;
+  resultSearchTarget = i;
+  const hint = document.getElementById('playerSearchHint');
+  if (hint) hint.textContent = 'Replacing ' + resultRowsData[i].username + '. Choose a different joined player.';
+  const s = document.getElementById('playerSearch');
+  if (s) { s.value = ''; s.focus(); }
+}
+function showSuggestions(items) {
+  const box = document.getElementById('playerSuggest');
+  if (!box) return;
+  if (!items.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  box.style.display = 'block';
+  box.innerHTML = items.map(function (p) {
+    return '<button type="button" class="btn btn-ghost btn-sm" style="display:block;width:100%;text-align:left;border-radius:0" onclick="pickSuggestion(\'' + jss(p.user_id) + '\',\'' + jss(p.username) + '\',\'' + jss(p.in_game_name) + '\',\'' + jss(p.short_id) + '\')">' +
+      esc(p.username) + ' · ' + esc(p.short_id) + (p.in_game_name ? ' · ' + esc(p.in_game_name) : '') + '</button>';
+  }).join('');
+}
+function pickSuggestion(userId, username, inGameName, shortId) {
+  const duplicate = resultRowsData.findIndex(function (r) { return String(r.userId) === String(userId); });
+  const picked = { userId: String(userId), username: username, inGameName: inGameName, short_id: shortId, position: '', kills: 0 };
+  if (resultSearchTarget !== null) {
+    const i = resultSearchTarget;
+    resultRowsData[i] = picked;
+    resultSearchTarget = null;
+  } else if (duplicate >= 0) {
+    toast('That player is already on the result sheet. Use Replace instead.', 'error');
+  } else resultRowsData.push(picked);
+  const s = document.getElementById('playerSearch');
+  if (s) s.value = '';
+  const hint = document.getElementById('playerSearchHint');
+  if (hint) hint.textContent = 'Select a player to add a row, or press Replace on a row to swap its player.';
+  showSuggestions([]);
+  renderResultRows();
+}
+function refundSearchDebounced() {
+  clearTimeout(refundSearchTimer);
+  refundSearchTimer = setTimeout(loadRefunds, 280);
+}
+async function searchResultPlayers() {
+  if (!resultTourId || resultPublished) return;
+  const q = (document.getElementById('playerSearch') || {}).value || '';
+  clearTimeout(resultAutoTimer);
+  resultAutoTimer = setTimeout(async function () {
+    try {
+      const r = await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(resultTourId) +
+        '/players?search=' + encodeURIComponent(q));
+      showSuggestions((r && r.items) || []);
+    } catch (e) { showSuggestions([]); }
+  }, 250);
+}
 async function openResults(id) {
   resultTourId = id;
   resultPreviewData = null;
-  const t = tours.find(function (x) { return String(x.id) === String(id); });
-  document.getElementById('resultMeta').textContent = t ? t.title + ' · ' + (t.game || '') + ' · ' + fmt(t.match_time) : '';
+  resultSearchTarget = null;
+  resultRowsData = [];
+  resultMatch = tours.find(function (x) { return String(x.id) === String(id); }) || null;
   document.getElementById('resultRows').innerHTML = '<div class="empty-cell">Loading players…</div>';
   document.getElementById('resultPreview').innerHTML = '';
-  document.getElementById('declareBtn').disabled = true;
+  renderResultMeta();
   rpOpenModal('resultModal');
   try {
-    const rows = await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(id) + '/joins');
-    S.joins = Array.isArray(rows) ? rows : [];
+    const [joins, fresh] = await Promise.all([
+      apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(id) + '/joins'),
+      apiFetchAdmin(API + '/api/admin/tournaments').catch(function () { return null; }),
+    ]);
+    const found = Array.isArray(fresh) ? fresh.find(function (x) { return String(x.id) === String(id); }) : null;
+    if (found) resultMatch = found;
+    S.joins = Array.isArray(joins) ? joins : [];
+    const status = String((resultMatch && resultMatch.payout_status) || 'NOT_PUBLISHED');
+    resultPublished = status !== 'NOT_PUBLISHED';
+    resultPaid = status === 'PAID';
+    const withResults = S.joins.filter(function (j) { return j.rank != null || Number(j.winnings || 0) > 0 || j.paid; });
+    const source = resultPublished && withResults.length ? withResults : S.joins;
+    resultRowsData = source.map(function (j) {
+      return {
+        userId: String(j.user_id), username: j.username || 'Player',
+        inGameName: j.game_id || j.in_game_name || '', short_id: j.short_id || '',
+        position: j.rank == null || j.rank === '' ? '' : Number(j.rank),
+        kills: Number(j.kills || 0),
+      };
+    });
+    renderResultMeta();
+    renderResultState();
     renderResultRows();
   } catch (e) {
     document.getElementById('resultRows').innerHTML = '<div class="note note--warn">' + esc(e.message) + '</div>';
   }
 }
-function renderResultRows() {
-  const box = document.getElementById('resultRows');
-  if (!S.joins.length) { box.innerHTML = '<div class="empty-cell">No players joined this match.</div>'; return; }
-  box.innerHTML = '<div class="res-row" style="font-size:9px;letter-spacing:1px;text-transform:uppercase;color:#5F6B7C"><span>Player</span><span>Kills</span><span>Rank</span></div>' +
-    S.joins.map(function (j) {
-      return '<div class="res-row"><div class="name">' + esc(j.username) + '<small>' + esc(j.game_id || 'IGN missing') + '</small></div>' +
-        '<input class="input" type="number" min="0" id="rk_' + esc(j.user_id) + '" value="' + Number(j.kills || 0) + '" aria-label="Kills for ' + esc(j.username) + '">' +
-        '<input class="input" type="number" min="1" id="rr_' + esc(j.user_id) + '" value="' + (j.rank || '') + '" placeholder="—" aria-label="Rank for ' + esc(j.username) + '"></div>';
-    }).join('');
+function closeResultModal() {
+  clearTimeout(resultAutoTimer);
+  showSuggestions([]);
+  rpCloseModal('resultModal');
 }
-function collectResults() {
-  return S.joins.map(function (j) {
-    const k = Number((document.getElementById('rk_' + j.user_id) || {}).value || 0);
-    const r = Number((document.getElementById('rr_' + j.user_id) || {}).value || 0);
-    return { userId: String(j.user_id), kills: k, rank: r || null };
-  });
+function formatResultPreview(r) {
+  return '<div class="res-row"><span class="name">' + esc(r.username || r.userId) + '</span>' +
+    '<span class="mono">#' + esc(r.position == null ? '—' : r.position) + '</span>' +
+    '<span class="mono">' + esc(r.kills) + ' kills</span>' +
+    '<span class="money mono">' + money(r.totalReward) + '</span><span></span></div>';
 }
 async function previewResults() {
-  if (!S.joins.length) return toast('No joined players to score.', 'error');
+  if (!resultRowsData.length) return toast('Add at least one player.', 'error');
+  const errors = resultValidation();
+  if (errors.length) return toast(errors[0], 'error');
   try {
     const r = await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(resultTourId) + '/result', {
       method: 'POST', body: JSON.stringify({ results: collectResults() }),
     });
     resultPreviewData = r.results || [];
-    const byId = new Map(S.joins.map(function (j) { return [String(j.user_id), j]; }));
-    document.getElementById('resultPreview').innerHTML = '<div class="note" style="margin-bottom:8px">Payout preview. Nothing is credited until you declare.</div>' +
-      resultPreviewData.map(function (p) {
-        const j = byId.get(String(p.userId)) || {};
-        return '<div class="res-row"><span class="name">' + esc(j.username || p.userId) + '</span><span class="mono">' + p.kills + ' kills</span><span class="money mono">' + money(p.winnings) + '</span></div>';
-      }).join('') +
-      '<div class="row" style="justify-content:space-between;margin-top:8px"><strong>Total payout</strong><strong class="money">' + money(resultPreviewData.reduce(function (a, p) { return a + Number(p.winnings || 0); }, 0)) + '</strong></div>';
-    document.getElementById('declareBtn').disabled = false;
+    document.getElementById('resultPreview').innerHTML = '<div class="note" style="margin-bottom:8px">Calculated from this match&apos;s configured prizes. Publishing does not credit wallets.</div>' +
+      resultPreviewData.map(formatResultPreview).join('') +
+      '<div class="row" style="justify-content:space-between;margin-top:8px"><strong>Total winning amount</strong><strong class="money">' +
+      money(resultPreviewData.reduce(function (a, p) { return a + Number(p.totalReward || 0); }, 0)) + '</strong></div>';
+    document.getElementById('publishBtn').disabled = !!resultPublished;
   } catch (e) { toast('Preview failed: ' + e.message, 'error'); }
 }
-async function declareResults() {
-  if (!resultPreviewData) return toast('Preview the payouts first.', 'error');
-  if (!(await uiConfirm('Declare the result? Winnings are credited to player wallets immediately and this cannot be undone.', 'Declare result'))) return;
+async function publishResults() {
+  const errors = resultValidation();
+  if (errors.length) return toast(errors[0], 'error');
+  if (!resultPreviewData) return toast('Preview the results first.', 'error');
+  if (!(await uiConfirm('Publish these results? Wallets are not credited. Payout is a separate, explicit step after publication.', 'Publish results'))) return;
   try {
     const r = await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(resultTourId) + '/result', {
       method: 'POST', body: JSON.stringify({ results: collectResults(), confirm: true }),
     });
-    rpCloseModal('resultModal');
+    resultPublished = true;
+    resultPaid = false;
+    resultMatch = resultMatch || {};
+    resultMatch.payout_status = r.payout_status;
+    resultMatch.result_version = r.version;
+    renderResultState();
+    toast('Results published for ' + r.results.length + ' player(s). No coins were credited.', 'success');
     await loadData();
-    toast(r.already ? 'Result was already declared.' : 'Result declared. ' + money(r.paid || 0) + ' credited.', 'success');
-  } catch (e) { toast('Declare failed: ' + e.message, 'error'); }
+  } catch (e) { toast('Publish failed: ' + e.message, 'error'); }
 }
-function closeResultModal() { rpCloseModal('resultModal'); }
+async function openPayout() {
+  if (!resultPublished || resultPaid) return;
+  if (!can('managePayouts')) return toast('Only the owner can process payouts.', 'error');
+  const rows = resultPreviewData || collectResults();
+  if (!rows.length) return toast('No results to pay.', 'error');
+  const total = rows.reduce(function (a, r) { return a + Number(r.totalReward || r.winnings || 0); }, 0);
+  const lines = rows.map(function (r) {
+    return (r.username || r.userId) + ' · #' + (r.position == null ? '—' : r.position) + ' · ' +
+      r.kills + ' kills · ' + money(r.totalReward != null ? r.totalReward : r.winnings);
+  });
+  const message = 'Credit winnings to these players? This is transactionally idempotent and cannot be duplicated.\n\n' +
+    lines.join('\n') + '\n\nTotal payout: ' + money(total) + '\nProcessed by: ' + (ME ? ME.username : 'admin');
+  if (!(await uiConfirm(message, 'Process payout'))) return;
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(resultTourId) + '/payout', {
+      method: 'POST', body: '{}',
+    });
+    resultPaid = true;
+    resultMatch = resultMatch || {};
+    resultMatch.payout_status = r.payout_status;
+    resultMatch.payout_completed_at = r.payout_completed_at;
+    resultMatch.payout_initiated_by = r.payout_initiated_by;
+    renderResultState();
+    toast(r.already ? 'Payout already completed.' : 'Payout complete: ' + r.paid + ' player(s), ' + money(r.total_payout) + '.', 'success');
+    await loadData();
+  } catch (e) { toast('Payout failed: ' + e.message, 'error'); }
+}
+async function openCorrection() {
+  if (!resultPublished || resultPaid) return;
+  const reason = await uiPrompt('Record a reason for this correction. It is kept in the audit log.', '', 'Correct published results');
+  if (!reason || reason.trim().length < 5) return toast('A reason of at least 5 characters is required.', 'error');
+  const errors = resultValidation();
+  if (errors.length) return toast(errors[0], 'error');
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(resultTourId) + '/result/correct', {
+      method: 'POST', body: JSON.stringify({ results: collectResults(), reason: reason.trim(), request_id: 'corr_' + Date.now() }),
+    });
+    toast(r.already ? 'That correction was already applied.' : 'Results corrected (v' + r.version + ').', 'success');
+    await loadData();
+  } catch (e) { toast('Correction failed: ' + e.message, 'error'); }
+}
+
+/* refunds desk */
+async function loadRefunds() {
+  const body = document.getElementById('refRows');
+  if (!body) return;
+  body.innerHTML = '<tr><td colspan="10" class="empty-cell">Loading…</td></tr>';
+  const params = new URLSearchParams({
+    page: String(Math.max(0, (pages.refunds || 1) - 1)),
+    limit: '10',
+  });
+  const type = (document.getElementById('refType') || {}).value;
+  const status = (document.getElementById('refStatus') || {}).value;
+  const search = (document.getElementById('refSearch') || {}).value;
+  if (type) params.set('type', type);
+  if (status) params.set('status', status);
+  if (search) params.set('search', search);
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/refunds?' + params.toString());
+    S.refunds = r;
+    renderRefunds();
+  } catch (e) {
+    body.innerHTML = '<tr><td colspan="10" class="empty-cell">' + esc(e.message) + '</td></tr>';
+  }
+}
+function renderRefunds() {
+  const body = document.getElementById('refRows');
+  const data = S.refunds || { items: [], total: 0, counts: {} };
+  body.innerHTML = data.items.length ? data.items.map(function (r) {
+    return '<tr><td class="mono">' + esc(r.refund_id) + '</td>' +
+      '<td>' + esc(r.username) + '<div class="sub mono">' + esc(r.player_short_id) + '</div></td>' +
+      '<td class="mono">' + esc(r.match_id || '—') + '<div class="sub">' + esc(r.match_name || '') + '</div></td>' +
+      '<td class="money mono">' + money(r.amount) + '</td>' +
+      '<td>' + esc(r.type) + '</td><td>' + esc(r.reason || '—') + '</td>' +
+      '<td><span class="badge b-' + (r.status === 'completed' ? 'result' : (r.status === 'failed' ? 'cancelled' : 'ongoing')) + '">' + esc(r.status) + '</span></td>' +
+      '<td>' + esc(r.initiated_by) + '</td><td class="muted">' + esc(fmt(r.date)) + '</td>' +
+      '<td><button class="btn btn-ghost btn-sm" onclick="openRefund(\'' + esc(r.refund_id) + '\')">Details</button></td></tr>';
+  }).join('') : '<tr><td colspan="10" class="empty-cell">No refunds match these filters.</td></tr>';
+  const c = data.counts || {};
+  const counts = document.getElementById('refCounts');
+  if (counts) counts.textContent = 'Total ' + Number(data.total || 0) + ' · automatic ' + Number(c.automatic || 0) +
+    ' · manual ' + Number(c.manual || 0) + ' · completed ' + Number(c.completed || 0) +
+    ' · pending ' + Number(c.pending || 0) + ' · failed ' + Number(c.failed || 0);
+  const totalPages = Math.max(1, Math.ceil(Number(data.total || 0) / 10));
+  document.getElementById('refPager').innerHTML = pagerHtml('refunds', Math.min(Math.max(1, pages.refunds || 1), totalPages), totalPages);
+  const btn = document.getElementById('refManualBtn');
+  if (btn) btn.style.display = can('manageRefunds') ? '' : 'none';
+}
+async function openRefund(refundId) {
+  activeRefund = null;
+  document.getElementById('refundBody').innerHTML = '<div class="empty-cell">Loading…</div>';
+  rpOpenModal('refundModal');
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/refunds/' + encodeURIComponent(refundId));
+    activeRefund = r;
+    const original = r.original_transaction || {};
+    const refundTx = r.refund_transaction || {};
+    document.getElementById('refundBody').innerHTML =
+      '<div class="split"><div class="stack">' +
+      '<div><span class="muted">Refund ID</span><div class="mono">' + esc(r.refund_id) + '</div></div>' +
+      '<div><span class="muted">Player</span><div>' + esc(r.username) + ' · ' + esc(r.player_short_id) + '</div></div>' +
+      '<div><span class="muted">Match</span><div>' + esc(r.match_name || '—') + ' · <span class="mono">' + esc(r.match_id || '—') + '</span></div></div>' +
+      '<div><span class="muted">Reason</span><div>' + esc(r.reason || '—') + '</div></div>' +
+      '<div><span class="muted">Type / status</span><div>' + esc(r.type) + ' · ' + esc(r.status) + '</div></div>' +
+      '</div><div class="stack">' +
+      '<div><span class="muted">Original entry amount</span><div class="money">' + money(r.original_amount) + '</div></div>' +
+      '<div><span class="muted">Refunded amount</span><div class="money">' + money(r.amount) + '</div></div>' +
+      '<div><span class="muted">Original transaction</span><div class="mono">' + esc(r.original_transaction_id || '—') + '</div></div>' +
+      '<div><span class="muted">Refund transaction</span><div class="mono">' + esc(r.refund_transaction_id || '—') + '</div></div>' +
+      '<div><span class="muted">Initiated by / date</span><div>' + esc(r.initiated_by) + ' · ' + esc(fmt(r.created_at)) + '</div></div>' +
+      '<div><span class="muted">Completed</span><div>' + esc(fmt(r.completed_at)) + (r.failure_reason ? ' · ' + esc(r.failure_reason) : '') + '</div></div>' +
+      '<div><span class="muted">Ledger balances</span><div class="mono">' +
+      esc(original.previous_balance == null ? '—' : original.previous_balance) + ' → ' +
+      esc(original.new_balance == null ? '—' : original.new_balance) + ' (debit) / ' +
+      esc(refundTx.previous_balance == null ? '—' : refundTx.previous_balance) + ' → ' +
+      esc(refundTx.new_balance == null ? '—' : refundTx.new_balance) + ' (refund)</div></div>' +
+      '</div></div>';
+    const btn = document.getElementById('refManualBtn');
+    if (btn) btn.style.display = (can('manageRefunds') && r.status !== 'completed') ? '' : 'none';
+  } catch (e) {
+    document.getElementById('refundBody').innerHTML = '<div class="note note--warn">' + esc(e.message) + '</div>';
+  }
+}
+async function manualRefundFromDetail() {
+  if (!activeRefund || !can('manageRefunds')) return;
+  const reason = await uiPrompt('Reason for manually refunding this entry fee (kept in the audit log).', '', 'Manual refund');
+  if (!reason || reason.trim().length < 5) return toast('A reason of at least 5 characters is required.', 'error');
+  if (!(await uiConfirm('Refund ' + money(activeRefund.amount) + ' to ' + activeRefund.username + ' for match ' + activeRefund.match_name + '? Duplicates are blocked.', 'Confirm manual refund'))) return;
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/refunds/manual', {
+      method: 'POST',
+      body: JSON.stringify({
+        tournament_id: activeRefund.match_id, user_id: activeRefund.user_id,
+        reason: reason.trim(), request_id: 'manual_refund_' + Date.now(),
+      }),
+    });
+    toast(r.already ? 'This refund was already issued.' : 'Refunded ' + money(r.refund.amount) + '.', 'success');
+    rpCloseModal('refundModal');
+    loadRefunds();
+  } catch (e) { toast('Refund failed: ' + e.message, 'error'); }
+}
 
 /* games */
 async function loadAdminGames() {
@@ -2066,32 +2497,62 @@ function refreshWebsite() {
   toast('Reloading the console with fresh assets…');
   location.href = location.origin + location.pathname + '?v=' + Date.now();
 }
-async function checkCurrentUpdate() {
+function installedVersionCode() {
   try {
-    const r = await fetch(API + '/api/update-check?app=admin&versionCode=1', { cache: 'no-store' });
-    const j = await r.json();
-    document.getElementById('uAvailable').textContent = j.versionName ? j.versionName + ' (code ' + j.availableVersionCode + ')' : '—';
-  } catch (e) { /* settings screen remains usable offline */ }
+    if (window.RPAndroid && window.RPAndroid.getVersionCode) {
+      const n = Number(window.RPAndroid.getVersionCode());
+      if (Number.isInteger(n) && n > 0) return n;
+    }
+  } catch (e) { /* WebView bridge unavailable */ }
+  const m = /(?:RealPlayAndroid\/[\d.]+\s*)?AdminApp\/(\d+)/.exec(navigator.userAgent);
+  return m ? Number(m[1]) : 1;
+}
+function installedVersionName() {
+  try {
+    if (window.RPAndroid && window.RPAndroid.getVersionName) return String(window.RPAndroid.getVersionName() || '');
+  } catch (e) { /* WebView bridge unavailable */ }
+  return '';
+}
+async function updateCheckPayload() {
+  return apiFetchAdmin(API + '/api/update-check?app=admin&versionCode=' + installedVersionCode(), { cache: 'no-store' });
+}
+async function checkCurrentUpdate() {
+  const installed = document.getElementById('uInstalled');
+  if (installed) installed.textContent = (installedVersionName() || 'installed') + ' (code ' + installedVersionCode() + ')';
+  try {
+    const j = await updateCheckPayload();
+    const avail = document.getElementById('uAvailable');
+    if (avail) avail.textContent = j.versionName + ' (code ' + j.availableVersionCode + ')';
+    return j;
+  } catch (e) {
+    const avail = document.getElementById('uAvailable');
+    if (avail) avail.textContent = 'Unavailable';
+    return null;
+  }
 }
 async function checkAppUpdate() {
   const status = document.getElementById('uStatus');
   const avail = document.getElementById('uAvailable');
+  const wrap = document.getElementById('uDlWrap');
+  const installed = document.getElementById('uInstalled');
+  if (installed) installed.textContent = (installedVersionName() || 'installed') + ' (code ' + installedVersionCode() + ')';
   status.textContent = 'Checking…';
   try {
-    const r = await fetch(API + '/api/update-check?app=admin&versionCode=1', { cache: 'no-store' });
-    const j = await r.json();
-    if (j.error) { status.textContent = 'Error: ' + j.error; return; }
-    avail.textContent = j.versionName + ' (code ' + j.availableVersionCode + ')';
-    const wrap = document.getElementById('uDlWrap');
+    const j = await updateCheckPayload();
+    if (avail) avail.textContent = j.versionName + ' (code ' + j.availableVersionCode + ')';
     if (j.updateAvailable) {
-      status.textContent = 'Update available.';
+      status.textContent = 'Update available: ' + j.versionName + (j.notes ? ' · ' + j.notes : '');
       wrap.innerHTML = '<button class="btn btn-block mt" onclick="downloadAndInstallApk(\'' + esc(j.apkUrl) + '\',\'' + esc(j.apkSha256) + '\',\'' + esc(j.app) + '\')">Download &amp; install</button>';
     } else {
-      status.textContent = 'App is up to date.';
+      status.textContent = j.message || "You're using the latest version.";
       wrap.innerHTML = '';
     }
-  } catch (e) { status.textContent = 'Check failed: ' + e.message; }
+  } catch (e) {
+    status.textContent = 'Update check failed: ' + e.message;
+    wrap.innerHTML = '';
+  }
 }
+function adminVersionInfo() { return { versionCode: installedVersionCode(), versionName: installedVersionName() }; }
 async function downloadAndInstallApk(apkUrl, apkSha256, appName) {
   const status = document.getElementById('uStatus');
   const prog = document.getElementById('uProgress');
@@ -2108,6 +2569,12 @@ async function downloadAndInstallApk(apkUrl, apkSha256, appName) {
     }
   } catch (e) { status.textContent = 'Download failed: ' + e.message; prog.style.display = 'none'; }
 }
+
+const playerSearchInput = document.getElementById('playerSearch');
+if (playerSearchInput) playerSearchInput.addEventListener('input', searchResultPlayers);
+document.addEventListener('click', function (e) {
+  if (e.target && e.target.id !== 'playerSearch' && !e.target.closest('#playerSuggest')) showSuggestions([]);
+});
 </script>
 </body>
 </html>
