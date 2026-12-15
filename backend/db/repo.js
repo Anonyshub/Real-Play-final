@@ -3,6 +3,9 @@
 // Every balance change goes through runTransaction() and writes a walletTx doc,
 // so it is atomic and idempotent.
 
+const crypto = require('crypto');
+const { normalizeEmail, isValidEmail, maskEmail } = require('../email');
+
 const COLL = {
   users: 'users',
   admins: 'admins',
@@ -17,6 +20,9 @@ const COLL = {
   walletTx: 'walletTx',
   withdraws: 'withdrawRequests',
   otps: 'otps',
+  otpCodes: 'otpCodes',
+  resetTokens: 'resetTokens',
+  rateLimits: 'rateLimits',
   bankSms: 'bankSms',
   notifications: 'notifications',
   banners: 'banners',
@@ -60,10 +66,11 @@ const DEFAULT_SETTINGS = {
 };
 
 class RepoError extends Error {
-  constructor(code, message, status) {
+  constructor(code, message, status, extra) {
     super(message || code);
     this.code = code;
     this.status = status || 400;
+    this.extra = extra || null;
   }
 }
 
@@ -111,6 +118,33 @@ function effectiveStatus(t, now = Date.now()) {
 const INDIAN_MOBILE = /^[6-9]\d{9}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 
+// Verification-code policy. Defaults are the production rules; tests shorten
+// only the resend window so they do not have to sleep for a minute.
+const OTP_TTL_MS = Math.max(1, Number(process.env.OTP_TTL_MINUTES || 5)) * 60 * 1000;
+const OTP_RESEND_MS = Math.max(0, Number(process.env.OTP_RESEND_SECONDS == null ? 60 : process.env.OTP_RESEND_SECONDS)) * 1000;
+const OTP_MAX_ATTEMPTS = Math.max(1, Number(process.env.OTP_MAX_ATTEMPTS || 5));
+const OTP_HOURLY_LIMIT = Math.max(1, Number(process.env.OTP_HOURLY_LIMIT || 5));
+
+function otpDocId(identifier, purpose) {
+  return crypto.createHash('sha256').update(String(identifier) + '|' + String(purpose)).digest('hex');
+}
+function otpCodeHash(code, salt) {
+  const pepper = process.env.OTP_PEPPER || process.env.JWT_SECRET || 'realplay-otp';
+  return crypto.createHmac('sha256', pepper).update(String(salt) + ':' + String(code)).digest('hex');
+}
+function hashToken(token) {
+  return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+function sameHash(a, b) {
+  const left = Buffer.from(String(a || ''), 'hex');
+  const right = Buffer.from(String(b || ''), 'hex');
+  if (!left.length || left.length !== right.length) return false;
+  return crypto.timingSafeEqual(left, right);
+}
+function rateLimitDocId(key) {
+  return crypto.createHash('sha256').update(String(key)).digest('hex');
+}
+
 class Repo {
   constructor(driver) {
     this.db = driver;
@@ -132,6 +166,11 @@ class Repo {
       phone: u.phone,
       username: u.username,
       email: u.email || null,
+      email_verified: !!u.emailVerifiedAt,
+      email_verified_at: fmtDate(u.emailVerifiedAt),
+      must_add_email: !u.email || !u.emailVerifiedAt,
+      otp_last_request_at: fmtDate(u.lastOtpRequestAt),
+      otp_request_count: Number(u.otpRequestCount || 0),
       wallet_balance: Number(u.walletBalance || 0),
       referral_code: u.referralCode || null,
       referred_by: u.referredBy || null,
@@ -247,50 +286,244 @@ class Repo {
   }
 
   // ------------------------------------------------------------------- auth
-  async sendOtp(phone, purpose, otp, expiresAt) {
-    const old = await this.db.query(COLL.otps, {
-      where: [{ field: 'phone', op: '==', value: phone }, { field: 'purpose', op: '==', value: purpose }],
-      orderBy: [{ field: 'createdAt', dir: 'desc' }],
-      limit: 20,
-    });
+  // ------------------------------------------------------- email verification
+  // One document per identifier + purpose holds the current code. The code is
+  // only stored as an HMAC with a per-code salt, so neither a database dump nor
+  // an API response can reveal it. The same transaction enforces the resend
+  // cooldown and the hourly ceiling.
+  async issueOtp({ channel, identifier, purpose, code, uid = null }) {
+    const key = otpDocId(identifier, purpose);
     const now = Date.now();
-    for (const row of old) {
-      const exp = row.expiresAt ? new Date(row.expiresAt).getTime() : 0;
-      if (row.used || exp <= now) await this.db.delete(COLL.otps, row.id);
-    }
-    await this.db.create(COLL.otps, this.db.genId(), {
-      phone, otp, purpose,
+    return this.db.runTransaction(async (tx) => {
+      const current = await tx.get(COLL.otpCodes, key);
+      if (current && current.createdAt) {
+        const sentAt = new Date(current.createdAt).getTime();
+        if (!isNaN(sentAt) && now - sentAt < OTP_RESEND_MS) {
+          const wait = Math.ceil((OTP_RESEND_MS - (now - sentAt)) / 1000);
+          throw new RepoError('OTP_COOLDOWN', `Wait ${wait} seconds before requesting another code.`, 429, { retry_after_seconds: wait });
+        }
+      }
+      let windowStart = current && current.windowStart ? new Date(current.windowStart).getTime() : now;
+      let windowCount = current ? Number(current.windowCount || 0) : 0;
+      if (isNaN(windowStart) || now - windowStart >= 60 * 60 * 1000) {
+        windowStart = now;
+        windowCount = 0;
+      }
+      if (windowCount >= OTP_HOURLY_LIMIT) {
+        const retry = Math.ceil((windowStart + 60 * 60 * 1000 - now) / 1000);
+        throw new RepoError('OTP_LIMIT', 'Too many codes requested for this email. Try again in an hour.', 429, { retry_after_seconds: Math.max(retry, 1) });
+      }
+      const salt = crypto.randomBytes(16).toString('hex');
+      tx.set(COLL.otpCodes, key, {
+        channel,
+        identifier: String(identifier),
+        purpose: String(purpose),
+        uid: uid ? String(uid) : null,
+        codeHash: otpCodeHash(code, salt),
+        salt,
+        attempts: 0,
+        used: false,
+        expiresAt: new Date(now + OTP_TTL_MS),
+        createdAt: new Date(now),
+        lastSentAt: new Date(now),
+        windowStart: new Date(windowStart),
+        windowCount: windowCount + 1,
+      }, { merge: true });
+      return { expiresAt: new Date(now + OTP_TTL_MS), resendAfter: Math.ceil(OTP_RESEND_MS / 1000) };
+    });
+  }
+
+  async verifyOtpCode({ identifier, purpose, code, uid = null }) {
+    const key = otpDocId(identifier, purpose);
+    return this.db.runTransaction(async (tx) => {
+      const row = await tx.get(COLL.otpCodes, key);
+      if (!row || row.used) return { ok: false, reason: 'invalid', attemptsLeft: 0 };
+      if (uid && row.uid && String(row.uid) !== String(uid)) return { ok: false, reason: 'invalid', attemptsLeft: 0 };
+      if (!row.expiresAt || new Date(row.expiresAt).getTime() <= Date.now()) {
+        return { ok: false, reason: 'expired', attemptsLeft: 0 };
+      }
+      const attempts = Number(row.attempts || 0);
+      if (attempts >= OTP_MAX_ATTEMPTS) return { ok: false, reason: 'too_many', attemptsLeft: 0 };
+      const match = sameHash(otpCodeHash(String(code || ''), row.salt), row.codeHash);
+      if (!match) {
+        const next = attempts + 1;
+        tx.update(COLL.otpCodes, key, { attempts: next, lastAttemptAt: new Date() });
+        return { ok: false, reason: 'invalid', attemptsLeft: Math.max(0, OTP_MAX_ATTEMPTS - next) };
+      }
+      tx.update(COLL.otpCodes, key, { used: true, usedAt: new Date() });
+      return {
+        ok: true,
+        attemptsLeft: 0,
+        sentAt: row.lastSentAt || row.createdAt || new Date(),
+        requestCount: Number(row.windowCount || 1),
+      };
+    });
+  }
+
+  async revokeOtp(identifier, purpose) {
+    await this.db.delete(COLL.otpCodes, otpDocId(identifier, purpose));
+  }
+
+  async noteOtpRequest(uid) {
+    if (!uid) return;
+    await this.db.runTransaction(async (tx) => {
+      const user = await tx.get(COLL.users, String(uid));
+      if (!user) return;
+      tx.update(COLL.users, String(uid), {
+        lastOtpRequestAt: new Date(),
+        otpRequestCount: Number(user.otpRequestCount || 0) + 1,
+      });
+    });
+  }
+
+  // Generic fixed-window limiter used for per-IP forgot-password and
+  // registration send limits. Stores only a hash of the key.
+  async consumeRateLimit(key, limit, windowMs) {
+    const id = rateLimitDocId(key);
+    const now = Date.now();
+    return this.db.runTransaction(async (tx) => {
+      const row = await tx.get(COLL.rateLimits, id);
+      let start = row && row.windowStart ? new Date(row.windowStart).getTime() : now;
+      let count = row ? Number(row.count || 0) : 0;
+      if (isNaN(start) || now - start >= windowMs) {
+        start = now;
+        count = 0;
+      }
+      if (count >= limit) {
+        return { allowed: false, retryAfter: Math.max(1, Math.ceil((start + windowMs - now) / 1000)) };
+      }
+      tx.set(COLL.rateLimits, id, {
+        count: count + 1,
+        windowStart: new Date(start),
+        updatedAt: new Date(now),
+      }, { merge: true });
+      return { allowed: true, retryAfter: 0 };
+    });
+  }
+
+  async createResetToken(uid, ttlMs = 10 * 60 * 1000) {
+    const raw = crypto.randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + ttlMs);
+    await this.db.set(COLL.resetTokens, hashToken(raw), {
+      uid: String(uid),
       used: false,
-      expiresAt: new Date(expiresAt),
+      expiresAt,
       createdAt: new Date(),
     });
+    return { token: raw, expiresAt };
   }
 
-  async verifyOtp(phone, otp, purpose) {
-    const rows = await this.db.query(COLL.otps, {
-      where: [
-        { field: 'phone', op: '==', value: phone },
-        { field: 'otp', op: '==', value: otp },
-        { field: 'purpose', op: '==', value: purpose },
-        { field: 'used', op: '==', value: false },
-      ],
-      orderBy: [{ field: 'createdAt', dir: 'desc' }],
-      limit: 5,
+  async resetPasswordWithToken(token, passwordHash) {
+    const id = hashToken(String(token || ''));
+    return this.db.runTransaction(async (tx) => {
+      const row = await tx.get(COLL.resetTokens, id);
+      if (!row || row.used) throw new RepoError('RESET_TOKEN_INVALID', 'This reset link is invalid or has already been used.', 400);
+      if (!row.expiresAt || new Date(row.expiresAt).getTime() <= Date.now()) {
+        throw new RepoError('RESET_TOKEN_EXPIRED', 'This reset link has expired. Request a new code.', 400);
+      }
+      const user = await tx.get(COLL.users, String(row.uid));
+      if (!user) throw new RepoError('NOT_FOUND', 'Account not found.', 404);
+      if (user.status === 'locked') throw new RepoError('ACCOUNT_LOCKED', 'This account is locked. Contact support.', 403);
+      tx.update(COLL.users, String(row.uid), {
+        passwordHash,
+        tokenVersion: Number(user.tokenVersion || 0) + 1,
+        mustChangePassword: false,
+        lastPasswordChange: new Date(),
+        passwordChangedBy: 'password_reset',
+      });
+      tx.update(COLL.resetTokens, id, { used: true, usedAt: new Date() });
+      return { uid: String(row.uid), email: user.email || null, oldTokenVersion: Number(user.tokenVersion || 0) };
     });
-    const now = Date.now();
-    const row = rows.find((r) => r.expiresAt && new Date(r.expiresAt).getTime() > now);
-    if (!row) return false;
-    await this.db.update(COLL.otps, row.id, { used: true });
-    return true;
   }
 
-  async register({ phone, username, passwordHash, referralCode }) {
+  async findUserByEmail(email) {
+    const key = normalizeEmail(email);
+    if (!key) return null;
+    const idx = await this.db.get(COLL.emailIndex, key);
+    if (!idx) return null;
+    return this.db.get(COLL.users, idx.uid);
+  }
+
+  async findUserByUsername(username) {
+    const key = String(username || '').trim().toLowerCase();
+    if (!key) return null;
+    const idx = await this.db.get(COLL.usernameIndex, key);
+    if (!idx) return null;
+    return this.db.get(COLL.users, idx.uid);
+  }
+
+  // Adds a verified email to a user who does not have one yet. The index doc
+  // and the user doc move together, so a duplicate can never win.
+  async addVerifiedEmail(uid, rawEmail) {
+    const email = normalizeEmail(rawEmail);
+    if (!isValidEmail(email)) throw new RepoError('INVALID_EMAIL', 'Enter a valid email address.', 400);
+    return this.db.runTransaction(async (tx) => {
+      const user = await tx.get(COLL.users, String(uid));
+      if (!user) throw new RepoError('NOT_FOUND', 'Account not found', 404);
+      const existing = await tx.get(COLL.emailIndex, email);
+      if (existing && String(existing.uid) !== String(uid)) {
+        throw new RepoError('EMAIL_EXISTS', 'This email is already registered', 409);
+      }
+      const oldEmail = normalizeEmail(user.email || '');
+      if (oldEmail && oldEmail !== email) {
+        const oldIdx = await tx.get(COLL.emailIndex, oldEmail);
+        if (oldIdx && String(oldIdx.uid) === String(uid)) tx.delete(COLL.emailIndex, oldEmail);
+      }
+      if (existing) tx.set(COLL.emailIndex, email, { uid: String(uid) }, { merge: true });
+      else tx.create(COLL.emailIndex, email, { uid: String(uid) });
+      tx.update(COLL.users, String(uid), { email, emailVerifiedAt: new Date() });
+      return { uid: String(uid), email };
+    });
+  }
+
+  // Moves the unique index and bumps tokenVersion in one transaction. The old
+  // index is freed only when it still points at this user.
+  async changeVerifiedEmail(uid, rawEmail) {
+    const email = normalizeEmail(rawEmail);
+    if (!isValidEmail(email)) throw new RepoError('INVALID_EMAIL', 'Enter a valid email address.', 400);
+    return this.db.runTransaction(async (tx) => {
+      const user = await tx.get(COLL.users, String(uid));
+      if (!user) throw new RepoError('NOT_FOUND', 'Account not found', 404);
+      const oldEmail = normalizeEmail(user.email || '');
+      if (oldEmail === email) throw new RepoError('EMAIL_UNCHANGED', 'That is already your email address.', 400);
+      const existing = await tx.get(COLL.emailIndex, email);
+      if (existing && String(existing.uid) !== String(uid)) {
+        throw new RepoError('EMAIL_EXISTS', 'This email is already registered', 409);
+      }
+      if (oldEmail && oldEmail !== email) {
+        const oldIdx = await tx.get(COLL.emailIndex, oldEmail);
+        if (oldIdx && String(oldIdx.uid) === String(uid)) tx.delete(COLL.emailIndex, oldEmail);
+      }
+      if (existing) tx.set(COLL.emailIndex, email, { uid: String(uid) }, { merge: true });
+      else tx.create(COLL.emailIndex, email, { uid: String(uid) });
+      tx.update(COLL.users, String(uid), {
+        email,
+        emailVerifiedAt: new Date(),
+        tokenVersion: Number(user.tokenVersion || 0) + 1,
+      });
+      return { oldEmail: oldEmail || null, newEmail: email, tokenVersion: Number(user.tokenVersion || 0) + 1 };
+    });
+  }
+
+  async register({ phone, username, passwordHash, referralCode, email, emailVerifiedAt, otpRequestedAt, otpRequestCount }) {
+    const emailKey = normalizeEmail(email || '');
+    if (!emailKey || !isValidEmail(emailKey)) {
+      throw new RepoError('INVALID_EMAIL', 'Enter a valid email address.', 400);
+    }
+    const cleanUsername = String(username || '').trim();
+    if (cleanUsername.length < 3 || cleanUsername.length > 24) {
+      throw new RepoError('INVALID_USERNAME', 'Username must be 3-24 characters', 400);
+    }
     for (let attempt = 0; attempt < 5; attempt++) {
       const code = randCode();
       try {
         return await this.db.runTransaction(async (tx) => {
           const existing = await tx.get(COLL.phoneIndex, phone);
           if (existing) throw new RepoError('PHONE_EXISTS', 'Phone already exists', 409);
+          const emailExisting = await tx.get(COLL.emailIndex, emailKey);
+          if (emailExisting) throw new RepoError('EMAIL_EXISTS', 'This email is already registered', 409);
+          const usernameExisting = await tx.get(COLL.usernameIndex, cleanUsername.toLowerCase());
+          if (usernameExisting) throw new RepoError('USERNAME_EXISTS', 'Username already taken', 409);
 
           let referrer = null;
           if (referralCode) {
@@ -301,7 +534,9 @@ class Repo {
           const now = new Date();
           const created = await tx.create(COLL.users, this.db.genId(), {
             phone,
-            username: username || phone,
+            username: cleanUsername,
+            email: emailKey,
+            emailVerifiedAt: emailVerifiedAt || now,
             passwordHash,
             walletBalance: 0,
             referralCode: code,
@@ -317,11 +552,14 @@ class Repo {
             fcmTokens: [],
             createdAt: now,
             lastPasswordChange: now,
+            lastOtpRequestAt: otpRequestedAt ? new Date(otpRequestedAt) : null,
+            otpRequestCount: Number(otpRequestCount || 0),
           });
           const uid = created && created.id ? created.id : created;
 
           tx.create(COLL.phoneIndex, phone, { uid });
-          tx.create(COLL.usernameIndex, String(username || phone).toLowerCase(), { uid });
+          tx.create(COLL.usernameIndex, cleanUsername.toLowerCase(), { uid });
+          tx.create(COLL.emailIndex, emailKey, { uid });
           tx.create(COLL.referralIndex, code, { uid });
 
           let balance = 0;
@@ -1058,7 +1296,7 @@ class Repo {
         }
       }
       const uniq = [...new Map(found.map((u) => [u.id, u])).values()];
-      return { items: uniq.map((u) => this.userDto(u)), page: 0, limit: per, total: uniq.length };
+      return { items: uniq.map((u) => { const dto = this.userDto(u); dto.email = maskEmail(u.email); return dto; }), page: 0, limit: per, total: uniq.length };
     }
     const [rows, total] = await Promise.all([
       this.db.query(COLL.users, {
@@ -1066,7 +1304,10 @@ class Repo {
       }),
       this.db.count(COLL.users),
     ]);
-    return { items: rows.map((u) => this.userDto(u)), page: p, limit: per, total };
+    return {
+      items: rows.map((u) => { const dto = this.userDto(u); dto.email = maskEmail(u.email); return dto; }),
+      page: p, limit: per, total,
+    };
   }
 
   async adminUserDetails(uid) {
@@ -1880,7 +2121,7 @@ class Repo {
     if (field === 'phone' && !INDIAN_MOBILE.test(value)) {
       throw new RepoError('INVALID_PHONE', 'Enter a valid 10-digit Indian mobile number', 400);
     }
-    if (field === 'email' && !EMAIL_RE.test(value)) {
+    if (field === 'email' && !isValidEmail(value)) {
       throw new RepoError('INVALID_EMAIL', 'Enter a valid email address', 400);
     }
     if (field === 'username' && (value.length < 3 || value.length > 24)) {
@@ -1914,6 +2155,8 @@ class Repo {
 
       const patch = { [field]: value };
       if (field === 'phone') patch.tokenVersion = Number(user.tokenVersion || 0) + 1;
+      // A support-side email edit is not proof that the player owns the inbox.
+      if (field === 'email') patch.emailVerifiedAt = null;
       tx.update(COLL.users, uid, patch);
       return { unchanged: false, field, oldValue, newValue: value, actor: actor || null, reason: reason || null };
     });
@@ -1941,10 +2184,10 @@ class Repo {
     for (const w of pending) {
       await this.db.update(COLL.withdraws, w.id, { flagged: true, flagReason: 'locked_account' });
     }
-    const otps = await this.db.query(COLL.otps, {
-      where: [{ field: 'phone', op: '==', value: String(user.phone) }], limit: 100,
+    const otps = await this.db.query(COLL.otpCodes, {
+      where: [{ field: 'uid', op: '==', value: String(uid) }], limit: 100,
     });
-    if (otps.length) await this.db.deleteMany(COLL.otps, otps.map((o) => o.id));
+    if (otps.length) await this.db.deleteMany(COLL.otpCodes, otps.map((o) => o.id));
     return { locked: true, flaggedWithdrawals: pending.length };
   }
 

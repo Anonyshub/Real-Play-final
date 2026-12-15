@@ -247,6 +247,9 @@
     user = null;
     S.settings = null; S.games = null; S.banners = null; S.contests = null; S.wallet = null; S.notifs = null;
     mem.clear();
+    regState = { step: 1, email: '', phone: '', username: '' };
+    emailFlow = { mode: 'add', step: 1, address: '', forced: false, currentPassword: '' };
+    forgotState = null;
     localStorage.removeItem('rp_token');
     localStorage.removeItem('rp_user');
     syncPushAuth();
@@ -256,9 +259,164 @@
     renderAuth();
   }
 
+  let pendingPushScreen = '';
+  let authLang = localStorage.getItem('rp_lang') === 'hi' ? 'hi' : 'en';
+  let regState = { step: 1, email: '', phone: '', username: '' };
+  let emailFlow = { mode: 'add', step: 1, address: '', forced: false, currentPassword: '' };
+  let forgotState = null;
+  let prefillLoginPhone = '';
+
+  const AUTH_I18N = {
+    en: {
+      tagline: 'Free Fire & BGMI scrims with published prize pools, released rooms and wallet payouts.',
+      login: 'Log in', register: 'Create account', phone: 'Phone number', phonePh: '10-digit mobile number',
+      password: 'Password', passwordPh: 'Your password', loginBtn: 'Log in', forgot: 'Forgot password?',
+      username: 'Username', usernamePh: 'Shown on leaderboards', email: 'Email', emailPh: 'you@example.com',
+      regPassPh: 'At least 8 characters', referral: 'Referral code (optional)', referralPh: "Friend's referral code",
+      sendCode: 'Send code to my email',
+      regNote: 'We send a 6-digit code to your email. Your account is created only after the code is verified.',
+      checkEmail: 'Check your email', sentTo: 'We sent a 6-digit code to', createBtn: 'Create account',
+      resend: 'Resend code', spam: "Didn't see it? Check your spam folder before requesting another code.",
+      foot: 'By continuing you agree to fair play. One account per player.',
+      loggingIn: 'Logging in…', sending: 'Sending…', creating: 'Creating account…', verifying: 'Verifying…',
+      codeSent: 'Code sent. Check your inbox.', resendIn: 'Resend in {s}s',
+      enterValidPhone: 'Enter a valid 10-digit mobile number.', enterValidEmail: 'Enter a valid email address.',
+      weakPassword: 'Password must be at least 8 characters.', usernameRule: 'Username must be 3-24 characters.',
+      enterCode: 'Enter the 6-digit code from your email.', enterPassword: 'Enter your password.',
+      resetTitle: 'Reset password', resetBody: 'Enter the phone number or username on your account and its verified email. We only send a code when both match.',
+      phoneOrUsername: 'Phone or username', phoneOrUsernamePh: 'Registered phone or username',
+      sendReset: 'Send reset code', resetSent: 'If those details match, a code is on its way. Check spam too.',
+      verifyReset: 'Verify code', resetPassword: 'Set new password', newPassword: 'New password',
+      confirmPassword: 'Confirm new password', resetDone: 'Password reset. Log in with your new password.',
+      supportReset: 'No access to that email? Contact support to reset your password.',
+      passwordMismatch: 'The new passwords do not match.',
+      currentPassword: 'Current password', newEmail: 'New email', changeEmailTitle: 'Change email',
+      changeEmailBody: 'Confirm your current password, then verify the new inbox. Other devices are signed out.',
+      sendChangeCode: 'Send code to new email', changeEmailDone: 'Email changed. Other devices were signed out.',
+      addEmailTitle: 'Add your email', addEmailBody: 'Your email secures password resets and match alerts. Verify it once to continue.',
+      addEmailHero: 'We never show your email to other players.', emailRequired: 'Email is required to use Real-Play.',
+      later: 'Later', signOut: 'Sign out', emailVerified: 'Verified', notVerified: 'Not verified',
+      changeEmail: 'Change email', addEmail: 'Add email', verifyEmail: 'Verify email', saving: 'Saving…',
+      codeSentTo: 'Code sent to', back: 'Back'
+    },
+    hi: {
+      tagline: 'पब्लिश्ड प्राइज़ पूल, रिलीज़ किए गए रूम और वॉलेट पेआउट के साथ Free Fire और BGMI स्क्रिम।',
+      login: 'लॉग इन', register: 'खाता बनाएं', phone: 'मोबाइल नंबर', phonePh: '10 अंकों का मोबाइल नंबर',
+      password: 'पासवर्ड', passwordPh: 'आपका पासवर्ड', loginBtn: 'लॉग इन करें', forgot: 'पासवर्ड भूल गए?',
+      username: 'यूज़रनेम', usernamePh: 'लीडरबोर्ड पर दिखेगा', email: 'ईमेल', emailPh: 'you@example.com',
+      regPassPh: 'कम से कम 8 अक्षर', referral: 'रेफरल कोड (वैकल्पिक)', referralPh: 'दोस्त का रेफरल कोड',
+      sendCode: 'ईमेल पर कोड भेजें',
+      regNote: 'हम आपके ईमेल पर 6 अंकों का कोड भेजेंगे। कोड सही होने के बाद ही खाता बनेगा।',
+      checkEmail: 'अपना ईमेल देखें', sentTo: '6 अंकों का कोड भेजा गया:', createBtn: 'खाता बनाएं',
+      resend: 'कोड फिर भेजें', spam: 'ईमेल न दिखे तो स्पैम फ़ोल्डर देखें, फिर नया कोड मांगें।',
+      foot: 'आगे बढ़ने पर आप फेयर प्ले से सहमत हैं। एक खिलाड़ी, एक खाता।',
+      loggingIn: 'लॉग इन हो रहा है…', sending: 'भेजा जा रहा है…', creating: 'खाता बन रहा है…', verifying: 'जांच हो रही है…',
+      codeSent: 'कोड भेज दिया गया। इनबॉक्स देखें।', resendIn: '{s} सेकंड में फिर भेजें',
+      enterValidPhone: 'सही 10 अंकों का मोबाइल नंबर डालें।', enterValidEmail: 'सही ईमेल पता डालें।',
+      weakPassword: 'पासवर्ड कम से कम 8 अक्षर का होना चाहिए।', usernameRule: 'यूज़रनेम 3-24 अक्षरों का होना चाहिए।',
+      enterCode: 'ईमेल पर आया 6 अंकों का कोड डालें।', enterPassword: 'अपना पासवर्ड डालें।',
+      resetTitle: 'पासवर्ड रीसेट करें', resetBody: 'खाते का मोबाइल नंबर या यूज़रनेम और उसका वेरिफाइड ईमेल डालें। दोनों मिलने पर ही कोड भेजा जाएगा।',
+      phoneOrUsername: 'मोबाइल या यूज़रनेम', phoneOrUsernamePh: 'रजिस्टर्ड मोबाइल या यूज़रनेम',
+      sendReset: 'रीसेट कोड भेजें', resetSent: 'जानकारी मिलने पर कोड भेजा जाएगा। स्पैम भी देखें।',
+      verifyReset: 'कोड जांचें', resetPassword: 'नया पासवर्ड सेट करें', newPassword: 'नया पासवर्ड',
+      confirmPassword: 'नया पासवर्ड दोबारा', resetDone: 'पासवर्ड रीसेट हो गया। नए पासवर्ड से लॉग इन करें।',
+      supportReset: 'ईमेल तक पहुंच नहीं है? पासवर्ड रीसेट के लिए सपोर्ट से संपर्क करें।',
+      passwordMismatch: 'नए पासवर्ड मेल नहीं खाते।',
+      currentPassword: 'मौजूदा पासवर्ड', newEmail: 'नया ईमेल', changeEmailTitle: 'ईमेल बदलें',
+      changeEmailBody: 'मौजूदा पासवर्ड डालें, फिर नए ईमेल पर कोड जांचें। दूसरे डिवाइस साइन आउट हो जाएंगे।',
+      sendChangeCode: 'नए ईमेल पर कोड भेजें', changeEmailDone: 'ईमेल बदल गया। दूसरे डिवाइस साइन आउट हो गए।',
+      addEmailTitle: 'अपना ईमेल जोड़ें', addEmailBody: 'ईमेल से पासवर्ड रीसेट और मैच अलर्ट सुरक्षित रहते हैं। आगे बढ़ने के लिए इसे वेरिफाई करें।',
+      addEmailHero: 'आपका ईमेल दूसरे खिलाड़ियों को कभी नहीं दिखता।', emailRequired: 'Real-Play इस्तेमाल करने के लिए ईमेल जरूरी है।',
+      later: 'बाद में', signOut: 'साइन आउट', emailVerified: 'वेरिफाइड', notVerified: 'वेरिफाइड नहीं',
+      changeEmail: 'ईमेल बदलें', addEmail: 'ईमेल जोड़ें', verifyEmail: 'ईमेल वेरिफाई करें', saving: 'सेव हो रहा है…',
+      codeSentTo: 'कोड भेजा गया:', back: 'वापस'
+    }
+  };
+  function t(key, vars) {
+    const pack = AUTH_I18N[authLang] || AUTH_I18N.en;
+    let s = pack[key] || AUTH_I18N.en[key] || key;
+    if (vars) Object.keys(vars).forEach((k) => { s = s.replace('{' + k + '}', String(vars[k])); });
+    return s;
+  }
+  function applyAuthLang() {
+    document.documentElement.lang = authLang === 'hi' ? 'hi' : 'en';
+    $$('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
+    $$('[data-i18n-ph]').forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });
+    const toggle = $('[data-action="toggle-lang"]');
+    if (toggle) toggle.textContent = authLang === 'hi' ? 'English' : 'हिंदी';
+  }
+  function setError(id, message) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = message || '';
+    el.hidden = !message;
+  }
+  function clearErrors() { ['loginError', 'regError1', 'regError2'].forEach((id) => setError(id, '')); }
+  function readOtp(id) {
+    const row = document.getElementById(id);
+    if (!row) return '';
+    return $$('.otp-box', row).map((i) => i.value.replace(/\D/g, '')).join('');
+  }
+  function otpBoxes() {
+    return Array.from({ length: 6 }, (_, i) =>
+      `<input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit ${i + 1}"${i === 0 ? ' autocomplete="one-time-code"' : ''}>`
+    ).join('');
+  }
+  function clearOtp(id) {
+    const row = document.getElementById(id);
+    if (row) $$('.otp-box', row).forEach((i) => { i.value = ''; });
+  }
+  function focusOtp(id, index = 0) {
+    const row = document.getElementById(id);
+    if (!row) return;
+    const boxes = $$('.otp-box', row);
+    const box = boxes[Math.max(0, Math.min(index, boxes.length - 1))];
+    if (box) box.focus({ preventScroll: true });
+  }
+  function fillOtp(id, text) {
+    const digits = String(text || '').replace(/\D/g, '').slice(0, 6);
+    const row = document.getElementById(id);
+    if (!row) return;
+    const boxes = $$('.otp-box', row);
+    boxes.forEach((b, i) => { b.value = digits[i] || ''; });
+    focusOtp(id, Math.min(digits.length, 5));
+  }
+  function beginCooldown(button, seconds, idleLabel) {
+    if (!button) return;
+    if (button._cd) clearInterval(button._cd);
+    let left = Math.max(0, Math.ceil(Number(seconds) || 0));
+    const tick = () => {
+      if (left <= 0) {
+        clearInterval(button._cd);
+        button.disabled = false;
+        button.textContent = idleLabel;
+        return;
+      }
+      button.disabled = true;
+      button.textContent = t('resendIn', { s: left });
+      left--;
+    };
+    tick();
+    button._cd = setInterval(tick, 1000);
+  }
+  function setButton(button, busy, label) {
+    if (!button) return;
+    button.disabled = busy;
+    button.textContent = label;
+  }
+  function showRegStep(step) {
+    regState.step = step;
+    $$('[data-reg-step]').forEach((el) => {
+      const on = Number(el.dataset.regStep) === step;
+      el.hidden = !on;
+      el.style.display = on ? 'grid' : 'none';
+    });
+  }
+
   function renderAuth() {
     appRoot.hidden = true;
     appRoot.innerHTML = '';
+    appRoot.classList.remove('is-forced');
     authRoot.hidden = false;
     closeSheet();
     // The auth markup lives in index.html so it paints before app.js loads.
@@ -266,26 +424,42 @@
     const regForm = $('#registerForm');
     if (loginForm) { loginForm.reset(); loginForm.style.display = 'grid'; }
     if (regForm) { regForm.reset(); regForm.style.display = 'none'; }
-    const info = $('#regOtpInfo');
-    if (info) { info.classList.remove('is-on'); info.textContent = ''; }
+    if (prefillLoginPhone) {
+      const phoneInput = $('#loginPhone');
+      if (phoneInput) phoneInput.value = prefillLoginPhone;
+      prefillLoginPhone = '';
+    }
+    clearErrors();
+    clearOtp('regOtpRow');
+    regState = { step: 1, email: '', phone: '', username: '' };
+    showRegStep(1);
+    const echo = $('#regEmailEcho');
+    if (echo) echo.textContent = '';
     const tabs = $$('[data-auth-tab]');
     tabs.forEach((b) => b.classList.toggle('is-active', b.dataset.authTab === 'login'));
+    applyAuthLang();
   }
-
-  let pendingPushScreen = '';
 
   async function doLogin(form) {
     const fd = new FormData(form);
+    const phone = String(fd.get('phone') || '').trim();
+    const password = String(fd.get('password') || '');
+    setError('loginError', '');
+    if (phone.length !== 10) { setError('loginError', t('enterValidPhone')); return; }
+    if (!password) { setError('loginError', t('enterPassword')); return; }
     const btn = form.querySelector('button[type="submit"]');
-    btn.disabled = true; btn.textContent = 'Logging in…';
+    setButton(btn, true, t('loggingIn'));
     try {
-      const r = await request('/api/login', { method: 'POST', auth: false, body: { phone: String(fd.get('phone') || '').trim(), password: String(fd.get('password') || '') } });
+      const r = await request('/api/login', { method: 'POST', auth: false, body: { phone, password } });
       setSession(r.token, r.user);
       authRoot.hidden = true;
       showApp();
       if (r.user && r.user.must_change_password) {
         navigate('page/change-password');
         toast('Set a new password to continue.');
+      } else if (r.user && r.user.must_add_email && !r.user.allow_email_skip) {
+        navigate('page/add-email');
+        toast(t('emailRequired'));
       } else if (pendingPushScreen) {
         const to = pendingPushScreen;
         pendingPushScreen = '';
@@ -293,63 +467,218 @@
       } else if (!location.hash || location.hash === '#login') location.hash = '#home';
       else route();
     } catch (e) {
-      toast(e.message, 'error');
+      setError('loginError', e.message);
     } finally {
-      btn.disabled = false; btn.textContent = 'Log in';
+      setButton(btn, false, t('loginBtn'));
     }
   }
 
-  async function sendRegisterOtp() {
+  async function sendRegisterCode(button) {
+    const email = String(($('#regEmail') || {}).value || '').trim();
     const phone = String(($('#regPhone') || {}).value || '').trim();
-    const box = $('#regOtpInfo');
-    if (phone.length < 10) { toast('Enter a 10-digit phone number first.', 'error'); return; }
+    const username = String(($('#regUser') || {}).value || '').trim();
+    const password = String(($('#regPass') || {}).value || '');
+    setError('regError1', '');
+    setError('regError2', '');
+    if (username.length < 3 || username.length > 24) { setError('regError1', t('usernameRule')); return; }
+    if (!/^[6-9]\d{9}$/.test(phone)) { setError('regError1', t('enterValidPhone')); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) { setError('regError1', t('enterValidEmail')); return; }
+    if (password.length < 8) { setError('regError1', t('weakPassword')); return; }
+    const isResend = regState.step === 2;
+    setButton(button, true, t('sending'));
     try {
-      const r = await request('/api/send-otp', { method: 'POST', auth: false, body: { phone, purpose: 'register' } });
-      box.classList.add('is-on');
-      box.textContent = r.otp_debug ? `OTP sent. Debug code: ${r.otp_debug}` : `OTP sent to ${phone}. Enter the 6-digit code.`;
-      toast('OTP sent.');
-    } catch (e) { toast(e.message, 'error'); }
+      const r = await request('/api/send-otp', {
+        method: 'POST', auth: false,
+        body: { email, phone, username, purpose: 'register' },
+      });
+      regState = { step: 2, email, phone, username };
+      const echo = $('#regEmailEcho');
+      if (echo) echo.textContent = email;
+      showRegStep(2);
+      clearOtp('regOtpRow');
+      focusOtp('regOtpRow', 0);
+      const resend = $('#regResend');
+      beginCooldown(resend, r.resend_after_seconds || 60, t('resend'));
+      toast(t('codeSent'));
+    } catch (e) {
+      if (isResend) {
+        setError('regError2', e.message);
+        const wait = e.data && e.data.retry_after_seconds;
+        if (wait) beginCooldown(button, wait, t('resend'));
+      } else {
+        setError('regError1', e.message);
+      }
+    } finally {
+      if (!(isResend && button.disabled)) setButton(button, false, t('sendCode'));
+    }
   }
 
   async function doRegister(form) {
-    const fd = new FormData(form);
+    const code = readOtp('regOtpRow');
+    setError('regError2', '');
+    if (code.length !== 6) { setError('regError2', t('enterCode')); focusOtp('regOtpRow', 0); return; }
+    const username = String(($('#regUser') || {}).value || '').trim();
+    const phone = String(($('#regPhone') || {}).value || '').trim();
+    const email = String(($('#regEmail') || {}).value || '').trim();
+    const password = String(($('#regPass') || {}).value || '');
+    const referral = String(($('#regRef') || {}).value || '').trim();
     const btn = form.querySelector('button[type="submit"]');
-    btn.disabled = true; btn.textContent = 'Creating account…';
+    setButton(btn, true, t('creating'));
     try {
       const r = await request('/api/register', {
         method: 'POST', auth: false,
-        body: {
-          phone: String(fd.get('phone') || '').trim(),
-          username: String(fd.get('username') || '').trim(),
-          password: String(fd.get('password') || ''),
-          referral_code: String(fd.get('referral_code') || '').trim() || undefined,
-          otp: String(fd.get('otp') || '').trim(),
-        },
+        body: { phone, username, email, password, referral_code: referral || undefined, otp: code },
       });
-      setSession(r.token, { id: r.user.id, phone: r.user.phone, username: String(fd.get('username') || '').trim(), wallet_balance: r.user.wallet_balance, referral_code: r.user.referral_code });
+      setSession(r.token, r.user);
       authRoot.hidden = true;
       showApp();
-      if (!location.hash) location.hash = '#home'; else route();
+      if (!location.hash || location.hash === '#login') location.hash = '#home'; else route();
       toast('Account created.');
     } catch (e) {
-      toast(e.message, 'error');
+      setError('regError2', e.message);
+      if (e.data && e.data.code === 'OTP_INVALID') { clearOtp('regOtpRow'); focusOtp('regOtpRow', 0); }
     } finally {
-      btn.disabled = false; btn.textContent = 'Create account';
+      setButton(btn, false, t('createBtn'));
     }
   }
 
+  // ------------------------------------------------------------- forgot flow
   function openForgot() {
+    forgotState = { step: 1, method: '', email: '', phone: '', username: '', token: '', resendAfter: 60 };
+    renderForgotSheet();
+  }
+  function resetError(id) { setError(id, ''); }
+  function renderForgotSheet() {
+    const s = forgotState;
+    if (!s) return;
+    if (s.step === 1) {
+      openSheet(`
+        <h2>${esc(t('resetTitle'))}</h2>
+        <p style="font-size:12px;color:var(--ink-3);margin:0 0 12px;line-height:1.5">${esc(t('resetBody'))}</p>
+        <div style="display:grid;gap:10px">
+          <div class="field"><label for="fpId">${esc(t('phoneOrUsername'))}</label><input class="input" id="fpId" autocomplete="username" placeholder="${esc(t('phoneOrUsernamePh'))}"></div>
+          <div class="field"><label for="fpEmail">${esc(t('email'))}</label><input class="input" id="fpEmail" type="email" inputmode="email" autocomplete="email" placeholder="${esc(t('emailPh'))}"></div>
+          <p class="form-error" id="fpError" role="alert" hidden></p>
+          <button class="btn btn--dark btn--full" type="button" data-action="fp-send">${esc(t('sendReset'))}</button>
+          <p class="auth__note">${esc(t('supportReset'))}</p>
+          <button class="btn btn--ghost btn--full" type="button" data-close>${esc(t('back'))}</button>
+        </div>`);
+      const idInput = $('#fpId');
+      if (idInput && s.method) idInput.value = s.method === 'phone' ? s.phone : s.username;
+      const emailInput = $('#fpEmail');
+      if (emailInput && s.email) emailInput.value = s.email;
+      return;
+    }
+    if (s.step === 2) {
+      openSheet(`
+        <h2>${esc(t('checkEmail'))}</h2>
+        <p style="font-size:12px;color:var(--ink-3);margin:0 0 10px;line-height:1.5">${esc(t('resetSent'))}</p>
+        <p class="auth__note" style="margin-bottom:10px"><span>${esc(t('sentTo'))}</span> <strong>${esc(s.email)}</strong></p>
+        <div class="otp-row" id="fpOtpRow" role="group" aria-label="Verification code">
+          ${otpBoxes()}
+        </div>
+        <p class="form-error" id="fpError2" role="alert" hidden style="margin-top:10px"></p>
+        <div style="display:grid;gap:8px;margin-top:12px">
+          <button class="btn btn--primary btn--full" type="button" data-action="fp-verify">${esc(t('verifyReset'))}</button>
+          <button class="btn btn--ghost btn--full" type="button" data-action="fp-resend" id="fpResend">${esc(t('resend'))}</button>
+          <button class="btn btn--ghost btn--full" type="button" data-action="fp-back">${esc(t('back'))}</button>
+        </div>
+        <p class="auth__note" style="margin-top:10px">${esc(t('spam'))}</p>
+        <p class="auth__note">${esc(t('supportReset'))}</p>`);
+      focusOtp('fpOtpRow', 0);
+      const resend = $('#fpResend');
+      if (resend && s.resendLeft > 0) beginCooldown(resend, s.resendLeft, t('resend'));
+      return;
+    }
     openSheet(`
-      <h2>Reset password</h2>
-      <p style="font-size:12px;color:var(--ink-3);margin-bottom:12px">We send an OTP to your registered phone number.</p>
+      <h2>${esc(t('resetPassword'))}</h2>
+      <p style="font-size:12px;color:var(--ink-3);margin:0 0 12px">${esc(t('resetBody'))}</p>
       <div style="display:grid;gap:10px">
-        <div class="field"><label for="fpPhone">Phone number</label><input class="input" id="fpPhone" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number"></div>
-        <button class="btn btn--dark btn--full" data-action="fp-send" style="background:#0B4A7D;border-color:#0B4A7D">Send reset OTP</button>
-        <div class="field"><label for="fpOtp">OTP</label><input class="input" id="fpOtp" inputmode="numeric" maxlength="6" placeholder="6-digit code"></div>
-        <div class="field"><label for="fpPass">New password</label><input class="input" id="fpPass" type="password" minlength="6" placeholder="At least 6 characters"></div>
-        <button class="btn btn--primary btn--full" data-action="fp-reset">Reset password</button>
-        <button class="btn btn--ghost btn--full" data-close>Cancel</button>
+        <div class="field"><label for="fpPass">${esc(t('newPassword'))}</label><input class="input" id="fpPass" type="password" autocomplete="new-password" minlength="8" placeholder="${esc(t('regPassPh'))}"></div>
+        <div class="field"><label for="fpPass2">${esc(t('confirmPassword'))}</label><input class="input" id="fpPass2" type="password" autocomplete="new-password" minlength="8" placeholder="${esc(t('confirmPassword'))}"></div>
+        <p class="form-error" id="fpError3" role="alert" hidden></p>
+        <button class="btn btn--primary btn--full" type="button" data-action="fp-reset">${esc(t('resetPassword'))}</button>
+        <button class="btn btn--ghost btn--full" type="button" data-action="fp-back">${esc(t('back'))}</button>
       </div>`);
+  }
+  async function sendForgotCode(button) {
+    const id = String(($('#fpId') || {}).value || '').trim();
+    const email = String(($('#fpEmail') || {}).value || '').trim();
+    setError('fpError', '');
+    if (!id) { setError('fpError', t('phoneOrUsername')); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email)) { setError('fpError', t('enterValidEmail')); return; }
+    const isPhone = /^[6-9]\d{9}$/.test(id);
+    forgotState.phone = isPhone ? id : '';
+    forgotState.username = isPhone ? '' : id;
+    forgotState.method = isPhone ? 'phone' : 'username';
+    forgotState.email = email;
+    setButton(button, true, t('sending'));
+    try {
+      const r = await request('/api/forgot-password', {
+        method: 'POST', auth: false,
+        body: { phone: forgotState.phone || undefined, username: forgotState.username || undefined, email },
+      });
+      forgotState.step = 2;
+      forgotState.resendLeft = r.resend_after_seconds || 60;
+      renderForgotSheet();
+      toast(t('resetSent'));
+    } catch (e) {
+      setError('fpError', e.message);
+    } finally {
+      setButton(button, false, t('sendReset'));
+    }
+  }
+  async function verifyForgotCode(button) {
+    const code = readOtp('fpOtpRow');
+    setError('fpError2', '');
+    if (code.length !== 6) { setError('fpError2', t('enterCode')); return; }
+    setButton(button, true, t('verifying'));
+    try {
+      const r = await request('/api/verify-reset-otp', {
+        method: 'POST', auth: false,
+        body: {
+          phone: forgotState.phone || undefined,
+          username: forgotState.username || undefined,
+          email: forgotState.email,
+          otp: code,
+        },
+      });
+      forgotState.token = r.reset_token;
+      forgotState.step = 3;
+      renderForgotSheet();
+    } catch (e) {
+      setError('fpError2', e.message);
+      if (e.data && e.data.code === 'OTP_INVALID') { clearOtp('fpOtpRow'); focusOtp('fpOtpRow', 0); }
+    } finally {
+      setButton(button, false, t('verifyReset'));
+    }
+  }
+  async function resetForgotPassword(button) {
+    const next = String(($('#fpPass') || {}).value || '');
+    const confirm = String(($('#fpPass2') || {}).value || '');
+    setError('fpError3', '');
+    if (next.length < 8) { setError('fpError3', t('weakPassword')); return; }
+    if (next !== confirm) { setError('fpError3', t('passwordMismatch')); return; }
+    setButton(button, true, t('saving'));
+    try {
+      await request('/api/reset-password', {
+        method: 'POST', auth: false,
+        body: { reset_token: forgotState.token, new_password: next },
+      });
+      const phone = forgotState.phone;
+      forgotState = null;
+      prefillLoginPhone = phone || '';
+      closeSheet();
+      $$('[data-auth-tab]').forEach((b) => b.classList.toggle('is-active', b.dataset.authTab === 'login'));
+      $('#loginForm').style.display = 'grid';
+      $('#registerForm').style.display = 'none';
+      if (phone) $('#loginPhone').value = phone;
+      toast(t('resetDone'));
+    } catch (e) {
+      setError('fpError3', e.message);
+    } finally {
+      setButton(button, false, t('resetPassword'));
+    }
   }
 
   // ------------------------------------------------------------------ app
@@ -410,9 +739,19 @@
     const viewRoot = $('#viewRoot');
     setNavActive(path);
     window.scrollTo(0, 0);
+    appRoot.classList.remove('is-forced');
     if (user && user.must_change_password && !(path === 'page' && param === 'change-password')) {
       try { history.replaceState({ rpForced: true }, '', '#page/change-password'); } catch { /* file url */ }
       renderChangePassword(viewRoot, seq, true);
+      return;
+    }
+    if (user && user.must_add_email && !user.allow_email_skip) {
+      if (!(path === 'page' && param === 'add-email')) {
+        try { history.replaceState({ rpForced: true }, '', '#page/add-email'); } catch { /* file url */ }
+      }
+      emailFlow.forced = true;
+      appRoot.classList.add('is-forced');
+      renderAddEmail(viewRoot, seq, true);
       return;
     }
 
@@ -1169,7 +1508,7 @@
 
   // ------------------------------------------------------------ PAGE VIEWS
   async function renderPage(root, seq, page, query) {
-    if (['wallet', 'notifications', 'faq', 'about', 'privacy', 'terms', 'contact', 'profile', 'stats', 'importance', 'change-password'].includes(page)) {
+    if (['wallet', 'notifications', 'faq', 'about', 'privacy', 'terms', 'contact', 'profile', 'stats', 'importance', 'change-password', 'add-email'].includes(page)) {
       if (page === 'wallet') return renderWallet(root, seq);
       if (page === 'notifications') return renderNotifications(root, seq);
       if (page === 'faq') return renderFaq(root, seq);
@@ -1181,6 +1520,7 @@
       if (page === 'stats') return renderStats(root, seq);
       if (page === 'importance') return renderTextPage(root, seq, 'importance', 'Importance Notice');
       if (page === 'change-password') return renderChangePassword(root, seq, false);
+      if (page === 'add-email') { emailFlow.forced = false; return renderAddEmail(root, seq, false); }
     }
     showFatal(root, 'That page does not exist.');
   }
@@ -1271,10 +1611,12 @@
     const contests = await getContests(false).catch(() => S.contests || []);
     if (seq !== renderSeq) return;
     const stats = userStats();
+    const verified = !!user.email_verified;
     root.innerHTML = `<div class="view view--menu">${lightTop('My Profile')}<div class="content">
       <div class="profile-card">
         <div class="profile-line"><span>Username</span><strong>${esc(user.username || 'Player')}</strong></div>
         <div class="profile-line"><span>Phone</span><strong class="num">${esc(user.phone || '—')}</strong></div>
+        <div class="profile-line"><span>Email</span><strong style="font-size:12px;word-break:break-all;text-align:right">${esc(user.email || 'Not added')}${user.email ? `<span class="email-status${verified ? '' : ' is-pending'}">${verified ? 'Verified' : 'Not verified'}</span>` : ''}</strong></div>
         <div class="profile-line"><span>Player ID</span><strong class="num" style="font-size:11px">${esc(user.id || '—')}</strong></div>
         <div class="profile-line"><span>Referral code</span><strong>${esc(user.referral_code || '—')}</strong></div>
         <div class="profile-line"><span>Wallet balance</span><strong class="num">${money(user.wallet_balance)}</strong></div>
@@ -1283,9 +1625,215 @@
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
         <button class="btn btn--primary" data-action="go" data-to="page/stats">${icon('chart')}My statistics</button>
         <button class="btn btn--ghost" data-action="go" data-to="page/wallet">${icon('wallet')}My wallet</button>
+        <button class="btn btn--ghost" data-action="profile-email" style="grid-column:1/-1">${verified ? 'Change email' : 'Add email'}</button>
         <button class="btn btn--ghost" data-action="go" data-to="page/change-password" style="grid-column:1/-1">Change password</button>
       </div>
     </div></div>`;
+  }
+
+  // --------------------------------------------------------- email ownership
+  function refreshAddEmail() {
+    const root = $('#viewRoot');
+    if (root) renderAddEmail(root, renderSeq, emailFlow.forced);
+  }
+
+  function renderAddEmail(root, seq, forced) {
+    if (!user) return;
+    if (!forced && user.email_verified) { navigate('page/profile'); return; }
+    emailFlow.mode = 'add';
+    emailFlow.forced = !!forced;
+    appRoot.classList.toggle('is-forced', !!forced);
+    if (emailFlow.step !== 2) emailFlow.step = 1;
+    if (!emailFlow.address) emailFlow.address = user.email || '';
+    const top = forced
+      ? `<div class="top top--light"><div><h1>${esc(t('addEmailTitle'))}</h1><p>${esc(t('emailRequired'))}</p></div></div>`
+      : lightTop(t('addEmailTitle'), t('addEmailBody'));
+    root.innerHTML = `<div class="view view--menu">${top}<div class="content">
+      <div class="email-hero"><strong>${esc(t('addEmailTitle'))}</strong><span>${esc(t('addEmailBody'))}</span><span>${esc(t('addEmailHero'))}</span></div>
+      <div class="field" style="margin-top:14px"><label for="addEmailInput">${esc(t('email'))}</label><input class="input" id="addEmailInput" type="email" inputmode="email" autocomplete="email" maxlength="254" value="${esc(emailFlow.address || '')}" placeholder="${esc(t('emailPh'))}"></div>
+      <p class="form-error" id="addEmailError" role="alert" hidden style="margin-top:10px"></p>
+      ${emailFlow.step === 2 ? `
+        <div style="display:grid;gap:10px;margin-top:14px">
+          <p class="auth__note">${esc(t('codeSentTo'))} <strong>${esc(emailFlow.address)}</strong></p>
+          <div class="otp-row" id="addEmailOtpRow" role="group" aria-label="Verification code">
+            ${otpBoxes()}
+          </div>
+          <p class="form-error" id="addEmailError2" role="alert" hidden></p>
+          <button class="btn btn--primary btn--full" type="button" data-action="add-email-verify">${esc(t('verifyEmail'))}</button>
+          <button class="btn btn--ghost btn--full" type="button" data-action="add-email-resend" id="addEmailResend">${esc(t('resend'))}</button>
+          <button class="btn btn--ghost btn--full" type="button" data-action="add-email-back">${esc(t('back'))}</button>
+          <p class="auth__note">${esc(t('spam'))}</p>
+        </div>` : `
+        <button class="btn btn--primary btn--full" type="button" data-action="add-email-send" style="margin-top:14px">${esc(t('sendCode'))}</button>
+        <p class="auth__note" style="margin-top:10px">${esc(t('spam'))}</p>`}
+      ${!forced && user.allow_email_skip ? `<button class="btn btn--ghost btn--full" type="button" data-action="add-email-later" style="margin-top:8px">${esc(t('later'))}</button>` : ''}
+      <button class="btn btn--ghost btn--full" type="button" data-action="logout" style="margin-top:8px">${esc(t('signOut'))}</button>
+    </div></div>`;
+    if (emailFlow.step === 2) {
+      focusOtp('addEmailOtpRow', 0);
+      const resend = $('#addEmailResend');
+      if (resend && emailFlow.resendLeft > 0) beginCooldown(resend, emailFlow.resendLeft, t('resend'));
+    }
+  }
+
+  async function sendAddEmailCode(button) {
+    const address = String(($('#addEmailInput') || {}).value || '').trim();
+    setError('addEmailError', '');
+    setError('addEmailError2', '');
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(address)) { setError('addEmailError', t('enterValidEmail')); return; }
+    setButton(button, true, t('sending'));
+    try {
+      const r = await request('/api/my/email/request-otp', { method: 'POST', body: { email: address } });
+      emailFlow.address = address;
+      emailFlow.step = 2;
+      emailFlow.resendLeft = r.resend_after_seconds || 60;
+      refreshAddEmail();
+      toast(t('codeSent'));
+    } catch (e) {
+      setError('addEmailError', e.message);
+      const wait = e.data && e.data.retry_after_seconds;
+      if (wait) emailFlow.resendLeft = wait;
+    } finally {
+      setButton(button, false, t('sendCode'));
+    }
+  }
+
+  async function resendAddEmailCode(button) {
+    setError('addEmailError2', '');
+    setButton(button, true, t('sending'));
+    try {
+      const r = await request('/api/my/email/request-otp', { method: 'POST', body: { email: emailFlow.address } });
+      clearOtp('addEmailOtpRow');
+      focusOtp('addEmailOtpRow', 0);
+      beginCooldown(button, r.resend_after_seconds || 60, t('resend'));
+      toast(t('codeSent'));
+    } catch (e) {
+      setError('addEmailError2', e.message);
+      const wait = e.data && e.data.retry_after_seconds;
+      if (wait) beginCooldown(button, wait, t('resend'));
+      else setButton(button, false, t('resend'));
+    }
+  }
+
+  async function verifyAddEmail(button) {
+    const code = readOtp('addEmailOtpRow');
+    setError('addEmailError2', '');
+    if (code.length !== 6) { setError('addEmailError2', t('enterCode')); return; }
+    setButton(button, true, t('verifying'));
+    try {
+      const r = await request('/api/my/email/verify', { method: 'POST', body: { email: emailFlow.address, code } });
+      setSession(token, { ...user, ...r.user });
+      emailFlow = { mode: 'add', step: 1, address: '', forced: false, currentPassword: '' };
+      appRoot.classList.remove('is-forced');
+      toast('Email verified.');
+      if (location.hash === '#page/add-email') navigate('page/profile'); else route();
+    } catch (e) {
+      setError('addEmailError2', e.message);
+      if (e.data && e.data.code === 'OTP_INVALID') { clearOtp('addEmailOtpRow'); focusOtp('addEmailOtpRow', 0); }
+    } finally {
+      setButton(button, false, t('verifyEmail'));
+    }
+  }
+
+  // ------------------------------------------------------------ change email
+  function openChangeEmailSheet() {
+    if (!user || !user.email_verified) { navigate('page/add-email'); return; }
+    emailFlow = { mode: 'change', step: 1, address: '', forced: false, currentPassword: '' };
+    renderChangeEmailSheet();
+  }
+  function renderChangeEmailSheet() {
+    if (!emailFlow || emailFlow.mode !== 'change') return;
+    if (emailFlow.step === 1) {
+      openSheet(`
+        <h2>${esc(t('changeEmailTitle'))}</h2>
+        <p style="font-size:12px;color:var(--ink-3);margin:0 0 12px;line-height:1.5">${esc(t('changeEmailBody'))}</p>
+        <div style="display:grid;gap:10px">
+          <div class="field"><label for="cePass">${esc(t('currentPassword'))}</label><input class="input" id="cePass" type="password" autocomplete="current-password" placeholder="${esc(t('currentPassword'))}"></div>
+          <div class="field"><label for="ceEmail">${esc(t('newEmail'))}</label><input class="input" id="ceEmail" type="email" inputmode="email" autocomplete="email" value="${esc(emailFlow.address || '')}" placeholder="${esc(t('emailPh'))}"></div>
+          <p class="form-error" id="ceError" role="alert" hidden></p>
+          <button class="btn btn--primary btn--full" type="button" data-action="change-email-send">${esc(t('sendChangeCode'))}</button>
+          <button class="btn btn--ghost btn--full" type="button" data-close>${esc(t('back'))}</button>
+        </div>`);
+      return;
+    }
+    openSheet(`
+      <h2>${esc(t('checkEmail'))}</h2>
+      <p style="font-size:12px;color:var(--ink-3);margin:0 0 10px;line-height:1.5">${esc(t('codeSentTo'))} <strong>${esc(emailFlow.address)}</strong></p>
+      <div class="otp-row" id="ceOtpRow" role="group" aria-label="Verification code">
+        ${otpBoxes()}
+      </div>
+      <p class="form-error" id="ceError2" role="alert" hidden style="margin-top:10px"></p>
+      <div style="display:grid;gap:8px;margin-top:12px">
+        <button class="btn btn--primary btn--full" type="button" data-action="change-email-verify">${esc(t('verifyEmail'))}</button>
+        <button class="btn btn--ghost btn--full" type="button" data-action="change-email-resend" id="ceResend">${esc(t('resend'))}</button>
+        <button class="btn btn--ghost btn--full" type="button" data-action="change-email-back">${esc(t('back'))}</button>
+      </div>
+      <p class="auth__note" style="margin-top:10px">${esc(t('spam'))}</p>`);
+    focusOtp('ceOtpRow', 0);
+    const resend = $('#ceResend');
+    if (resend && emailFlow.resendLeft > 0) beginCooldown(resend, emailFlow.resendLeft, t('resend'));
+  }
+  async function sendChangeEmailCode(button) {
+    const password = String(($('#cePass') || {}).value || '');
+    const address = String(($('#ceEmail') || {}).value || '').trim();
+    setError('ceError', '');
+    if (!password) { setError('ceError', t('enterPassword')); return; }
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(address)) { setError('ceError', t('enterValidEmail')); return; }
+    setButton(button, true, t('sending'));
+    try {
+      const r = await request('/api/my/email/change/request-otp', {
+        method: 'POST', body: { current_password: password, new_email: address },
+      });
+      emailFlow.address = address;
+      emailFlow.currentPassword = password;
+      emailFlow.step = 2;
+      emailFlow.resendLeft = r.resend_after_seconds || 60;
+      renderChangeEmailSheet();
+      toast(t('codeSent'));
+    } catch (e) {
+      setError('ceError', e.message);
+    } finally {
+      setButton(button, false, t('sendChangeCode'));
+    }
+  }
+  async function resendChangeEmailCode(button) {
+    setError('ceError2', '');
+    setButton(button, true, t('sending'));
+    try {
+      const r = await request('/api/my/email/change/request-otp', {
+        method: 'POST', body: { current_password: emailFlow.currentPassword, new_email: emailFlow.address },
+      });
+      clearOtp('ceOtpRow');
+      focusOtp('ceOtpRow', 0);
+      beginCooldown(button, r.resend_after_seconds || 60, t('resend'));
+      toast(t('codeSent'));
+    } catch (e) {
+      setError('ceError2', e.message);
+      const wait = e.data && e.data.retry_after_seconds;
+      if (wait) beginCooldown(button, wait, t('resend'));
+      else setButton(button, false, t('resend'));
+    }
+  }
+  async function verifyChangeEmail(button) {
+    const code = readOtp('ceOtpRow');
+    setError('ceError2', '');
+    if (code.length !== 6) { setError('ceError2', t('enterCode')); return; }
+    setButton(button, true, t('verifying'));
+    try {
+      const r = await request('/api/my/email/change/verify', {
+        method: 'POST', body: { new_email: emailFlow.address, code },
+      });
+      setSession(r.token, r.user);
+      emailFlow = { mode: 'add', step: 1, address: '', forced: false, currentPassword: '' };
+      closeSheet();
+      toast(t('changeEmailDone'));
+      route();
+    } catch (e) {
+      setError('ceError2', e.message);
+      if (e.data && e.data.code === 'OTP_INVALID') { clearOtp('ceOtpRow'); focusOtp('ceOtpRow', 0); }
+    } finally {
+      setButton(button, false, t('verifyEmail'));
+    }
   }
 
   async function renderStats(root, seq) {
@@ -1514,6 +2062,8 @@
       $$('[data-auth-tab]').forEach((b) => b.classList.toggle('is-active', b === authTab));
       $('#loginForm').style.display = which === 'login' ? 'grid' : 'none';
       $('#registerForm').style.display = which === 'register' ? 'grid' : 'none';
+      clearErrors();
+      if (which === 'register') showRegStep(regState.step || 1);
       return;
     }
 
@@ -1521,26 +2071,60 @@
     if (!el) return;
     const action = el.dataset.action;
 
+    if (action === 'toggle-lang') {
+      authLang = authLang === 'hi' ? 'en' : 'hi';
+      localStorage.setItem('rp_lang', authLang);
+      applyAuthLang();
+      const active = $('[data-auth-tab].is-active');
+      if (active && active.dataset.authTab === 'register') showRegStep(regState.step || 1);
+      return;
+    }
     if (action === 'go') { closeSheet(); navigate(el.dataset.to); return; }
     if (action === 'back') { if (history.length > 1) history.back(); else navigate('home'); return; }
     if (action === 'retry') { route(); return; }
     if (action === 'logout') { confirmSheet('Log out?', 'You will need your phone number and password to sign in again.', 'Log out', () => logout()); return; }
     if (action === 'forgot') { openForgot(); return; }
-    if (action === 'send-otp') { sendRegisterOtp(); return; }
-    if (action === 'fp-send') {
-      const phone = String(($('#fpPhone') || {}).value || '').trim();
-      if (phone.length < 10) { toast('Enter your 10-digit phone number.', 'error'); return; }
-      try { const r = await request('/api/forgot-password', { method: 'POST', auth: false, body: { phone } }); toast(r.otp_debug ? `OTP sent. Debug code: ${r.otp_debug}` : (r.message || 'OTP sent.')); } catch (err) { toast(err.message, 'error'); }
+    if (action === 'reg-send' || action === 'reg-resend') { await sendRegisterCode(el); return; }
+    if (action === 'reg-back') { setError('regError2', ''); showRegStep(1); return; }
+    if (action === 'fp-send') { await sendForgotCode(el); return; }
+    if (action === 'fp-verify') { await verifyForgotCode(el); return; }
+    if (action === 'fp-resend') {
+      const email = forgotState.email;
+      setError('fpError2', '');
+      setButton(el, true, t('sending'));
+      try {
+        const r = await request('/api/forgot-password', {
+          method: 'POST', auth: false,
+          body: { phone: forgotState.phone || undefined, username: forgotState.username || undefined, email },
+        });
+        clearOtp('fpOtpRow');
+        focusOtp('fpOtpRow', 0);
+        beginCooldown(el, r.resend_after_seconds || 60, t('resend'));
+        toast(t('resetSent'));
+      } catch (err) {
+        setError('fpError2', err.message);
+        const wait = err.data && err.data.retry_after_seconds;
+        if (wait) beginCooldown(el, wait, t('resend'));
+        else setButton(el, false, t('resend'));
+      }
       return;
     }
-    if (action === 'fp-reset') {
-      const phone = String(($('#fpPhone') || {}).value || '').trim();
-      const otp = String(($('#fpOtp') || {}).value || '').trim();
-      const np = String(($('#fpPass') || {}).value || '');
-      if (!phone || !otp || np.length < 6) { toast('Fill phone, OTP and a new password of 6+ characters.', 'error'); return; }
-      try { const r = await request('/api/reset-password', { method: 'POST', auth: false, body: { phone, otp, new_password: np } }); closeSheet(); toast(r.message || 'Password reset.'); } catch (err) { toast(err.message, 'error'); }
+    if (action === 'fp-back') {
+      if (forgotState && forgotState.step === 3) forgotState.step = 2; else if (forgotState) forgotState.step = 1;
+      renderForgotSheet();
       return;
     }
+    if (action === 'fp-reset') { await resetForgotPassword(el); return; }
+    if (action === 'profile-email') { openChangeEmailSheet(); return; }
+    if (action === 'add-email-send') { await sendAddEmailCode(el); return; }
+    if (action === 'add-email-resend') { await resendAddEmailCode(el); return; }
+    if (action === 'add-email-verify') { await verifyAddEmail(el); return; }
+    if (action === 'add-email-back') { emailFlow.step = 1; refreshAddEmail(); return; }
+    if (action === 'add-email-later') { navigate('home'); return; }
+    if (action === 'change-email-send') { await sendChangeEmailCode(el); return; }
+    if (action === 'change-email-resend') { await resendChangeEmailCode(el); return; }
+    if (action === 'change-email-verify') { await verifyChangeEmail(el); return; }
+    if (action === 'change-email-back') { emailFlow.step = 1; renderChangeEmailSheet(); return; }
     if (action === 'open-game') { navigate('game/' + el.dataset.id); return; }
     if (action === 'game-tab') {
       if (!gState || gState.tab === el.dataset.tab) return;
@@ -1613,6 +2197,36 @@
     if (action === 'change-password') { await changePassword(); return; }
   });
 
+  document.addEventListener('input', (e) => {
+    const box = e.target.closest('.otp-box');
+    if (!box) return;
+    const row = box.closest('.otp-row');
+    const digits = box.value.replace(/\D/g, '');
+    if (digits.length > 1) { fillOtp(row.id, digits); return; }
+    box.value = digits.slice(-1);
+    if (box.value) {
+      const boxes = $$('.otp-box', row);
+      const i = boxes.indexOf(box);
+      if (i >= 0 && i < boxes.length - 1) boxes[i + 1].focus({ preventScroll: true });
+    }
+  });
+  document.addEventListener('paste', (e) => {
+    const box = e.target.closest('.otp-box');
+    if (!box) return;
+    e.preventDefault();
+    const text = (e.clipboardData || window.clipboardData).getData('text');
+    fillOtp(box.closest('.otp-row').id, text);
+  });
+  document.addEventListener('keydown', (e) => {
+    const box = e.target.closest('.otp-box');
+    if (!box) return;
+    if (e.key === 'Backspace' && !box.value) {
+      const boxes = $$('.otp-box', box.closest('.otp-row'));
+      const i = boxes.indexOf(box);
+      if (i > 0) boxes[i - 1].focus({ preventScroll: true });
+    }
+  });
+
   document.addEventListener('submit', (e) => {
     const form = e.target.closest('form[data-form]');
     if (!form) return;
@@ -1663,6 +2277,7 @@
         const merged = { ...user, ...p, wallet_balance: p.wallet_balance };
         setSession(token, merged);
         if (p.must_change_password) navigate('page/change-password');
+        else if (p.must_add_email && !p.allow_email_skip) navigate('page/add-email');
       } catch { /* session problems are handled by request() */ }
     })();
   } else {

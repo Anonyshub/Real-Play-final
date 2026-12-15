@@ -17,7 +17,7 @@ const assert = require('assert');
 const path = require('path');
 
 process.env.DATA_BACKEND = 'memory';
-process.env.OTP_DEBUG = 'true';
+process.env.EMAIL_TRANSPORT = 'test';
 process.env.JWT_SECRET = 'phase1-test-secret';
 // Legacy deposit tests exercise the manual flow, so enable the flag here.
 process.env.MANUAL_DEPOSITS = 'true';
@@ -26,6 +26,7 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 
 const { app, repo } = require(path.resolve(__dirname, '..', 'backend', 'app-firestore.js'));
+const mail = require(path.resolve(__dirname, '..', 'backend', 'email.js'));
 
 let server;
 let port;
@@ -72,14 +73,28 @@ function request(method, urlPath, body, token) {
 const get = (p, token) => request('GET', p, undefined, token);
 const post = (p, b, token) => request('POST', p, b, token);
 
+function testEmail(phone) {
+  return 'u' + phone + '@example.com';
+}
+function latestCode(address) {
+  const msg = [...mail.getEmailOutbox()].reverse().find((m) => m.to === address);
+  assert.ok(msg, 'verification email expected for ' + address);
+  const m = /(\d{6})/.exec(msg.text || '');
+  assert.ok(m, '6-digit code expected in email');
+  return m[1];
+}
+
 async function newUser(phone, referralCode) {
-  const otp = await post('/api/send-otp', { phone, purpose: 'register' });
-  assert.ok(otp.body.otp_debug, 'otp_debug expected in test mode');
+  const address = testEmail(phone);
+  const username = 'u' + phone.slice(-4);
+  const sent = await post('/api/send-otp', { email: address, phone, username, purpose: 'register' });
+  assert.ok(sent.body.success, 'send-otp expected: ' + JSON.stringify(sent.body));
   const reg = await post('/api/register', {
     phone,
-    username: 'u' + phone.slice(-4),
+    username,
+    email: address,
     password: 'secret123',
-    otp: otp.body.otp_debug,
+    otp: latestCode(address),
     referral_code: referralCode,
   });
   assert.ok(reg.body.token, 'register token expected: ' + JSON.stringify(reg.body));
@@ -171,7 +186,7 @@ async function uidOf(phone) {
 
     t('duplicate phone registration is rejected by the index document', async () => {
       await assert.rejects(
-        () => repo.register({ phone: '9111100001', username: 'dup', passwordHash: 'x' }),
+        () => repo.register({ phone: '9111100001', username: 'dup', email: 'dup-user@example.com', passwordHash: 'x' }),
         (e) => e.code === 'PHONE_EXISTS' && e.status === 409
       );
       const idx = await repo.db.get('phoneIndex', '9111100001');

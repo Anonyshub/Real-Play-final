@@ -14,6 +14,7 @@ const crypto = require('crypto');
 const { createRepo, RepoError } = require('./db');
 const { can, isOwner, ADMIN_EDITABLE_SETTINGS } = require('./permissions');
 const push = require('./push');
+const email = require('./email');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -21,12 +22,13 @@ const NODE_ENV = process.env.NODE_ENV || 'development';
 // No hardcoded fallback: an unset JWT_SECRET gets a random per-process value
 // (tokens then reset on restart). Production refuses to boot without a real one.
 const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
-const OTP_DEBUG = String(process.env.OTP_DEBUG || '').toLowerCase() === 'true';
 const USER_TOKEN_TTL = process.env.USER_TOKEN_TTL || '7d';
 const ADMIN_TOKEN_TTL = process.env.ADMIN_TOKEN_TTL || '12h';
 // Manual UPI/screenshot/UTR deposits are off unless explicitly enabled.
 // Razorpay (or another verification provider) will replace this flow later.
 const MANUAL_DEPOSITS = /^(1|true|yes|on)$/i.test(String(process.env.MANUAL_DEPOSITS || ''));
+const ALLOW_EMAIL_SKIP = /^(1|true|yes|on)$/i.test(String(process.env.ALLOW_EMAIL_SKIP || ''));
+const OTP_RESEND_SECONDS = Math.max(0, Number(process.env.OTP_RESEND_SECONDS == null ? 60 : process.env.OTP_RESEND_SECONDS));
 
 const APP_VERSIONS = {
   user: { versionCode: 6, versionName: '1.4', apkFile: 'RealPlay-User.apk', packageId: 'com.realplay.user' },
@@ -246,13 +248,73 @@ function optionalUserId(req) {
 }
 
 function fail(res, e) {
-  if (e instanceof RepoError) return res.status(e.status).json({ error: e.message, code: e.code });
+  if (e instanceof RepoError) {
+    const payload = { error: e.message, code: e.code };
+    if (e.extra) Object.assign(payload, e.extra);
+    return res.status(e.status).json(payload);
+  }
+  if (e instanceof email.EmailError) {
+    return res.status(e.status || 502).json({ error: e.message, code: e.code });
+  }
   console.error('[ERROR]', e && e.message);
   return res.status(500).json({ error: 'Database error' });
 }
 const h = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => fail(res, e));
 
-const genOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
+const genOTP = () => String(crypto.randomInt(100000, 1000000));
+const INDIAN_MOBILE = /^[6-9]\d{9}$/;
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function signUserToken(user) {
+  return jwt.sign({
+    id: user.id, phone: user.phone, role: 'user', tv: Number(user.tokenVersion || 0),
+  }, JWT_SECRET, { expiresIn: USER_TOKEN_TTL });
+}
+
+function publicUser(user) {
+  return {
+    id: user.id,
+    phone: user.phone,
+    username: user.username,
+    email: user.email || null,
+    email_verified: !!user.emailVerifiedAt,
+    must_add_email: !user.email || !user.emailVerifiedAt,
+    email_verified_at: user.emailVerifiedAt ? new Date(user.emailVerifiedAt).toISOString() : null,
+    wallet_balance: Number(user.walletBalance || 0),
+    referral_code: user.referralCode || null,
+    must_change_password: !!user.mustChangePassword,
+    status: user.status === 'locked' ? 'locked' : 'active',
+    allow_email_skip: ALLOW_EMAIL_SKIP,
+  };
+}
+
+async function enforceRateLimit(key, limit, windowMs) {
+  const r = await repo.consumeRateLimit(key, limit, windowMs);
+  if (!r.allowed) {
+    throw new RepoError('RATE_LIMITED', 'Too many attempts. Try again later.', 429, {
+      retry_after_seconds: r.retryAfter,
+    });
+  }
+}
+
+// Creates the code, stores only its hash, then emails the plain code. A failed
+// hand-off to the provider revokes the code so the player can retry at once
+// instead of staring at a dead countdown. Nothing here returns or logs the code.
+async function sendEmailOtp({ address, purpose, uid = null }) {
+  const key = email.normalizeEmail(address);
+  const code = genOTP();
+  await repo.issueOtp({ channel: 'email', identifier: key, purpose, code, uid });
+  try {
+    const minutes = Math.max(1, Number(process.env.OTP_TTL_MINUTES || 5));
+    await email.sendEmail(Object.assign({ to: key }, email.otpEmail({ code, minutes })));
+  } catch (e) {
+    await repo.revokeOtp(key, purpose).catch(() => {});
+    throw e;
+  }
+  if (uid) await repo.noteOtpRequest(uid);
+  return { email: key };
+}
+
 
 function generatePassword() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -366,78 +428,211 @@ app.get('/api/games/:id/tournaments', h(async (req, res) => {
 }));
 
 // ---------------------------------------------------------------------- auth
+// Registration is email-first: a code goes to the address, and the account is
+// only written after that code verifies. Errors are explicit here on purpose —
+// a player needs to know whether the phone, username or email is taken.
 app.post('/api/send-otp', h(async (req, res) => {
-  const { phone, purpose } = req.body || {};
-  if (!phone || String(phone).length < 10) return res.json({ error: 'Valid phone required' });
-  const otp = genOTP();
-  const expires = new Date(Date.now() + 5 * 60 * 1000);
-  await repo.sendOtp(String(phone), purpose || 'register', otp, expires);
-  if (OTP_DEBUG) console.log(`[OTP DEBUG] ${purpose || 'register'} for ${phone}: ${otp}`);
-  const payload = { success: true, message: `OTP sent to ${phone}`, expires_at: expires.toISOString() };
-  if (OTP_DEBUG) payload.otp_debug = otp;
-  res.json(payload);
+  const body = req.body || {};
+  const purpose = String(body.purpose || 'register');
+  if (purpose !== 'register') {
+    return res.status(400).json({ error: 'Unsupported verification purpose', code: 'INVALID_PURPOSE' });
+  }
+  const addr = email.normalizeEmail(body.email);
+  if (!email.isValidEmail(addr)) {
+    return res.status(400).json({ error: 'Enter a valid email address', code: 'INVALID_EMAIL' });
+  }
+  const phone = String(body.phone || '').trim();
+  const username = String(body.username || '').trim();
+  if (phone && !INDIAN_MOBILE.test(phone)) {
+    return res.status(400).json({ error: 'Enter a valid 10-digit mobile number', code: 'INVALID_PHONE' });
+  }
+  if (username && (username.length < 3 || username.length > 24)) {
+    return res.status(400).json({ error: 'Username must be 3-24 characters', code: 'INVALID_USERNAME' });
+  }
+  if (await repo.findUserByEmail(addr)) {
+    return res.status(409).json({ error: 'This email is already registered', code: 'EMAIL_EXISTS' });
+  }
+  if (phone && await repo.db.get('phoneIndex', phone)) {
+    return res.status(409).json({ error: 'Phone already registered', code: 'PHONE_EXISTS' });
+  }
+  if (username && await repo.db.get('usernameIndex', username.toLowerCase())) {
+    return res.status(409).json({ error: 'Username already taken', code: 'USERNAME_EXISTS' });
+  }
+  await enforceRateLimit('otp:ip:' + String(req.ip || ''), 60, 60 * 60 * 1000);
+  await sendEmailOtp({ address: addr, purpose: 'register' });
+  res.json({
+    success: true,
+    message: 'We sent a 6-digit code to your email. Check your spam folder too.',
+    resend_after_seconds: OTP_RESEND_SECONDS,
+  });
 }));
 
 app.post('/api/verify-otp', h(async (req, res) => {
-  const { phone, otp, purpose } = req.body || {};
-  const ok = await repo.verifyOtp(String(phone), String(otp), purpose || 'register');
-  if (!ok) return res.json({ error: 'Invalid or expired OTP' });
+  const body = req.body || {};
+  const addr = email.normalizeEmail(body.email);
+  if (!email.isValidEmail(addr)) {
+    return res.status(400).json({ error: 'Enter a valid email address', code: 'INVALID_EMAIL' });
+  }
+  const purpose = String(body.purpose || 'register');
+  if (purpose !== 'register') {
+    return res.status(400).json({ error: 'Unsupported verification purpose', code: 'INVALID_PURPOSE' });
+  }
+  const v = await repo.verifyOtpCode({
+    identifier: addr, purpose, code: String(body.otp || '').trim(),
+  });
+  if (!v.ok) {
+    const message = v.reason === 'expired'
+      ? 'That code has expired. Request a new one.'
+      : v.reason === 'too_many'
+        ? 'Too many wrong attempts. Request a new code.'
+        : 'Invalid code. Check the 6 digits and try again.';
+    return res.status(400).json({ error: message, code: 'OTP_INVALID', attempts_left: v.attemptsLeft });
+  }
   res.json({ success: true, verified: true });
 }));
 
 app.post('/api/register', h(async (req, res) => {
-  const { phone, username, password, referral_code, otp } = req.body || {};
-  if (!phone || !password) return res.json({ error: 'phone/password required' });
-  if (!otp) return res.json({ error: 'OTP required. Call /api/send-otp first.' });
+  const body = req.body || {};
+  const phone = String(body.phone || '').trim();
+  const username = String(body.username || '').trim();
+  const addr = email.normalizeEmail(body.email);
+  const password = String(body.password || '');
+  const otp = String(body.otp || '').trim();
 
-  const valid = await repo.verifyOtp(String(phone), String(otp), 'register');
-  if (!valid) return res.json({ error: 'Invalid or expired OTP. Request new OTP.' });
+  if (!INDIAN_MOBILE.test(phone)) {
+    return res.status(400).json({ error: 'Enter a valid 10-digit mobile number', code: 'INVALID_PHONE' });
+  }
+  if (username.length < 3 || username.length > 24) {
+    return res.status(400).json({ error: 'Username must be 3-24 characters', code: 'INVALID_USERNAME' });
+  }
+  if (!email.isValidEmail(addr)) {
+    return res.status(400).json({ error: 'Enter a valid email address', code: 'INVALID_EMAIL' });
+  }
+  if (password.length < 8) {
+    return res.status(400).json({ error: 'Password must be at least 8 characters', code: 'WEAK_PASSWORD' });
+  }
+  if (!otp) return res.status(400).json({ error: 'Enter the 6-digit code sent to your email.', code: 'OTP_REQUIRED' });
+  if (await repo.findUserByEmail(addr)) {
+    return res.status(409).json({ error: 'This email is already registered', code: 'EMAIL_EXISTS' });
+  }
+
+  const v = await repo.verifyOtpCode({ identifier: addr, purpose: 'register', code: otp });
+  if (!v.ok) {
+    const message = v.reason === 'expired'
+      ? 'That code has expired. Request a new one.'
+      : v.reason === 'too_many'
+        ? 'Too many wrong attempts. Request a new code.'
+        : 'Invalid code. Check the 6 digits and try again.';
+    return res.status(400).json({ error: message, code: 'OTP_INVALID', attempts_left: v.attemptsLeft });
+  }
 
   try {
     const created = await repo.register({
-      phone: String(phone),
+      phone,
       username,
+      email: addr,
+      emailVerifiedAt: new Date(),
       passwordHash: bcrypt.hashSync(password, 8),
-      referralCode: referral_code || null,
+      referralCode: body.referral_code || null,
+      otpRequestedAt: v.sentAt,
+      otpRequestCount: v.requestCount,
     });
-    const token = jwt.sign({ id: created.uid, phone, role: 'user', tv: 0 }, JWT_SECRET, { expiresIn: USER_TOKEN_TTL });
-    res.json({
-      token,
-      user: {
-        id: created.uid,
-        phone,
-        referral_code: created.referralCode,
-        wallet_balance: created.walletBalance,
-      },
-    });
+    const user = await repo.findUserById(created.uid);
+    res.json({ token: signUserToken(user), user: publicUser(user) });
   } catch (e) {
-    if (e instanceof RepoError && e.code === 'PHONE_EXISTS') return res.status(409).json({ error: 'Phone already exists' });
+    if (e instanceof RepoError && e.code === 'PHONE_EXISTS') {
+      return res.status(409).json({ error: 'Phone already registered', code: 'PHONE_EXISTS' });
+    }
+    if (e instanceof RepoError && e.code === 'EMAIL_EXISTS') {
+      return res.status(409).json({ error: 'This email is already registered', code: 'EMAIL_EXISTS' });
+    }
+    if (e instanceof RepoError && e.code === 'USERNAME_EXISTS') {
+      return res.status(409).json({ error: 'Username already taken', code: 'USERNAME_EXISTS' });
+    }
     throw e;
   }
 }));
 
+// Neutral by design: the response never says whether the phone exists, whether
+// it has an email, or whether the supplied email matches. The real work only
+// happens when every detail lines up, and even then the wording is identical.
 app.post('/api/forgot-password', h(async (req, res) => {
-  const { phone } = req.body || {};
-  const user = await repo.findUserByPhone(String(phone));
-  if (!user) return res.json({ error: 'Phone not registered' });
-  const otp = genOTP();
-  await repo.sendOtp(String(phone), 'reset', otp, new Date(Date.now() + 5 * 60 * 1000));
-  if (OTP_DEBUG) console.log(`[OTP DEBUG] reset for ${phone}: ${otp}`);
-  const payload = { success: true, message: 'OTP sent for password reset' };
-  if (OTP_DEBUG) payload.otp_debug = otp;
-  res.json(payload);
+  const started = Date.now();
+  const body = req.body || {};
+  const addr = email.normalizeEmail(body.email);
+  const phone = String(body.phone || '').trim();
+  const username = String(body.username || '').trim();
+  const neutral = {
+    success: true,
+    message: 'If those details match an account, we sent a code to its email. Check your spam folder. If you no longer have access to that email, contact support to reset your password.',
+  };
+  const finish = async () => {
+    await sleep(Math.max(0, 650 - (Date.now() - started)));
+    return res.json(neutral);
+  };
+  if (!email.isValidEmail(addr) || (!phone && !username)) return finish();
+  if (phone && !INDIAN_MOBILE.test(phone)) return finish();
+
+  await enforceRateLimit('forgot:ip:' + String(req.ip || ''), 10, 60 * 60 * 1000);
+  await enforceRateLimit(phone ? 'forgot:phone:' + phone : 'forgot:user:' + username.toLowerCase(), 5, 60 * 60 * 1000);
+  await enforceRateLimit('forgot:email:' + addr, 5, 60 * 60 * 1000);
+
+  const user = phone ? await repo.findUserByPhone(phone) : await repo.findUserByUsername(username);
+  const matches = !!user && email.normalizeEmail(user.email) === addr;
+  if (matches && user.status === 'locked') {
+    return res.status(403).json({ error: 'This account is locked. Contact support.', code: 'ACCOUNT_LOCKED' });
+  }
+  if (matches && user.emailVerifiedAt) {
+    await sendEmailOtp({ address: addr, purpose: 'reset', uid: user.id });
+  }
+  return finish();
+}));
+
+// Proves ownership of the inbox and hands back a single-use reset token. The
+// token is stored only as a hash; the response is the one and only time it is
+// visible.
+app.post('/api/verify-reset-otp', h(async (req, res) => {
+  const body = req.body || {};
+  const addr = email.normalizeEmail(body.email);
+  const phone = String(body.phone || '').trim();
+  const username = String(body.username || '').trim();
+  const generic = { error: 'Invalid or expired code. Request a new one.', code: 'OTP_INVALID' };
+  if (!email.isValidEmail(addr) || (!phone && !username)) return res.status(400).json(generic);
+  const user = phone ? await repo.findUserByPhone(phone) : await repo.findUserByUsername(username);
+  if (!user || !user.emailVerifiedAt || email.normalizeEmail(user.email) !== addr) {
+    return res.status(400).json(generic);
+  }
+  if (user.status === 'locked') {
+    return res.status(403).json({ error: 'This account is locked. Contact support.', code: 'ACCOUNT_LOCKED' });
+  }
+  const v = await repo.verifyOtpCode({
+    identifier: addr, purpose: 'reset', code: String(body.otp || '').trim(), uid: user.id,
+  });
+  if (!v.ok) {
+    return res.status(400).json(v.reason === 'too_many'
+      ? { error: 'Too many wrong attempts. Request a new code.', code: 'OTP_INVALID' }
+      : generic);
+  }
+  const reset = await repo.createResetToken(user.id);
+  res.json({ success: true, reset_token: reset.token, expires_at: reset.expiresAt.toISOString() });
 }));
 
 app.post('/api/reset-password', h(async (req, res) => {
-  const { phone, otp, new_password } = req.body || {};
-  if (!phone || !otp || !new_password) return res.json({ error: 'phone, otp, new_password required' });
-  const ok = await repo.verifyOtp(String(phone), String(otp), 'reset');
-  if (!ok) return res.json({ error: 'Invalid or expired OTP' });
-  const user = await repo.findUserByPhone(String(phone));
-  if (!user) return res.json({ error: 'Phone not registered' });
-  await repo.setPassword(user.id, bcrypt.hashSync(new_password, 8));
-  res.json({ success: true, message: 'Password reset successful. Login now.' });
+  const body = req.body || {};
+  const resetToken = String(body.reset_token || body.token || '');
+  const newPassword = String(body.new_password || '');
+  if (!resetToken) return res.status(400).json({ error: 'Reset token required', code: 'RESET_TOKEN_REQUIRED' });
+  if (newPassword.length < 8) {
+    return res.status(400).json({ error: 'Password must be at least 8 characters', code: 'WEAK_PASSWORD' });
+  }
+  const r = await repo.resetPasswordWithToken(resetToken, bcrypt.hashSync(newPassword, 8));
+  if (r.email) {
+    email.sendEmail(Object.assign({ to: r.email }, email.passwordChangedEmail()))
+      .catch((e) => console.error('[EMAIL] password notice failed:', e.message));
+  }
+  res.json({ success: true, message: 'Password reset. Log in with your new password.' });
 }));
+
 
 app.post('/api/login', h(async (req, res) => {
   const { phone, password } = req.body || {};
@@ -456,16 +651,7 @@ app.post('/api/login', h(async (req, res) => {
   try { await repo.recordUserLogin(user.id); } catch (e) { console.error('[LOGIN] lastLogin update failed:', e.message); }
   res.json({
     token,
-    user: {
-      id: user.id,
-      phone: user.phone,
-      username: user.username,
-      email: user.email || null,
-      wallet_balance: Number(user.walletBalance || 0),
-      referral_code: user.referralCode,
-      must_change_password: !!user.mustChangePassword,
-      status: user.status === 'locked' ? 'locked' : 'active',
-    },
+    user: publicUser(user),
   });
 }));
 
@@ -566,14 +752,128 @@ app.post('/api/my/change-password', auth, h(async (req, res) => {
   }
   await repo.setPassword(user.id, bcrypt.hashSync(String(new_password), 8), { mustChange: false, changedBy: 'self' });
   const fresh = await repo.findUserById(user.id);
+  if (fresh.email && fresh.emailVerifiedAt) {
+    email.sendEmail(Object.assign({ to: fresh.email }, email.passwordChangedEmail()))
+      .catch((e) => console.error('[EMAIL] password notice failed:', e.message));
+  }
   const token = jwt.sign({
     id: user.id, phone: fresh.phone, role: 'user', tv: Number(fresh.tokenVersion || 0),
   }, JWT_SECRET, { expiresIn: USER_TOKEN_TTL });
   res.json({ success: true, token, message: 'Password changed' });
 }));
 
+// ------------------------------------------------------- email for signed-in users
+// Existing players without an email are walked through this after login. The
+// OTP is bound to the signed-in uid, so a code issued for one player cannot be
+// replayed by another.
+app.post('/api/my/email/request-otp', auth, h(async (req, res) => {
+  const user = req.userDoc;
+  const addr = email.normalizeEmail((req.body || {}).email);
+  if (!email.isValidEmail(addr)) {
+    return res.status(400).json({ error: 'Enter a valid email address', code: 'INVALID_EMAIL' });
+  }
+  if (user.emailVerifiedAt) {
+    return res.status(409).json({ error: 'Your email is already verified. Use Change email instead.', code: 'EMAIL_ALREADY_VERIFIED' });
+  }
+  const existing = await repo.db.get('emailIndex', addr);
+  if (existing && String(existing.uid) !== String(user.id)) {
+    return res.status(409).json({ error: 'This email is already registered', code: 'EMAIL_EXISTS' });
+  }
+  await enforceRateLimit('add-email:uid:' + String(user.id), 10, 60 * 60 * 1000);
+  await enforceRateLimit('add-email:ip:' + String(req.ip || ''), 20, 60 * 60 * 1000);
+  await sendEmailOtp({ address: addr, purpose: 'add_email', uid: user.id });
+  res.json({
+    success: true,
+    message: 'We sent a 6-digit code to your email. Check your spam folder too.',
+    resend_after_seconds: OTP_RESEND_SECONDS,
+  });
+}));
+
+app.post('/api/my/email/verify', auth, h(async (req, res) => {
+  const user = req.userDoc;
+  const addr = email.normalizeEmail((req.body || {}).email);
+  if (!email.isValidEmail(addr)) {
+    return res.status(400).json({ error: 'Enter a valid email address', code: 'INVALID_EMAIL' });
+  }
+  const v = await repo.verifyOtpCode({
+    identifier: addr, purpose: 'add_email', code: String((req.body || {}).code || '').trim(), uid: user.id,
+  });
+  if (!v.ok) {
+    const message = v.reason === 'expired'
+      ? 'That code has expired. Request a new one.'
+      : v.reason === 'too_many'
+        ? 'Too many wrong attempts. Request a new code.'
+        : 'Invalid code. Check the 6 digits and try again.';
+    return res.status(400).json({ error: message, code: 'OTP_INVALID', attempts_left: v.attemptsLeft });
+  }
+  await repo.addVerifiedEmail(user.id, addr);
+  const fresh = await repo.findUserById(user.id);
+  res.json({ success: true, user: publicUser(fresh) });
+}));
+
+// Changing an email needs the current password as well as the new inbox.
+app.post('/api/my/email/change/request-otp', auth, h(async (req, res) => {
+  const user = req.userDoc;
+  const body = req.body || {};
+  const addr = email.normalizeEmail(body.new_email || body.email);
+  if (!user.passwordHash || !bcrypt.compareSync(String(body.current_password || ''), user.passwordHash)) {
+    return res.status(400).json({ error: 'Current password is incorrect', code: 'WRONG_PASSWORD' });
+  }
+  if (!email.isValidEmail(addr)) {
+    return res.status(400).json({ error: 'Enter a valid email address', code: 'INVALID_EMAIL' });
+  }
+  const current = email.normalizeEmail(user.email);
+  if (current && current === addr) {
+    return res.status(400).json({
+      error: user.emailVerifiedAt ? 'That is already your email address.' : 'Verify this email with Add email instead.',
+      code: user.emailVerifiedAt ? 'EMAIL_UNCHANGED' : 'USE_ADD_EMAIL',
+    });
+  }
+  const existing = await repo.db.get('emailIndex', addr);
+  if (existing && String(existing.uid) !== String(user.id)) {
+    return res.status(409).json({ error: 'This email is already registered', code: 'EMAIL_EXISTS' });
+  }
+  await enforceRateLimit('change-email:uid:' + String(user.id), 10, 60 * 60 * 1000);
+  await enforceRateLimit('change-email:ip:' + String(req.ip || ''), 20, 60 * 60 * 1000);
+  await sendEmailOtp({ address: addr, purpose: 'change_email', uid: user.id });
+  res.json({
+    success: true,
+    message: 'We sent a 6-digit code to your new email. Check your spam folder too.',
+    resend_after_seconds: OTP_RESEND_SECONDS,
+  });
+}));
+
+app.post('/api/my/email/change/verify', auth, h(async (req, res) => {
+  const user = req.userDoc;
+  const body = req.body || {};
+  const addr = email.normalizeEmail(body.new_email || body.email);
+  if (!email.isValidEmail(addr)) {
+    return res.status(400).json({ error: 'Enter a valid email address', code: 'INVALID_EMAIL' });
+  }
+  const v = await repo.verifyOtpCode({
+    identifier: addr, purpose: 'change_email', code: String(body.code || '').trim(), uid: user.id,
+  });
+  if (!v.ok) {
+    const message = v.reason === 'expired'
+      ? 'That code has expired. Request a new one.'
+      : v.reason === 'too_many'
+        ? 'Too many wrong attempts. Request a new code.'
+        : 'Invalid code. Check the 6 digits and try again.';
+    return res.status(400).json({ error: message, code: 'OTP_INVALID', attempts_left: v.attemptsLeft });
+  }
+  const r = await repo.changeVerifiedEmail(user.id, addr);
+  if (r.oldEmail) {
+    await email.sendEmail(Object.assign({ to: r.oldEmail }, email.emailChangedEmail({ newEmail: r.newEmail })))
+      .catch((e) => console.error('[EMAIL] email-change notice failed:', e.message));
+  }
+  const fresh = await repo.findUserById(user.id);
+  res.json({ success: true, token: signUserToken(fresh), user: publicUser(fresh) });
+}));
+
 app.get('/api/my/profile', auth, h(async (req, res) => {
-  res.json(repo.userDto(req.userDoc));
+  const dto = repo.userDto(req.userDoc);
+  dto.allow_email_skip = ALLOW_EMAIL_SKIP;
+  res.json(dto);
 }));
 
 // ------------------------------------------------------------------ admins
@@ -1019,6 +1319,10 @@ app.post('/api/admin/users/:id/reset-password', adminAuth, requirePerm('resetUse
   const user = await repo.findUserById(req.params.id);
   if (!user) return res.status(404).json({ error: 'User not found' });
   await repo.setPassword(user.id, bcrypt.hashSync(password, 8), { mustChange: true, changedBy: req.admin.username });
+  if (user.email && user.emailVerifiedAt) {
+    email.sendEmail(Object.assign({ to: user.email }, email.passwordChangedEmail()))
+      .catch((e) => console.error('[EMAIL] password notice failed:', e.message));
+  }
   await repo.audit(req.admin.username, 'reset_user_password', 'user', user.id, { username: user.username });
   res.json({ success: true, password, message: 'Share this with the player; tell them to change it' });
 }));

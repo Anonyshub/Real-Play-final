@@ -7,7 +7,7 @@ const assert = require('assert');
 const path = require('path');
 
 process.env.DATA_BACKEND = 'memory';
-process.env.OTP_DEBUG = 'true';
+process.env.EMAIL_TRANSPORT = 'test';
 process.env.JWT_SECRET = 'phase2-test-secret';
 process.env.MANUAL_DEPOSITS = 'true';
 process.env.PUSH_ENABLED = 'false';
@@ -16,6 +16,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 
 const { app, repo } = require(path.resolve(__dirname, '..', 'backend', 'app-firestore.js'));
+const mail = require(path.resolve(__dirname, '..', 'backend', 'email.js'));
 const { Repo, effectiveStatus } = require(path.resolve(__dirname, '..', 'backend', 'db', 'repo.js'));
 
 let server;
@@ -66,9 +67,16 @@ const put = (p, b, token) => request('PUT', p, b, token);
 const del = (p, token) => request('DELETE', p, undefined, token);
 
 async function newUser(phone) {
-  const otp = await post('/api/send-otp', { phone, purpose: 'register' });
+  const address = 'u' + phone + '@example.com';
+  const sent = await post('/api/send-otp', { email: address, phone, username: 'u' + phone.slice(-4), purpose: 'register' });
+  assert.ok(sent.body.success, 'send-otp expected: ' + JSON.stringify(sent.body));
+  const msg = [...mail.getEmailOutbox()].reverse().find((m) => m.to === address);
+  assert.ok(msg, 'verification email expected');
+  const match = /(\d{6})/.exec(msg.text || '');
+  assert.ok(match, '6-digit code expected in email');
+  const code = match[1];
   const reg = await post('/api/register', {
-    phone, username: 'u' + phone.slice(-4), password: 'secret123', otp: otp.body.otp_debug,
+    phone, username: 'u' + phone.slice(-4), email: address, password: 'secret123', otp: code,
   });
   assert.ok(reg.body.token, 'register token expected: ' + JSON.stringify(reg.body));
   return reg.body;

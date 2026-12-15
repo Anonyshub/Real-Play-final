@@ -253,13 +253,13 @@
       <div id="tab-users" style="display:none">
         <div class="section-head">
           <div><h3>Players</h3><p>Wallet, results and bans. Phone numbers stay inside the console.</p></div>
-          <div class="row"><input id="userSearch" class="input" style="width:220px" placeholder="Search phone or username" oninput="searchUsers()"><button onclick="loadUsers()" class="btn btn-ghost">Search</button></div>
+          <div class="row"><input id="userSearch" class="input" style="width:240px" placeholder="Search phone, username or email" oninput="searchUsers()"><button onclick="loadUsers()" class="btn btn-ghost">Search</button></div>
         </div>
         <div class="card card--flush">
           <div class="table-wrap">
             <table class="table">
-              <thead><tr><th>Player</th><th>Phone</th><th>Wallet</th><th>Record</th><th>Joined</th><th>Actions</th></tr></thead>
-              <tbody id="userRows"><tr><td colspan="6" class="empty-cell">Loading…</td></tr></tbody>
+              <thead><tr><th>Player</th><th>Phone</th><th>Email</th><th>Wallet</th><th>Record</th><th>Joined</th><th>Actions</th></tr></thead>
+              <tbody id="userRows"><tr><td colspan="7" class="empty-cell">Loading…</td></tr></tbody>
             </table>
           </div>
           <div id="userPager"></div>
@@ -1435,6 +1435,7 @@ function renderUsers() {
         (locked ? ' <span class="badge b-cancelled">locked</span>' : u.banned ? ' <span class="badge b-cancelled">banned</span>' : '') +
       '</div><div class="sub mono">#' + esc(String(u.id).slice(-8)) + '</div></td>' +
       '<td class="mono">' + esc(u.phone) + '</td>' +
+      '<td class="mono" title="Masked in lists">' + esc(u.email || '—') + '</td>' +
       '<td class="money mono">' + money(u.wallet_balance) + '</td>' +
       '<td class="muted">' + Number(u.total_kills || 0) + ' kills · ' + money(u.total_winnings || 0) + '</td>' +
       '<td class="muted">' + esc(fmt(u.created_at)) + '</td>' +
@@ -1444,7 +1445,7 @@ function renderUsers() {
         ? '<button class="btn btn-ghost btn-sm" onclick="unbanUser(\'' + esc(u.id) + '\')">Unban</button>'
         : '<button class="btn btn-danger btn-sm" onclick="banUser(\'' + esc(u.id) + '\')">Ban</button>') +
       '</div></td></tr>';
-  }).join('') : '<tr><td colspan="6" class="empty-cell">No players match this search.</td></tr>';
+  }).join('') : '<tr><td colspan="7" class="empty-cell">No players match this search.</td></tr>';
   document.getElementById('userPager').innerHTML = pagerHtml('users', s.page, s.total);
 }
 let playerState = null;
@@ -1486,7 +1487,8 @@ function renderPlayer() {
         '<dl class="player-kv">' +
           '<dt>Username</dt><dd>' + esc(u.username || '—') + '</dd>' +
           '<dt>Phone</dt><dd class="mono">' + esc(u.phone || '—') + '</dd>' +
-          '<dt>Email</dt><dd>' + esc(u.email || '—') + '</dd>' +
+          '<dt>Email</dt><dd>' + esc(u.email || '—') + (u.email ? ' <span class="badge ' + (u.email_verified ? 'b-ongoing' : 'b-cancelled') + '">' + (u.email_verified ? 'verified' : 'not verified') + '</span>' : ' <span class="badge b-cancelled">missing</span>') + '</dd>' +
+          '<dt>Last OTP</dt><dd>' + esc(fmt(u.otp_last_request_at)) + ' · ' + Number(u.otp_request_count || 0) + ' request(s)</dd>' +
           '<dt>Wallet</dt><dd class="money">' + money(u.wallet_balance) + '</dd>' +
           '<dt>Matches</dt><dd>' + Number(u.matches_played || 0) + '</dd>' +
           '<dt>Kills</dt><dd>' + Number(u.total_kills || 0) + '</dd>' +
@@ -1511,7 +1513,7 @@ function renderPlayer() {
         '<div class="form-group"><label for="phValue">New value</label><input id="phValue" class="input" autocomplete="off"></div>' +
         '<div class="form-group"><label for="phReason">Reason (required, min 5)</label><input id="phReason" class="input" placeholder="Player contacted support"></div>' +
         '<button class="btn btn-block" onclick="saveIdentity()" id="phSave">Save change</button>' +
-        '<p class="form-hint">Phone and email changes are owner-only by policy. Phone changes sign the player out everywhere.</p>' +
+        '<p class="form-hint">Phone and email changes are owner-only by policy. Phone changes sign the player out everywhere. Email edits mark the inbox unverified until the player verifies it.</p>' +
         '<div class="player-section"><h4>Security</h4>' +
           '<div class="btn-group" style="margin-bottom:8px">' +
             (can('resetUserPassword') ? '<button class="btn btn-ghost btn-sm" onclick="resetUserPassword(false)">Set password</button><button class="btn btn-ghost btn-sm" onclick="resetUserPassword(true)">Generate</button>' : '') +

@@ -100,7 +100,9 @@ check('admin/index.html - no hardcoded default credentials', () => {
 check('user-app/index.html - OTP is not shown through a native dialog', () => {
   const html = readHtml('user-app/index.html');
   if (/alert\s*\(\s*`OTP/.test(html)) throw new Error('OTP still shown via alert()');
-  if (!/regOtpInfo/.test(html)) throw new Error('missing in-page OTP box');
+  if (/otp_debug/.test(html)) throw new Error('OTP debug value still present');
+  if (!/regOtpRow/.test(html)) throw new Error('missing in-page OTP boxes');
+  if (!/autocomplete="one-time-code"/.test(html)) throw new Error('missing one-time-code autocomplete');
 });
 
 console.log('\n' + passed + ' passed, ' + failed + ' failed');

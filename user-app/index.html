@@ -64,34 +64,55 @@
     <div class="auth">
       <div class="auth__brandrow">
         <img class="auth__logo" src="/assets/branding/logo-256.png" alt="Real-Play" width="56" height="56">
-        <div>
+        <div class="auth__brandcopy">
           <div class="auth__brand">REAL<span>-</span>PLAY</div>
-          <p class="auth__sub">Free Fire &amp; BGMI scrims with published prize pools, released rooms and wallet payouts.</p>
+          <p class="auth__sub" data-i18n="tagline">Free Fire &amp; BGMI scrims with published prize pools, released rooms and wallet payouts.</p>
         </div>
+        <button type="button" class="auth__lang" data-action="toggle-lang" aria-label="Switch language">हिंदी</button>
       </div>
       <div class="auth__card">
         <div class="auth__tabs">
-          <button type="button" class="is-active" data-auth-tab="login">Log in</button>
-          <button type="button" data-auth-tab="register">Create account</button>
+          <button type="button" class="is-active" data-auth-tab="login" data-i18n="login">Log in</button>
+          <button type="button" data-auth-tab="register" data-i18n="register">Create account</button>
         </div>
         <form id="loginForm" data-form="login" style="display:grid;gap:12px">
-          <div class="field"><label for="loginPhone">Phone number</label><input class="input" id="loginPhone" name="phone" inputmode="numeric" maxlength="10" autocomplete="tel" placeholder="10-digit mobile number" required></div>
-          <div class="field"><label for="loginPass">Password</label><input class="input" id="loginPass" name="password" type="password" autocomplete="current-password" placeholder="Your password" required></div>
-          <button class="btn btn--primary btn--full" type="submit">Log in</button>
-          <button class="btn btn--ghost btn--full" type="button" data-action="forgot">Forgot password?</button>
+          <div class="field"><label for="loginPhone" data-i18n="phone">Phone number</label><input class="input" id="loginPhone" name="phone" inputmode="numeric" maxlength="10" autocomplete="tel" data-i18n-ph="phonePh" placeholder="10-digit mobile number" required></div>
+          <div class="field"><label for="loginPass" data-i18n="password">Password</label><input class="input" id="loginPass" name="password" type="password" autocomplete="current-password" data-i18n-ph="passwordPh" placeholder="Your password" required></div>
+          <p class="form-error" id="loginError" role="alert" hidden></p>
+          <button class="btn btn--primary btn--full" type="submit" data-i18n="loginBtn">Log in</button>
+          <button class="btn btn--ghost btn--full" type="button" data-action="forgot" data-i18n="forgot">Forgot password?</button>
         </form>
         <form id="registerForm" data-form="register" style="display:none;gap:12px">
-          <div class="field"><label for="regPhone">Phone number</label><input class="input" id="regPhone" name="phone" inputmode="numeric" maxlength="10" autocomplete="tel" placeholder="10-digit mobile number" required></div>
-          <div class="field"><label for="regUser">Username</label><input class="input" id="regUser" name="username" maxlength="20" autocomplete="username" placeholder="Shown on leaderboards" required></div>
-          <div class="field"><label for="regPass">Password</label><input class="input" id="regPass" name="password" type="password" minlength="6" autocomplete="new-password" placeholder="At least 6 characters" required></div>
-          <div class="field"><label for="regRef">Referral code (optional)</label><input class="input" id="regRef" name="referral_code" maxlength="12" placeholder="Friend's referral code"></div>
-          <button class="btn btn--dark btn--full" type="button" data-action="send-otp" style="background:#0B4A7D;border-color:#0B4A7D">Send OTP</button>
-          <div class="otp-info" id="regOtpInfo" role="status"></div>
-          <div class="field"><label for="regOtp">OTP</label><input class="input" id="regOtp" name="otp" inputmode="numeric" maxlength="6" placeholder="6-digit code"></div>
-          <button class="btn btn--primary btn--full" type="submit">Create account</button>
+          <div data-reg-step="1" style="display:grid;gap:12px">
+            <div class="field"><label for="regUser" data-i18n="username">Username</label><input class="input" id="regUser" name="username" maxlength="24" autocomplete="username" data-i18n-ph="usernamePh" placeholder="Shown on leaderboards" required></div>
+            <div class="field"><label for="regPhone" data-i18n="phone">Phone number</label><input class="input" id="regPhone" name="phone" inputmode="numeric" maxlength="10" autocomplete="tel" data-i18n-ph="phonePh" placeholder="10-digit mobile number" required></div>
+            <div class="field"><label for="regEmail" data-i18n="email">Email</label><input class="input" id="regEmail" name="email" type="email" inputmode="email" maxlength="254" autocomplete="email" data-i18n-ph="emailPh" placeholder="you@example.com" required></div>
+            <div class="field"><label for="regPass" data-i18n="password">Password</label><input class="input" id="regPass" name="password" type="password" minlength="8" autocomplete="new-password" data-i18n-ph="regPassPh" placeholder="At least 8 characters" required></div>
+            <div class="field"><label for="regRef" data-i18n="referral">Referral code (optional)</label><input class="input" id="regRef" name="referral_code" maxlength="12" data-i18n-ph="referralPh" placeholder="Friend's referral code"></div>
+            <p class="form-error" id="regError1" role="alert" hidden></p>
+            <button class="btn btn--dark btn--full" type="button" data-action="reg-send" data-i18n="sendCode">Send code to my email</button>
+            <p class="auth__note" data-i18n="regNote">We send a 6-digit code to your email. Your account is created only after the code is verified.</p>
+          </div>
+          <div data-reg-step="2" hidden style="display:grid;gap:12px">
+            <button class="auth__stepback" type="button" data-action="reg-back" aria-label="Back">←</button>
+            <h3 class="auth__stephead" data-i18n="checkEmail">Check your email</h3>
+            <p class="auth__note"><span data-i18n="sentTo">We sent a 6-digit code to</span> <strong id="regEmailEcho"></strong></p>
+            <div class="otp-row" id="regOtpRow" role="group" aria-label="Verification code">
+              <input class="otp-box" inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1">
+              <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 2">
+              <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 3">
+              <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 4">
+              <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 5">
+              <input class="otp-box" inputmode="numeric" maxlength="1" aria-label="Digit 6">
+            </div>
+            <p class="form-error" id="regError2" role="alert" hidden></p>
+            <button class="btn btn--primary btn--full" type="submit" data-i18n="createBtn">Create account</button>
+            <button class="btn btn--ghost btn--full" type="button" data-action="reg-resend" id="regResend" data-i18n="resend">Resend code</button>
+            <p class="auth__note" data-i18n="spam">Didn't see it? Check your spam folder before requesting another code.</p>
+          </div>
         </form>
       </div>
-      <p class="auth__foot">By continuing you agree to fair play. One account per player.</p>
+      <p class="auth__foot" data-i18n="foot">By continuing you agree to fair play. One account per player.</p>
     </div>
   </div>
   <div id="appRoot" hidden></div>
