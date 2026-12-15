@@ -20,6 +20,7 @@ import android.provider.MediaStore;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.JavascriptInterface;
 import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
 import android.webkit.ValueCallback;
@@ -36,6 +37,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -66,6 +68,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_INSTALL_PACKAGES = 1001;
     private static final int REQUEST_FILE_CHOOSER = 1002;
     private static final int REQUEST_CAMERA_PERMISSION = 1003;
+    private static final int REQUEST_NOTIFICATIONS = 1004;
     private static final long WAKE_TIMEOUT_MS = 90000L;
     private static final long WAKE_RETRY_DELAY_MS = 4000L;
 
@@ -79,6 +82,16 @@ public class MainActivity extends Activity {
     private long wakeStartedAt = 0L;
     private int wakeAttempts = 0;
     private final Handler wakeHandler = new Handler(Looper.getMainLooper());
+    private String pendingPushScreen = null;
+    private long lastBackAt = 0L;
+
+    // The page only hands us its JWT. The device token stays in native storage.
+    public class AndroidPush {
+        @JavascriptInterface
+        public void setAuthToken(final String jwt) {
+            runOnUiThread(() -> PushRegistrar.setAuthToken(MainActivity.this, jwt));
+        }
+    }
 
     // JavaScript interface exposed to the WebView for native update operations
     @SuppressLint("JavascriptInterface")
@@ -189,10 +202,21 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(true);
         s.setJavaScriptCanOpenWindowsAutomatically(true);
+        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
         s.setDomStorageEnabled(true);
 
         // Expose JavaScript interface for native update operations
         webView.addJavascriptInterface(new ReallyPlayUpdate(), "ReallyPlayUpdate");
+        webView.addJavascriptInterface(new AndroidPush(), "RPAndroid");
+
+        PushService.ensureChannel(this);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this,
+                    new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);
+        }
+        pendingPushScreen = getIntent() != null ? getIntent().getStringExtra("push_screen") : null;
 
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
@@ -264,11 +288,13 @@ public class MainActivity extends Activity {
                 if (waking) {
                     if (!mainFrameError && url != null && url.startsWith(HOME_URL)) {
                         stopWaking();
+                        dispatchPendingPush();
                     }
                     return;
                 }
                 loadingOverlay.setVisibility(View.GONE);
                 retryButton.setVisibility(View.GONE);
+                dispatchPendingPush();
             }
 
             @TargetApi(Build.VERSION_CODES.M)
@@ -303,8 +329,47 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (webView.canGoBack()) webView.goBack();
-        else super.onBackPressed();
+        if (webView == null) { super.onBackPressed(); return; }
+        webView.evaluateJavascript(
+                "(function(){try{return (window.RPBack&&window.RPBack())||'exit'}catch(e){return 'exit'}})()",
+                value -> {
+                    String result = value == null ? "" : value.replace("\"", "");
+                    if ("handled".equals(result)) return;
+                    String url = webView.getUrl();
+                    if (!isAtRoot(url) && webView.canGoBack()) { webView.goBack(); return; }
+                    long now = System.currentTimeMillis();
+                    if (now - lastBackAt < 2000L) { finish(); }
+                    else {
+                        lastBackAt = now;
+                        Toast.makeText(MainActivity.this, "Press back again to exit", Toast.LENGTH_SHORT).show();
+                    }
+                });
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getStringExtra("push_screen") != null) {
+            pendingPushScreen = intent.getStringExtra("push_screen");
+            dispatchPendingPush();
+        }
+    }
+
+    private boolean isAtRoot(String url) {
+        if (url == null) return true;
+        if (!url.startsWith(HOME_URL)) return false;
+        String hash = "";
+        int h = url.indexOf('#');
+        if (h >= 0) hash = url.substring(h);
+        return hash.isEmpty() || "#home".equals(hash) || "#/home".equals(hash);
+    }
+
+    private void dispatchPendingPush() {
+        if (pendingPushScreen == null || webView == null) return;
+        String screen = pendingPushScreen.replaceAll("[^a-zA-Z0-9_:/.-]", "");
+        pendingPushScreen = null;
+        webView.evaluateJavascript("window.RPOpenPush && window.RPOpenPush('" + screen + "')", null);
     }
 
     private void handleMainFrameError() {

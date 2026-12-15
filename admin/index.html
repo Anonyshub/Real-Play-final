@@ -63,6 +63,7 @@
   <aside class="sidebar" id="sidebar">
     <div class="side-head">
       <div class="logo"><img class="logo-mark" src="/assets/branding/logo-256.png" alt="" width="38" height="38"><div class="logo-text"><h1>Real-Play</h1><p>Match Control</p></div></div>
+      <button class="drawer-x" id="drawerClose" onclick="closeDrawer()" aria-label="Close menu"><svg class="icon"><use href="#i-x"/></svg></button>
     </div>
     <nav class="side-nav" aria-label="Admin sections">
       <div class="nav-group">Overview</div>
@@ -81,17 +82,21 @@
       <div class="nav-group">Site</div>
       <div class="nav-item" data-tab="announcement" onclick="switchTab('announcement')"><svg class="icon"><use href="#i-megaphone"/></svg>Announcement</div>
       <div class="nav-item" data-tab="settings" onclick="switchTab('settings')"><svg class="icon"><use href="#i-settings"/></svg>Settings</div>
+      <div class="nav-group" id="navOwnerGroup" style="display:none">Owner</div>
+      <div class="nav-item is-hidden" id="navAdmins" data-tab="admins" onclick="switchTab('admins')"><svg class="icon"><use href="#i-users"/></svg>Admins</div>
+      <div class="nav-item is-hidden" id="navAudit" data-tab="audit" onclick="switchTab('audit')"><svg class="icon"><use href="#i-clock"/></svg>Audit log</div>
     </nav>
     <div class="side-foot">
       <div class="who" id="sideUser">admin · signed in</div>
       <button onclick="logout()" class="btn btn-ghost btn-sm btn-block"><svg class="icon"><use href="#i-logout"/></svg>Sign out</button>
     </div>
   </aside>
+  <div class="side-overlay" id="sideOverlay" onclick="closeDrawer()" aria-hidden="true"></div>
 
   <div class="main">
     <div class="topbar">
       <div class="row">
-        <button onclick="document.getElementById('sidebar').classList.toggle('open')" id="menuBtn" class="btn btn-ghost btn-sm" aria-label="Menu"><svg class="icon"><use href="#i-menu"/></svg></button>
+        <button onclick="openDrawer()" id="menuBtn" class="btn btn-ghost btn-sm" aria-label="Menu"><svg class="icon"><use href="#i-menu"/></svg></button>
         <h2 id="pageTitle">Dashboard</h2>
       </div>
       <div class="top-actions">
@@ -261,6 +266,39 @@
         </div>
       </div>
 
+      <!-- ADMINS (owner only) -->
+      <div id="tab-admins" style="display:none">
+        <div class="section-head">
+          <div><h3>Admins</h3><p>Owner only. Disabling or deleting an admin signs them out everywhere immediately.</p></div>
+          <div class="row"><button onclick="openAdminModal()" class="btn">Create admin</button><button onclick="disableAllAdmins()" class="btn btn-danger">Disable all others</button></div>
+        </div>
+        <div class="card card--flush">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Admin</th><th>Role</th><th>Status</th><th>Created by</th><th>Last login</th><th>Actions</th></tr></thead>
+              <tbody id="adminRows"><tr><td colspan="6" class="empty-cell">Loading…</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- AUDIT (owner only) -->
+      <div id="tab-audit" style="display:none">
+        <div class="section-head">
+          <div><h3>Audit log</h3><p>Who changed what, with reasons. Passwords are never recorded.</p></div>
+          <div class="row"><input id="auditActor" class="input" style="width:150px" placeholder="Actor"><input id="auditAction" class="input" style="width:180px" placeholder="Action"><button onclick="loadAudit(1)" class="btn btn-ghost">Filter</button></div>
+        </div>
+        <div class="card card--flush">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr></thead>
+              <tbody id="auditRows"><tr><td colspan="5" class="empty-cell">Loading…</td></tr></tbody>
+            </table>
+          </div>
+          <div id="auditPager"></div>
+        </div>
+      </div>
+
       <!-- WITHDRAWALS -->
       <div id="tab-withdraws" style="display:none">
         <div class="section-head"><div><h3>Withdrawal requests</h3><p>Pay manually from the owner UPI, then record the transaction ID. Rejections refund automatically.</p></div><button onclick="loadWithdraws()" class="btn btn-ghost">Reload</button></div>
@@ -360,6 +398,36 @@
   </div>
 </div>
 
+<!-- PLAYER DETAIL -->
+<div id="playerModal" class="modal">
+  <div class="modal-box modal-box--wide">
+    <div class="modal-head"><h3 id="playerTitle">Player details</h3><button class="modal-x" onclick="closePlayerModal()" aria-label="Close">✕</button></div>
+    <div id="playerBody"><div class="empty-cell">Loading…</div></div>
+  </div>
+</div>
+
+<!-- ADMIN CREATE -->
+<div id="adminModal" class="modal">
+  <div class="modal-box">
+    <div class="modal-head"><h3>Create admin</h3><button class="modal-x" onclick="closeAdminModal()" aria-label="Close">✕</button></div>
+    <div class="form-group"><label for="adUsername">Username</label><input id="adUsername" class="input" placeholder="e.g. nightshift" autocomplete="off"></div>
+    <div class="form-group"><label for="adDisplay">Display name</label><input id="adDisplay" class="input" placeholder="Night shift" autocomplete="off"></div>
+    <div class="form-group"><label for="adPassword">Password (min 8)</label><input id="adPassword" class="input" type="text" placeholder="Type or generate" autocomplete="new-password"></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="generateAdminPassword()">Generate</button><button class="btn" onclick="saveAdmin()" id="adSaveBtn">Create</button></div>
+    <p id="adErr" style="color:#FF8A8D;font-size:12px;margin-top:10px;display:none"></p>
+  </div>
+</div>
+
+<!-- ONE-TIME PASSWORD -->
+<div id="pwModal" class="modal">
+  <div class="modal-box">
+    <div class="modal-head"><h3 id="pwTitle">Temporary password</h3><button class="modal-x" onclick="closePwModal()" aria-label="Close">✕</button></div>
+    <p style="color:#8A97A8;font-size:12px;margin-bottom:10px">Share this with the player; tell them to change it. It is never retrievable again.</p>
+    <div class="pw-once" id="pwValue"></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="copyPw()">Copy</button><button class="btn" onclick="closePwModal()">Done</button></div>
+  </div>
+</div>
+
 <!-- MATCH MODAL -->
 <div id="tourModal" class="modal">
   <div class="modal-box modal-box--wide">
@@ -442,7 +510,7 @@
       <div class="upload"><input id="bImage" class="input" placeholder="/assets/placeholders/banners/weekend-clash.svg"><button type="button" class="btn btn-ghost" onclick="document.getElementById('bFile').click()"><svg class="icon"><use href="#i-upload"/></svg>Upload</button></div>
       <input type="file" id="bFile" accept="image/jpeg,image/png,image/webp" hidden onchange="uploadAsset('bFile','bImage','bPreview')">
       <img id="bPreview" class="upload-preview" alt="Banner preview" hidden>
-      <p class="form-hint">Recommended 1600 × 700. Keep the left third clear for the title.</p>
+      <p class="form-hint">Recommended 1600 Ã— 700. Keep the left third clear for the title.</p>
     </div>
     <div class="form-group"><label for="bLink">Optional link</label><input id="bLink" class="input" placeholder="https://… or /user/#page/terms"></div>
     <div class="form-group"><label for="bOrder">Order</label><input id="bOrder" type="number" class="input" value="1"></div>
@@ -457,7 +525,7 @@ const API = location.origin;
 let token = localStorage.getItem('rp_admin_token');
 let tours = [];
 let curFilter = 'all';
-let S = { games: [], banners: [], users: [], withdraws: [], settings: null, joins: [] };
+let S = { games: [], banners: [], users: [], withdraws: [], settings: null, joins: [], admins: [] };
 let pages = { tours: 1, users: 1, withdraws: 1, games: 1, banners: 1 };
 let resultTourId = null;
 let resultPreviewData = null;
@@ -509,11 +577,16 @@ function uiDialog(opts) {
     cancel.textContent = opts.cancelText || 'Cancel';
     m.classList.add('active');
     if (opts.input) setTimeout(function () { input.focus(); }, 60);
-    function done(v) {
+    let settled = false;
+    function done(v, fromPop) {
+      if (settled) return;
+      settled = true;
       m.classList.remove('active');
       ok.onclick = null; cancel.onclick = null; m.onclick = null;
       resolve(v);
+      if (!fromPop) { try { history.back(); } catch (e) { /* ignore */ } }
     }
+    rpPushOverlay('uiModal', function () { done(null, true); });
     ok.onclick = function () { done(opts.input ? input.value : true); };
     cancel.onclick = function () { done(null); };
     m.onclick = function (e) { if (e.target === m) done(null); };
@@ -530,9 +603,139 @@ function loginStage(text, kind) {
   el.style.color = kind === false ? '#FF8A8D' : kind === true ? '#3DD68C' : '#5F6B7C';
   el.textContent = text;
 }
-function showLogin() { document.getElementById('loginView').style.display = 'flex'; document.getElementById('appView').classList.remove('active'); }
-function showApp() { document.getElementById('loginView').style.display = 'none'; document.getElementById('appView').classList.add('active'); loadData(); }
+function showLogin() {
+  document.getElementById('loginView').style.display = 'flex';
+  document.getElementById('appView').classList.remove('active');
+  closeDrawer(true);
+  if (document.getElementById('sideOverlay')) document.getElementById('sideOverlay').classList.remove('open');
+  syncPushAuth();
+}
+function showApp() {
+  document.getElementById('loginView').style.display = 'none';
+  document.getElementById('appView').classList.add('active');
+  loadData();
+  loadMe();
+  syncPushAuth();
+}
+function syncPushAuth() {
+  try {
+    if (window.RPAndroid && window.RPAndroid.setAuthToken) window.RPAndroid.setAuthToken(token || '');
+  } catch (e) { /* browser without the native shell */ }
+}
 
+/* --------------------------------------------------------------- history
+   Every tab, modal and the drawer gets a history entry, so Android Back and
+   the browser back button walk backwards instead of closing the app. */
+const RP = { overlays: [], tab: 'dash' };
+
+function rpPushOverlay(kind, closeFn) {
+  RP.overlays.push({ kind: kind, close: closeFn });
+  try {
+    history.pushState({ rpOverlay: kind, rpDepth: RP.overlays.length, tab: RP.tab }, '');
+  } catch (e) { /* file url */ }
+}
+function rpCloseTop() {
+  if (!RP.overlays.length) return false;
+  try { history.back(); } catch (e) { /* ignore */ }
+  return true;
+}
+function rpSyncOverlays(depth) {
+  while (RP.overlays.length > depth) {
+    const top = RP.overlays.pop();
+    try { top.close(); } catch (e) { /* keep unwinding */ }
+  }
+}
+function rpTopKind() {
+  return RP.overlays.length ? RP.overlays[RP.overlays.length - 1].kind : null;
+}
+window.RPBack = function () {
+  const side = document.getElementById('sidebar');
+  if (side && side.classList.contains('open')) { closeDrawer(); return 'handled'; }
+  if (RP.overlays.length) { history.back(); return 'handled'; }
+  if (RP.tab && RP.tab !== 'dash') { history.back(); return 'handled'; }
+  return 'exit';
+};
+window.addEventListener('popstate', function (e) {
+  const state = e.state || {};
+  const side = document.getElementById('sidebar');
+  if (side && side.classList.contains('open')) closeDrawer(true);
+  const depth = typeof state.rpDepth === 'number' ? state.rpDepth : 0;
+  rpSyncOverlays(depth);
+  if (depth > 0) return;
+  const tab = state.tab || 'dash';
+  switchTab(tab, { fromPop: true });
+});
+
+function rpOpenModal(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.add('active');
+  rpPushOverlay('modal:' + id, function () { el.classList.remove('active'); });
+}
+function rpCloseModal(id) {
+  if (rpTopKind() === 'modal:' + id) { history.back(); return; }
+  const el = document.getElementById(id);
+  if (el) el.classList.remove('active');
+}
+
+window.RPOpenPush = function (screen) {
+  if (!token) return 'login';
+  const raw = String(screen || '').toLowerCase();
+  const map = {
+    notifications: 'push', notification: 'push', matches: 'tournaments', match: 'tournaments',
+    players: 'users', users: 'users', withdrawals: 'withdraws', withdraw: 'withdraws',
+    audit: 'audit', games: 'games', banners: 'banners', settings: 'settings', home: 'dash',
+  };
+  switchTab(map[raw] || 'dash');
+  return 'handled';
+};
+
+/* ----------------------------------------------------------------- drawer */
+let drawerOpener = null;
+function openDrawer() {
+  if (document.getElementById('sidebar').classList.contains('open')) return;
+  drawerOpener = document.activeElement;
+  document.getElementById('sidebar').classList.add('open');
+  document.getElementById('sideOverlay').classList.add('open');
+  document.body.classList.add('drawer-open');
+  rpPushOverlay('drawer', function () { closeDrawer(true); });
+  const x = document.getElementById('drawerClose');
+  if (x) setTimeout(function () { x.focus(); }, 60);
+}
+function closeDrawer(force) {
+  const side = document.getElementById('sidebar');
+  if (!side || !side.classList.contains('open')) return;
+  if (!force) { history.back(); return; }
+  if (rpTopKind() === 'drawer') RP.overlays.pop();
+  side.classList.remove('open');
+  document.getElementById('sideOverlay').classList.remove('open');
+  document.body.classList.remove('drawer-open');
+  if (drawerOpener && drawerOpener.focus) { try { drawerOpener.focus(); } catch (e) { /* ignore */ } }
+}
+// Swipe the drawer back toward its edge, and open it from the left edge.
+(function () {
+  let sx = 0, sy = 0, tracking = false, fromEdge = false;
+  document.addEventListener('touchstart', function (e) {
+    if (!e.touches || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    sx = t.clientX; sy = t.clientY;
+    const open = document.getElementById('sidebar').classList.contains('open');
+    fromEdge = !open && sx <= 24;
+    tracking = open || fromEdge;
+  }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (!tracking || !e.changedTouches || !e.changedTouches.length) { tracking = false; return; }
+    const t = e.changedTouches[0];
+    const dx = t.clientX - sx, dy = Math.abs(t.clientY - sy);
+    tracking = false;
+    if (dy > 70 || Math.abs(dx) < 55) return;
+    const open = document.getElementById('sidebar').classList.contains('open');
+    if (open && dx < -55) closeDrawer();
+    else if (!open && fromEdge && dx > 55) openDrawer();
+  }, { passive: true });
+})();
+
+try { history.replaceState({ tab: 'dash' }, '', location.pathname + location.search + '#dash'); } catch (e) { /* ignore */ }
 if (token) showApp(); else showLogin();
 
 async function apiFetchAdmin(url, opts) {
@@ -588,14 +791,49 @@ async function adminLogin() {
 function logout(silent) {
   localStorage.removeItem('rp_admin_token');
   token = null;
+  ME = null;
   showLogin();
   if (!silent) toast('Signed out');
 }
 
-function switchTab(t) {
+/* ------------------------------------------------------------ roles / UI */
+let ME = null;
+function can(p) { return !!(ME && ME.permissions && ME.permissions[p]); }
+async function loadMe() {
+  try {
+    ME = await apiFetchAdmin(API + '/api/admin/me');
+    applyRoleUI();
+  } catch (e) {
+    if (!/Session expired/.test(e.message)) toast('Could not load your permissions: ' + e.message, 'error');
+  }
+}
+function applyRoleUI() {
+  if (!ME) return;
+  const owner = !!ME.is_owner;
+  document.getElementById('navOwnerGroup').style.display = owner ? '' : 'none';
+  document.getElementById('navAdmins').classList.toggle('is-hidden', !owner);
+  document.getElementById('navAudit').classList.toggle('is-hidden', !owner);
+  const hideTabs = {
+    withdraws: !can('manageWithdrawals'),
+    deposits: !can('walletAdjust'),
+    settings: !can('updateSensitiveSettings') && !can('manageBanners'),
+  };
+  Object.keys(hideTabs).forEach(function (tab) {
+    const nav = document.querySelector('.nav-item[data-tab="' + tab + '"]');
+    if (nav) nav.classList.toggle('is-hidden', hideTabs[tab]);
+  });
+  const who = document.getElementById('sideUser');
+  if (who) who.textContent = ME.username + ' · ' + (owner ? 'owner' : 'admin');
+  if (!owner && (RP.tab === 'admins' || RP.tab === 'audit')) switchTab('dash', { fromPop: true });
+}
+
+function switchTab(t, opts) {
+  opts = opts || {};
   if (t === 'deposits' && !(S.settings && S.settings.features && S.settings.features.manualDeposits === true)) t = 'dash';
+  if ((t === 'admins' || t === 'audit') && !(ME && ME.is_owner)) t = 'dash';
+  const tabs = ['dash', 'tournaments', 'games', 'banners', 'announcement', 'push', 'users', 'withdraws', 'deposits', 'leaderboard', 'settings', 'admins', 'audit'];
   document.querySelectorAll('.nav-item').forEach(function (el) { el.classList.toggle('active', el.dataset.tab === t); });
-  ['dash', 'tournaments', 'games', 'banners', 'announcement', 'push', 'users', 'withdraws', 'deposits', 'leaderboard', 'settings'].forEach(function (x) {
+  tabs.forEach(function (x) {
     const el = document.getElementById('tab-' + x);
     if (el) el.style.display = x === t ? 'block' : 'none';
   });
@@ -603,7 +841,12 @@ function switchTab(t) {
     dash: 'Dashboard', tournaments: 'Matches', games: 'Games', banners: 'Banners',
     announcement: 'Announcement', push: 'Notifications', users: 'Players',
     withdraws: 'Withdrawals', deposits: 'Deposits / UTR', leaderboard: 'Leaderboard', settings: 'Settings',
+    admins: 'Admins', audit: 'Audit log',
   }[t] || t;
+  if (!opts.fromPop && t !== RP.tab) {
+    try { history.pushState({ tab: t, rpDepth: 0 }, '', '#' + t); } catch (e) { /* ignore */ }
+  }
+  RP.tab = t;
   if (t === 'tournaments') renderTours();
   if (t === 'games') loadAdminGames();
   if (t === 'banners') loadAdminBanners();
@@ -614,7 +857,9 @@ function switchTab(t) {
   if (t === 'leaderboard') loadLeaderboard();
   if (t === 'push') { loadPushHistory(); populatePushLists(); }
   if (t === 'settings') checkCurrentUpdate();
-  document.getElementById('sidebar').classList.remove('open');
+  if (t === 'admins') loadAdmins();
+  if (t === 'audit') loadAudit(1);
+  closeDrawer(true);
 }
 
 function applyAdminFeatures(settings) {
@@ -713,6 +958,7 @@ function renderTours() {
         (canResult ? '<button class="btn btn-ghost btn-sm" onclick="openResults(\'' + esc(t.id) + '\')">Result</button>' : '') +
         (t.room_id && !t.room_visible ? '<button class="btn btn-sm" onclick="releaseRoom(\'' + esc(t.id) + '\')">Release</button>' : '') +
         '<button class="btn btn-ghost btn-sm" onclick="duplicateTour(\'' + esc(t.id) + '\')">Copy</button>' +
+        ((t.status === 'upcoming' || t.status === 'ongoing') ? '<button class="btn btn-ghost btn-sm" onclick="cancelTour(\'' + esc(t.id) + '\')">Cancel</button>' : '') +
         '<button class="btn btn-danger btn-sm" onclick="delTour(\'' + esc(t.id) + '\')">Delete</button>' +
       '</div></td></tr>';
   }).join('') : '<tr><td colspan="8" class="empty-cell">No matches in this filter.</td></tr>';
@@ -729,15 +975,19 @@ function filterTours(f, el) {
 function fillGameSelect(selectedId) {
   const sel = document.getElementById('fGame');
   if (!sel) return;
+  const hint = document.getElementById('fGameHint');
   if (!S.games.length) {
-    sel.innerHTML = '<option value="">No games yet — add one first</option>';
-    document.getElementById('fGameHint').textContent = 'Games → Add game before creating a match.';
+    sel.innerHTML = '<option value="">No games yet</option>';
+    sel.disabled = true;
+    if (hint) hint.innerHTML = 'Add a game first. ' +
+      '<button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px" onclick="openGameModal()">Add game</button>';
     return;
   }
+  sel.disabled = false;
   sel.innerHTML = S.games.map(function (g) {
     return '<option value="' + esc(g.id) + '"' + (String(g.id) === String(selectedId) ? ' selected' : '') + '>' + esc(g.title) + '</option>';
   }).join('');
-  document.getElementById('fGameHint').textContent = 'Required. The game title is stored on the match.';
+  if (hint) hint.textContent = 'Required. The game title is stored on the match.';
 }
 async function ensureGames() {
   if (S.games.length) return;
@@ -763,7 +1013,7 @@ async function openTournamentModal() {
   document.getElementById('fBanner').value = '';
   const prev = document.getElementById('fBannerPreview'); prev.hidden = true; prev.removeAttribute('src');
   fillGameSelect('');
-  document.getElementById('tourModal').classList.add('active');
+  rpOpenModal('tourModal');
 }
 function editTour(id) {
   const t = tours.find(function (x) { return String(x.id) === String(id); });
@@ -787,9 +1037,9 @@ function editTour(id) {
   if (t.image_url) { prev.src = t.image_url; prev.hidden = false; } else { prev.hidden = true; prev.removeAttribute('src'); }
   document.getElementById('fRules').value = t.rules || '';
   fillGameSelect(t.game_id);
-  document.getElementById('tourModal').classList.add('active');
+  rpOpenModal('tourModal');
 }
-function closeTournamentModal() { document.getElementById('tourModal').classList.remove('active'); }
+function closeTournamentModal() { rpCloseModal('tourModal'); }
 
 async function saveTournament() {
   const id = document.getElementById('fId').value;
@@ -845,6 +1095,14 @@ async function delTour(id) {
     toast('Match deleted.', 'success');
   } catch (e) { toast('Delete failed: ' + e.message, 'error'); }
 }
+async function cancelTour(id) {
+  if (!(await uiConfirm('Cancel this match? Every joined player is refunded and notified.', 'Cancel match'))) return;
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(id) + '/cancel', { method: 'POST', body: JSON.stringify({}) });
+    await loadData();
+    toast(r.message || 'Match cancelled.', 'success');
+  } catch (e) { toast('Cancel failed: ' + e.message, 'error'); }
+}
 
 /* results */
 async function openResults(id) {
@@ -855,7 +1113,7 @@ async function openResults(id) {
   document.getElementById('resultRows').innerHTML = '<div class="empty-cell">Loading players…</div>';
   document.getElementById('resultPreview').innerHTML = '';
   document.getElementById('declareBtn').disabled = true;
-  document.getElementById('resultModal').classList.add('active');
+  rpOpenModal('resultModal');
   try {
     const rows = await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(id) + '/joins');
     S.joins = Array.isArray(rows) ? rows : [];
@@ -905,12 +1163,12 @@ async function declareResults() {
     const r = await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(resultTourId) + '/result', {
       method: 'POST', body: JSON.stringify({ results: collectResults(), confirm: true }),
     });
-    document.getElementById('resultModal').classList.remove('active');
+    rpCloseModal('resultModal');
     await loadData();
     toast(r.already ? 'Result was already declared.' : 'Result declared. ' + money(r.paid || 0) + ' credited.', 'success');
   } catch (e) { toast('Declare failed: ' + e.message, 'error'); }
 }
-function closeResultModal() { document.getElementById('resultModal').classList.remove('active'); }
+function closeResultModal() { rpCloseModal('resultModal'); }
 
 /* games */
 async function loadAdminGames() {
@@ -933,6 +1191,8 @@ function renderGames() {
       '<div class="asset__meta"><span>' + esc(g.subtitle || 'No subtitle') + '</span><span class="mono">#' + Number(g.order || 0) + '</span></div>' +
       '<div class="asset__meta"><span>' + Number(g.upcomingCount || 0) + ' upcoming</span></div>' +
       '<div class="asset__actions"><button class="btn btn-ghost btn-sm" onclick="openGameModal(\'' + esc(g.id) + '\')">Edit</button>' +
+      '<button class="btn btn-ghost btn-sm" onclick="moveGame(\'' + esc(g.id) + '\',-1)" aria-label="Move up">↑</button>' +
+      '<button class="btn btn-ghost btn-sm" onclick="moveGame(\'' + esc(g.id) + '\',1)" aria-label="Move down">↓</button>' +
       '<button class="btn btn-ghost btn-sm" onclick="toggleGame(\'' + esc(g.id) + '\',' + (g.active ? 'false' : 'true') + ')">' + (g.active ? 'Hide' : 'Show') + '</button>' +
       '<button class="btn btn-danger btn-sm" onclick="deleteGame(\'' + esc(g.id) + '\')">Delete</button></div></div></article>';
   }).join('') : '<div class="card empty-cell">No games. Add the first game to populate Home.</div>';
@@ -949,9 +1209,9 @@ function openGameModal(id) {
   document.getElementById('gActive').checked = g ? g.active !== false : true;
   const prev = document.getElementById('gPreview');
   if (g && g.imageUrl) { prev.src = g.imageUrl; prev.hidden = false; } else { prev.hidden = true; prev.removeAttribute('src'); }
-  document.getElementById('gameModal').classList.add('active');
+  rpOpenModal('gameModal');
 }
-function closeGameModal() { document.getElementById('gameModal').classList.remove('active'); }
+function closeGameModal() { rpCloseModal('gameModal'); }
 async function saveGame() {
   const id = document.getElementById('gId').value;
   const body = {
@@ -979,6 +1239,18 @@ async function toggleGame(id, active) {
     await apiFetchAdmin(API + '/api/admin/games/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ active: active }) });
     await loadAdminGames();
   } catch (e) { toast('Update failed: ' + e.message, 'error'); }
+}
+async function moveGame(id, delta) {
+  const list = (S.games || []).slice().sort(function (a, b) { return Number(a.order || 0) - Number(b.order || 0); });
+  const idx = list.findIndex(function (g) { return String(g.id) === String(id); });
+  const swap = idx + delta;
+  if (idx < 0 || swap < 0 || swap >= list.length) return;
+  const a = list[idx], b = list[swap];
+  try {
+    await apiFetchAdmin(API + '/api/admin/games/' + encodeURIComponent(a.id), { method: 'PUT', body: JSON.stringify({ order: swap + 1 }) });
+    await apiFetchAdmin(API + '/api/admin/games/' + encodeURIComponent(b.id), { method: 'PUT', body: JSON.stringify({ order: idx + 1 }) });
+    await loadAdminGames();
+  } catch (e) { toast('Reorder failed: ' + e.message, 'error'); }
 }
 async function deleteGame(id) {
   const g = S.games.find(function (x) { return String(x.id) === String(id); });
@@ -1024,9 +1296,9 @@ function openBannerModal(id) {
   document.getElementById('bActive').checked = b ? b.active !== false : true;
   const prev = document.getElementById('bPreview');
   if (b && b.imageUrl) { prev.src = b.imageUrl; prev.hidden = false; } else { prev.hidden = true; prev.removeAttribute('src'); }
-  document.getElementById('bannerModal').classList.add('active');
+  rpOpenModal('bannerModal');
 }
-function closeBannerModal() { document.getElementById('bannerModal').classList.remove('active'); }
+function closeBannerModal() { rpCloseModal('bannerModal'); }
 async function saveBanner() {
   const id = document.getElementById('bId').value;
   const body = {
@@ -1147,7 +1419,8 @@ function searchUsers() {
 async function loadUsers() {
   try {
     const q = (document.getElementById('userSearch').value || '').trim();
-    S.users = await apiFetchAdmin(API + '/api/admin/users' + (q ? '?search=' + encodeURIComponent(q) : ''));
+    const r = await apiFetchAdmin(API + '/api/admin/users' + (q ? '?search=' + encodeURIComponent(q) : ''));
+    S.users = Array.isArray(r) ? r : (r.items || []);
     renderUsers();
   } catch (e) { toast('Could not load players: ' + e.message, 'error'); }
 }
@@ -1156,14 +1429,17 @@ function renderUsers() {
   if (!body) return;
   const s = pageSlice('users', S.users);
   body.innerHTML = s.items.length ? s.items.map(function (u) {
-    return '<tr' + (u.banned ? ' style="background:rgba(255,90,95,.05)"' : '') + '>' +
-      '<td><div class="title">' + esc(u.username || 'Player') + (u.banned ? ' <span class="badge b-cancelled">banned</span>' : '') + '</div><div class="sub mono">#' + esc(String(u.id).slice(-8)) + '</div></td>' +
+    const locked = u.status === 'locked';
+    return '<tr' + ((u.banned || locked) ? ' style="background:rgba(255,90,95,.05)"' : '') + '>' +
+      '<td><div class="title">' + esc(u.username || 'Player') +
+        (locked ? ' <span class="badge b-cancelled">locked</span>' : u.banned ? ' <span class="badge b-cancelled">banned</span>' : '') +
+      '</div><div class="sub mono">#' + esc(String(u.id).slice(-8)) + '</div></td>' +
       '<td class="mono">' + esc(u.phone) + '</td>' +
       '<td class="money mono">' + money(u.wallet_balance) + '</td>' +
       '<td class="muted">' + Number(u.total_kills || 0) + ' kills · ' + money(u.total_winnings || 0) + '</td>' +
       '<td class="muted">' + esc(fmt(u.created_at)) + '</td>' +
       '<td><div class="btn-group"><button class="btn btn-ghost btn-sm" onclick="viewUser(\'' + esc(u.id) + '\')">View</button>' +
-      '<button class="btn btn-ghost btn-sm" onclick="openWalletAdjust(\'' + esc(u.id) + '\')">Adjust wallet</button>' +
+      (can('walletAdjust') ? '<button class="btn btn-ghost btn-sm" onclick="openWalletAdjust(\'' + esc(u.id) + '\')">Adjust wallet</button>' : '') +
       (u.banned
         ? '<button class="btn btn-ghost btn-sm" onclick="unbanUser(\'' + esc(u.id) + '\')">Unban</button>'
         : '<button class="btn btn-danger btn-sm" onclick="banUser(\'' + esc(u.id) + '\')">Ban</button>') +
@@ -1171,18 +1447,382 @@ function renderUsers() {
   }).join('') : '<tr><td colspan="6" class="empty-cell">No players match this search.</td></tr>';
   document.getElementById('userPager').innerHTML = pagerHtml('users', s.page, s.total);
 }
+let playerState = null;
 async function viewUser(id) {
-  try {
-    const d = await apiFetchAdmin(API + '/api/admin/users/' + encodeURIComponent(id) + '/details');
-    const u = d.user;
-    const txs = (d.tx || []).slice(0, 5).map(function (t) { return (t.type === 'debit' ? '−' : '+') + money(t.amount) + ' ' + (t.method || t.type); }).join('\n');
-    await uiAlert('Phone: ' + u.phone + '\nUsername: ' + (u.username || '—') + '\nWallet: ' + money(u.wallet_balance) +
-      '\nBanned: ' + (u.banned ? 'Yes — ' + (u.ban_reason || '') : 'No') +
-      '\nReferral: ' + (u.referral_code || '—') +
-      '\nJoins: ' + (d.joins || []).length + ' · Withdrawals: ' + (d.withdraws || []).length +
-      '\n\nRecent wallet activity:\n' + (txs || 'None'), 'Player details');
-  } catch (e) { toast('Could not load player: ' + e.message, 'error'); }
+  playerState = { id: String(id), data: null, pages: { tx: 0, matches: 0, withdraws: 0 }, hist: {} };
+  rpOpenModal('playerModal');
+  document.getElementById('playerBody').innerHTML = '<div class="empty-cell">Loading…</div>';
+  await loadPlayer();
 }
+async function loadPlayer() {
+  if (!playerState) return;
+  try {
+    const d = await apiFetchAdmin(API + '/api/admin/users/' + encodeURIComponent(playerState.id) + '/details');
+    playerState.data = d;
+    renderPlayer();
+    loadPlayerHistory('tx', playerState.pages.tx);
+    loadPlayerHistory('matches', playerState.pages.matches);
+    loadPlayerHistory('withdraws', playerState.pages.withdraws);
+  } catch (e) {
+    document.getElementById('playerBody').innerHTML = '<div class="note note--warn">' + esc(e.message) + '</div>';
+  }
+}
+function closePlayerModal() { rpCloseModal('playerModal'); }
+function renderPlayer() {
+  const d = playerState.data;
+  if (!d) return;
+  const u = d.user;
+  const locked = u.status === 'locked';
+  const statusBadge = locked
+    ? '<span class="badge b-cancelled">locked: compromised</span>'
+    : u.banned ? '<span class="badge b-cancelled">banned</span>' : '<span class="badge b-ongoing">active</span>';
+  const fieldOptions = ['username'];
+  if (can('editUserPhone')) fieldOptions.push('phone');
+  if (can('editUserEmail')) fieldOptions.push('email');
+  document.getElementById('playerTitle').textContent = (u.username || 'Player') + ' · #' + String(u.id).slice(-8);
+  document.getElementById('playerBody').innerHTML =
+    '<div class="player-grid">' +
+      '<div class="card"><div class="card-head" style="padding:0 0 10px;border:0"><h3>Account</h3>' + statusBadge + '</div>' +
+        '<dl class="player-kv">' +
+          '<dt>Username</dt><dd>' + esc(u.username || '—') + '</dd>' +
+          '<dt>Phone</dt><dd class="mono">' + esc(u.phone || '—') + '</dd>' +
+          '<dt>Email</dt><dd>' + esc(u.email || '—') + '</dd>' +
+          '<dt>Wallet</dt><dd class="money">' + money(u.wallet_balance) + '</dd>' +
+          '<dt>Matches</dt><dd>' + Number(u.matches_played || 0) + '</dd>' +
+          '<dt>Kills</dt><dd>' + Number(u.total_kills || 0) + '</dd>' +
+          '<dt>Earnings</dt><dd class="money">' + money(u.total_winnings) + '</dd>' +
+          '<dt>Referral</dt><dd class="mono">' + esc(u.referral_code || '—') + (u.referrer_username ? ' · by ' + esc(u.referrer_username) : '') + '</dd>' +
+          '<dt>Joined</dt><dd>' + esc(fmt(u.created_at)) + '</dd>' +
+          '<dt>Last login</dt><dd>' + esc(fmt(u.last_login)) + '</dd>' +
+          '<dt>Password</dt><dd>' + esc(fmt(u.last_password_change)) + '</dd>' +
+          (locked ? '<dt>Locked</dt><dd>' + esc(u.locked_reason || 'Account compromised') + '</dd>' : '') +
+        '</dl>' +
+        '<div class="player-section"><h4>Balance actions</h4><div class="btn-group">' +
+          (can('walletAdjust') ? '<button class="btn btn-ghost btn-sm" onclick="closePlayerModal();openWalletAdjust(\'' + esc(u.id) + '\')">Adjust wallet</button>' : '') +
+          (u.banned
+            ? '<button class="btn btn-ghost btn-sm" onclick="unbanUserFromPlayer()">Unban</button>'
+            : '<button class="btn btn-danger btn-sm" onclick="banUserFromPlayer()">Ban</button>') +
+        '</div></div>' +
+      '</div>' +
+      '<div class="card"><div class="card-head" style="padding:0 0 10px;border:0"><h3>Edit account</h3></div>' +
+        '<div class="form-group"><label for="phField">Field</label><select id="phField" class="input" onchange="syncIdentityValue()">' +
+          fieldOptions.map(function (f) { return '<option value="' + f + '">' + (f === 'username' ? 'Username' : f === 'phone' ? 'Phone' : 'Email') + '</option>'; }).join('') +
+        '</select></div>' +
+        '<div class="form-group"><label for="phValue">New value</label><input id="phValue" class="input" autocomplete="off"></div>' +
+        '<div class="form-group"><label for="phReason">Reason (required, min 5)</label><input id="phReason" class="input" placeholder="Player contacted support"></div>' +
+        '<button class="btn btn-block" onclick="saveIdentity()" id="phSave">Save change</button>' +
+        '<p class="form-hint">Phone and email changes are owner-only by policy. Phone changes sign the player out everywhere.</p>' +
+        '<div class="player-section"><h4>Security</h4>' +
+          '<div class="btn-group" style="margin-bottom:8px">' +
+            (can('resetUserPassword') ? '<button class="btn btn-ghost btn-sm" onclick="resetUserPassword(false)">Set password</button><button class="btn btn-ghost btn-sm" onclick="resetUserPassword(true)">Generate</button>' : '') +
+          '</div>' +
+          (can('lockAccount') ? '<div class="btn-group">' +
+            (locked ? '<button class="btn btn-ghost btn-sm" onclick="unlockPlayer()">Unlock</button>' : '<button class="btn btn-danger btn-sm" onclick="lockPlayer()">Account compromised</button>') +
+          '</div>' : '') +
+          (locked ? '<p class="form-hint">Locked accounts cannot log in, join or withdraw. Unlock only after a password reset.</p>' : '') +
+        '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="player-section"><h4>Transactions</h4><div id="ph-tx" class="player-list"><div class="empty-cell">Loading…</div></div></div>' +
+    '<div class="player-section"><h4>Match history</h4><div id="ph-matches" class="player-list"><div class="empty-cell">Loading…</div></div></div>' +
+    '<div class="player-section"><h4>Withdrawals</h4><div id="ph-withdraws" class="player-list"><div class="empty-cell">Loading…</div></div></div>';
+  syncIdentityValue();
+}
+function syncIdentityValue() {
+  const sel = document.getElementById('phField');
+  const input = document.getElementById('phValue');
+  if (!sel || !input || !playerState || !playerState.data) return;
+  const u = playerState.data.user;
+  input.value = sel.value === 'phone' ? (u.phone || '') : sel.value === 'email' ? (u.email || '') : (u.username || '');
+}
+async function loadPlayerHistory(kind, page) {
+  if (!playerState) return;
+  const box = document.getElementById('ph-' + kind);
+  if (!box) return;
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/users/' + encodeURIComponent(playerState.id) + '/history/' + kind + '?page=' + Math.max(0, page) + '&limit=10');
+    playerState.hist[kind] = r;
+    renderPlayerHistory(kind);
+  } catch (e) {
+    box.innerHTML = '<div class="note note--warn">' + esc(e.message) + '</div>';
+  }
+}
+function renderPlayerHistory(kind) {
+  const r = playerState && playerState.hist[kind];
+  const box = document.getElementById('ph-' + kind);
+  if (!r || !box) return;
+  const rows = r.items || [];
+  let head = '', body = '';
+  if (kind === 'tx') {
+    head = '<th>Amount</th><th>Type</th><th>Method</th><th>When</th>';
+    body = rows.map(function (t) {
+      return '<tr><td class="money mono">' + (Number(t.amount) < 0 ? '−' : '+') + money(Math.abs(Number(t.amount))) + '</td>' +
+        '<td>' + esc(t.type) + '</td><td>' + esc(t.method || '—') + '</td><td>' + esc(fmt(t.created_at)) + '</td></tr>';
+    }).join('');
+  } else if (kind === 'matches') {
+    head = '<th>Match</th><th>Kills</th><th>Rank</th><th>Won</th>';
+    body = rows.map(function (j) {
+      return '<tr><td class="mono">#' + esc(String(j.tournament_id).slice(-6)) + '</td><td>' + Number(j.kills || 0) + '</td>' +
+        '<td>' + (j.position || '—') + '</td><td class="money">' + money(j.prize_won) + '</td></tr>';
+    }).join('');
+  } else {
+    head = '<th>Amount</th><th>UPI</th><th>Status</th><th>When</th>';
+    body = rows.map(function (w) {
+      return '<tr><td class="money mono">' + money(w.amount) + '</td><td class="mono">' + esc(w.upi_id || '—') + '</td>' +
+        '<td>' + esc(w.status) + (w.flagged ? '<span class="flag-chip">review</span>' : '') + '</td><td>' + esc(fmt(w.created_at)) + '</td></tr>';
+    }).join('');
+  }
+  const totalPages = Math.max(1, Math.ceil((r.total || 0) / (r.limit || 10)));
+  const pageNo = (r.page || 0) + 1;
+  box.innerHTML = (rows.length ? '<table class="table"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table>'
+    : '<div class="empty-cell">Nothing here yet.</div>') +
+    '<div class="pager"><span>' + pageNo + ' / ' + totalPages + '</span><div class="btn-group">' +
+    '<button class="btn btn-ghost btn-sm" onclick="playerHistory(\'' + kind + '\',-1)"' + (pageNo <= 1 ? ' disabled' : '') + '>Prev</button>' +
+    '<button class="btn btn-ghost btn-sm" onclick="playerHistory(\'' + kind + '\',1)"' + (pageNo >= totalPages ? ' disabled' : '') + '>Next</button>' +
+    '</div></div>';
+}
+function playerHistory(kind, delta) {
+  if (!playerState) return;
+  playerState.pages[kind] = Math.max(0, (playerState.pages[kind] || 0) + delta);
+  loadPlayerHistory(kind, playerState.pages[kind]);
+}
+async function saveIdentity() {
+  const sel = document.getElementById('phField');
+  const value = document.getElementById('phValue').value.trim();
+  const reason = document.getElementById('phReason').value.trim();
+  if (!value) return toast('Enter the new value.', 'error');
+  if (reason.length < 5) return toast('A reason of at least 5 characters is required.', 'error');
+  const btn = document.getElementById('phSave');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/users/' + encodeURIComponent(playerState.id) + '/identity', {
+      method: 'PUT', body: JSON.stringify({ field: sel.value, value: value, reason: reason }),
+    });
+    toast(r.unchanged ? 'No change needed.' : 'Account updated.', 'success');
+    document.getElementById('phReason').value = '';
+    await loadPlayer();
+    await loadUsers();
+  } catch (e) {
+    toast('Could not update: ' + e.message, 'error');
+  } finally {
+    btn.disabled = false; btn.textContent = 'Save change';
+  }
+}
+async function resetUserPassword(generate) {
+  const password = generate ? null : await uiPrompt('New password for this player (min 8 characters). Leave blank to generate.', '', 'Reset password');
+  if (password === null) return;
+  const payload = generate || !password ? { generate: true } : { password: password };
+  if (payload.password && payload.password.length < 8) return toast('Password must be at least 8 characters.', 'error');
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/users/' + encodeURIComponent(playerState.id) + '/reset-password', {
+      method: 'POST', body: JSON.stringify(payload),
+    });
+    showPasswordOnce(r.password);
+    await loadPlayer();
+  } catch (e) { toast('Reset failed: ' + e.message, 'error'); }
+}
+async function lockPlayer() {
+  const reason = await uiPrompt('Why is this account compromised? This is written to the audit log.', 'Account compromised', 'Lock account');
+  if (reason === null) return;
+  if (reason.trim().length < 5) return toast('A reason of at least 5 characters is required.', 'error');
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/users/' + encodeURIComponent(playerState.id) + '/lock', {
+      method: 'POST', body: JSON.stringify({ reason: reason.trim() }),
+    });
+    toast('Account locked. Pending withdrawals flagged: ' + Number(r.flagged_withdrawals || 0), 'success');
+    await loadPlayer();
+    await loadUsers();
+  } catch (e) { toast('Lock failed: ' + e.message, 'error'); }
+}
+async function unlockPlayer() {
+  if (!(await uiConfirm('Unlock this account? A password reset must have been done first.', 'Unlock account'))) return;
+  try {
+    await apiFetchAdmin(API + '/api/admin/users/' + encodeURIComponent(playerState.id) + '/unlock', { method: 'POST' });
+    toast('Account unlocked.', 'success');
+    await loadPlayer();
+    await loadUsers();
+  } catch (e) { toast('Unlock refused: ' + e.message, 'error'); }
+}
+async function banUserFromPlayer() {
+  const reason = await uiPrompt('Reason shown to the player when they try to sign in:', 'Fair-play violation', 'Ban player');
+  if (reason === null) return;
+  if (!reason.trim()) return toast('A ban reason is required.', 'error');
+  try {
+    await apiFetchAdmin(API + '/api/admin/users/' + encodeURIComponent(playerState.id) + '/ban', { method: 'POST', body: JSON.stringify({ reason: reason.trim() }) });
+    toast('Player banned.', 'success');
+    await loadPlayer();
+    await loadUsers();
+  } catch (e) { toast('Ban failed: ' + e.message, 'error'); }
+}
+async function unbanUserFromPlayer() {
+  if (!(await uiConfirm('Restore this player\'s access?', 'Unban player'))) return;
+  try {
+    await apiFetchAdmin(API + '/api/admin/users/' + encodeURIComponent(playerState.id) + '/unban', { method: 'POST' });
+    toast('Player unbanned.', 'success');
+    await loadPlayer();
+    await loadUsers();
+  } catch (e) { toast('Unban failed: ' + e.message, 'error'); }
+}
+function showPasswordOnce(password) {
+  document.getElementById('pwValue').textContent = password || '';
+  rpOpenModal('pwModal');
+}
+function closePwModal() { document.getElementById('pwValue').textContent = ''; rpCloseModal('pwModal'); }
+function copyPw() {
+  const text = document.getElementById('pwValue').textContent;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(function () { toast('Copied.', 'success'); }, function () { toast('Copy failed. Select it manually.', 'error'); });
+  } else {
+    toast('Select the password and copy it.', 'error');
+  }
+}
+/* ------------------------------------------------------------- admins */
+async function loadAdmins() {
+  try {
+    S.admins = await apiFetchAdmin(API + '/api/admin/admins');
+    renderAdmins();
+  } catch (e) {
+    document.getElementById('adminRows').innerHTML = '<tr><td colspan="6" class="empty-cell">' + esc(e.message) + '</td></tr>';
+  }
+}
+function renderAdmins() {
+  const body = document.getElementById('adminRows');
+  if (!body) return;
+  body.innerHTML = (S.admins || []).length ? S.admins.map(function (a) {
+    const owner = a.role === 'owner';
+    return '<tr><td><div class="title">' + esc(a.display_name || a.username) + '</div><div class="sub mono">' + esc(a.username) + '</div></td>' +
+      '<td><span class="badge ' + (owner ? 'b-ongoing' : 'b-pending') + '">' + esc(a.role) + '</span></td>' +
+      '<td>' + (a.disabled ? '<span class="badge b-cancelled">disabled</span>' : '<span class="badge b-ongoing">active</span>') + '</td>' +
+      '<td class="muted">' + esc(a.created_by || '—') + '</td>' +
+      '<td class="muted">' + esc(fmt(a.last_login)) + '</td>' +
+      '<td><div class="btn-group">' + (owner
+        ? '<span class="muted" style="font-size:10.5px">protected</span>'
+        : '<button class="btn btn-ghost btn-sm" onclick="renameAdminRow(\'' + esc(a.username) + '\',\'' + esc(a.display_name || a.username) + '\')">Rename</button>' +
+          '<button class="btn btn-ghost btn-sm" onclick="resetAdminPassword(\'' + esc(a.username) + '\')">Reset password</button>' +
+          '<button class="btn btn-ghost btn-sm" onclick="toggleAdmin(\'' + esc(a.username) + '\',' + (a.disabled ? 'false' : 'true') + ')">' + (a.disabled ? 'Enable' : 'Disable') + '</button>' +
+          '<button class="btn btn-danger btn-sm" onclick="deleteAdminRow(\'' + esc(a.username) + '\')">Delete</button>') +
+      '</div></td></tr>';
+  }).join('') : '<tr><td colspan="6" class="empty-cell">No admins yet.</td></tr>';
+}
+function openAdminModal() {
+  document.getElementById('adUsername').value = '';
+  document.getElementById('adDisplay').value = '';
+  document.getElementById('adPassword').value = '';
+  document.getElementById('adErr').style.display = 'none';
+  document.getElementById('adSaveBtn').disabled = false;
+  rpOpenModal('adminModal');
+  setTimeout(function () { document.getElementById('adUsername').focus(); }, 60);
+}
+function closeAdminModal() { rpCloseModal('adminModal'); }
+function generateAdminPassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  let out = '';
+  const arr = new Uint8Array(10);
+  (window.crypto || window.msCrypto).getRandomValues(arr);
+  for (let i = 0; i < arr.length; i++) out += chars[arr[i] % chars.length];
+  document.getElementById('adPassword').value = out + '@' + (10 + (arr[0] % 89));
+}
+async function saveAdmin() {
+  const username = document.getElementById('adUsername').value.trim();
+  const display = document.getElementById('adDisplay').value.trim();
+  const password = document.getElementById('adPassword').value;
+  const err = document.getElementById('adErr');
+  const btn = document.getElementById('adSaveBtn');
+  err.style.display = 'none';
+  if (!/^[a-zA-Z0-9._-]{3,32}$/.test(username)) { err.textContent = '3-32 letters, numbers, dots, dashes or underscores.'; err.style.display = 'block'; return; }
+  if (password.length < 8) { err.textContent = 'Password must be at least 8 characters.'; err.style.display = 'block'; return; }
+  btn.disabled = true; btn.textContent = 'Creating…';
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/admins', {
+      method: 'POST', body: JSON.stringify({ username: username, display_name: display || username, password: password }),
+    });
+    closeAdminModal();
+    showPasswordOnce(r.password);
+    await loadAdmins();
+  } catch (e) {
+    err.textContent = e.message; err.style.display = 'block';
+    btn.disabled = false; btn.textContent = 'Create';
+  }
+}
+async function renameAdminRow(username, current) {
+  const next = await uiPrompt('Display name for this admin.', current || username, 'Rename admin');
+  if (next === null) return;
+  const name = String(next).trim();
+  if (name.length < 2) return toast('Enter a display name of at least 2 characters.', 'error');
+  try {
+    await apiFetchAdmin(API + '/api/admin/admins/' + encodeURIComponent(username), {
+      method: 'PUT', body: JSON.stringify({ display_name: name }),
+    });
+    toast('Admin renamed.', 'success');
+    await loadAdmins();
+  } catch (e) { toast('Rename failed: ' + e.message, 'error'); }
+}
+async function resetAdminPassword(username) {
+  if (!(await uiConfirm('Generate a new password for "' + username + '"? Their sessions end immediately.', 'Reset admin password'))) return;
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/admins/' + encodeURIComponent(username) + '/password', {
+      method: 'POST', body: JSON.stringify({ generate: true }),
+    });
+    showPasswordOnce(r.password);
+  } catch (e) { toast('Reset failed: ' + e.message, 'error'); }
+}
+async function toggleAdmin(username, disabled) {
+  if (!(await uiConfirm((disabled ? 'Disable' : 'Enable') + ' "' + username + '"?', 'Admin access'))) return;
+  try {
+    await apiFetchAdmin(API + '/api/admin/admins/' + encodeURIComponent(username), {
+      method: 'PUT', body: JSON.stringify({ disabled: disabled }),
+    });
+    toast(disabled ? 'Admin disabled.' : 'Admin enabled.', 'success');
+    await loadAdmins();
+  } catch (e) { toast('Update failed: ' + e.message, 'error'); }
+}
+async function deleteAdminRow(username) {
+  if (!(await uiConfirm('Delete "' + username + '" permanently?', 'Delete admin'))) return;
+  try {
+    await apiFetchAdmin(API + '/api/admin/admins/' + encodeURIComponent(username), { method: 'DELETE' });
+    toast('Admin deleted.', 'success');
+    await loadAdmins();
+  } catch (e) { toast('Delete failed: ' + e.message, 'error'); }
+}
+async function disableAllAdmins() {
+  if (!(await uiConfirm('Disable every admin except you? All their sessions end now.', 'Emergency switch'))) return;
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/admins/disable-all', { method: 'POST' });
+    toast('Disabled ' + Number(r.disabled || 0) + ' admin(s).', 'success');
+    await loadAdmins();
+  } catch (e) { toast('Failed: ' + e.message, 'error'); }
+}
+
+/* -------------------------------------------------------------- audit */
+let auditPageNo = 1;
+async function loadAudit(page) {
+  auditPageNo = page || auditPageNo || 1;
+  const actor = (document.getElementById('auditActor').value || '').trim();
+  const action = (document.getElementById('auditAction').value || '').trim();
+  const qs = '?page=' + (auditPageNo - 1) + '&limit=25' + (actor ? '&actor=' + encodeURIComponent(actor) : '') + (action ? '&action=' + encodeURIComponent(action) : '');
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/audit' + qs);
+    renderAudit(r);
+  } catch (e) {
+    document.getElementById('auditRows').innerHTML = '<tr><td colspan="5" class="empty-cell">' + esc(e.message) + '</td></tr>';
+  }
+}
+function renderAudit(r) {
+  const body = document.getElementById('auditRows');
+  const items = (r && r.items) || [];
+  body.innerHTML = items.length ? items.map(function (a) {
+    const meta = a.meta ? JSON.stringify(a.meta) : '';
+    return '<tr><td class="muted">' + esc(fmt(a.created_at)) + '</td><td class="mono">' + esc(a.actor) + '</td>' +
+      '<td>' + esc(a.action) + '</td><td class="mono">' + esc(a.entity || '—') + (a.entity_id ? ' #' + esc(String(a.entity_id).slice(-8)) : '') + '</td>' +
+      '<td class="muted" style="max-width:340px;word-break:break-word;font-size:10.5px">' + esc(meta) + '</td></tr>';
+  }).join('') : '<tr><td colspan="5" class="empty-cell">No audit entries match.</td></tr>';
+  const total = Math.max(1, Math.ceil((r.total || 0) / (r.limit || 25)));
+  document.getElementById('auditPager').innerHTML = '<div class="pager"><span>' + auditPageNo + ' / ' + total + '</span><div class="btn-group">' +
+    '<button class="btn btn-ghost btn-sm" onclick="auditGo(-1)"' + (auditPageNo <= 1 ? ' disabled' : '') + '>Prev</button>' +
+    '<button class="btn btn-ghost btn-sm" onclick="auditGo(1)"' + (auditPageNo >= total ? ' disabled' : '') + '>Next</button></div></div>';
+}
+function auditGo(delta) { loadAudit(Math.max(1, auditPageNo + delta)); }
+
 async function banUser(id) {
   const reason = await uiPrompt('Reason shown to the player when they try to sign in:', 'Fair-play violation', 'Ban player');
   if (reason === null) return;
@@ -1216,10 +1856,10 @@ function openWalletAdjust(id) {
   document.getElementById('wErr').style.display = 'none';
   const btn = document.getElementById('walletAdjustBtn');
   btn.disabled = false; btn.textContent = 'Apply adjustment';
-  document.getElementById('walletModal').classList.add('active');
+  rpOpenModal('walletModal');
   document.getElementById('wAmount').focus();
 }
-function closeWalletModal() { document.getElementById('walletModal').classList.remove('active'); }
+function closeWalletModal() { rpCloseModal('walletModal'); }
 async function submitWalletAdjust() {
   const amount = Number(document.getElementById('wAmount').value);
   const reason = document.getElementById('wReason').value.trim();
@@ -1411,7 +2051,10 @@ async function loadPushHistory() {
       return '<div style="border:1px solid var(--line);border-radius:6px;padding:10px">' +
         '<div style="display:flex;justify-content:space-between;gap:8px"><strong style="font-size:11.5px">' + esc(n.title) + '</strong><span class="muted" style="font-size:9.5px">' + esc(fmt(n.created_at)) + '</span></div>' +
         '<div style="font-size:11px;color:#8A97A8;margin-top:3px">' + esc(n.message) + '</div>' +
-        '<div class="muted" style="font-size:9.5px;margin-top:5px">' + esc(n.target || 'all') + ' · ' + esc(n.sent_by || 'admin') + '</div></div>';
+        '<div class="muted" style="font-size:9.5px;margin-top:5px">' + esc(n.target || 'all') + ' · ' + esc(n.sent_by || 'admin') +
+        ' · ' + Number(n.sent_count || 0) + ' sent' +
+        (Number(n.fail_count || 0) ? ' · ' + Number(n.fail_count) + ' failed' : '') +
+        ' · ' + esc(n.push_status || 'pending') + '</div></div>';
     }).join('') : '<p class="form-hint">No notifications yet. Room releases appear here automatically.</p>';
   } catch (e) { toast('Could not load notifications: ' + e.message, 'error'); }
 }
@@ -1466,3 +2109,4 @@ async function downloadAndInstallApk(apkUrl, apkSha256, appName) {
 </script>
 </body>
 </html>
+

@@ -12,6 +12,8 @@ const fs = require('fs');
 const crypto = require('crypto');
 
 const { createRepo, RepoError } = require('./db');
+const { can, isOwner, ADMIN_EDITABLE_SETTINGS } = require('./permissions');
+const push = require('./push');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -27,8 +29,8 @@ const ADMIN_TOKEN_TTL = process.env.ADMIN_TOKEN_TTL || '12h';
 const MANUAL_DEPOSITS = /^(1|true|yes|on)$/i.test(String(process.env.MANUAL_DEPOSITS || ''));
 
 const APP_VERSIONS = {
-  user: { versionCode: 5, versionName: '1.3', apkFile: 'RealPlay-User.apk', packageId: 'com.realplay.user' },
-  admin: { versionCode: 5, versionName: '1.3', apkFile: 'RealPlay-Admin.apk', packageId: 'com.realplay.admin' },
+  user: { versionCode: 6, versionName: '1.4', apkFile: 'RealPlay-User.apk', packageId: 'com.realplay.user' },
+  admin: { versionCode: 6, versionName: '1.4', apkFile: 'RealPlay-Admin.apk', packageId: 'com.realplay.admin' },
 };
 
 const downloadDir = path.join(__dirname, '..', 'downloads');
@@ -133,27 +135,109 @@ const upload = multer({
   },
 });
 
-function auth(req, res, next) {
+async function auth(req, res, next) {
   const h = req.headers.authorization;
   if (!h) return res.status(401).json({ error: 'No token' });
+  let decoded;
   try {
-    req.user = jwt.verify(h.replace('Bearer ', ''), JWT_SECRET);
-    next();
+    decoded = jwt.verify(h.replace('Bearer ', ''), JWT_SECRET);
   } catch (e) {
     return res.status(401).json({ error: e.name === 'TokenExpiredError' ? 'Token expired' : 'Invalid token' });
   }
+  if (decoded.role !== 'user') return res.status(401).json({ error: 'Invalid token' });
+  let user;
+  try {
+    user = await repo.findUserById(decoded.id);
+  } catch (e) {
+    console.error('[AUTH] storage error:', e.message);
+    return res.status(500).json({ error: 'Database error' });
+  }
+  if (!user) return res.status(401).json({ error: 'Account not found. Please log in again.' });
+  if (Number(decoded.tv || 0) !== Number(user.tokenVersion || 0)) {
+    return res.status(401).json({ error: 'Session expired. Please log in again.', code: 'SESSION_REVOKED' });
+  }
+  if (user.status === 'locked') {
+    return res.status(403).json({ error: 'This account is locked. Contact support.', code: 'ACCOUNT_LOCKED' });
+  }
+  req.user = decoded;
+  req.userDoc = user;
+  next();
 }
-function adminAuth(req, res, next) {
+
+async function adminAuth(req, res, next) {
   const h = req.headers.authorization;
   if (!h) return res.status(401).json({ error: 'No token' });
+  let decoded;
   try {
-    const d = jwt.verify(h.replace('Bearer ', ''), JWT_SECRET);
-    if (d.role !== 'admin') throw new Error('role');
-    req.admin = d;
-    next();
+    decoded = jwt.verify(h.replace('Bearer ', ''), JWT_SECRET);
   } catch (e) {
     return res.status(401).json({ error: e.name === 'TokenExpiredError' ? 'Admin token expired' : 'Admin token required' });
   }
+  if (decoded.role !== 'admin') return res.status(401).json({ error: 'Admin token required' });
+  let admin;
+  try {
+    admin = await repo.findAdmin(decoded.username);
+  } catch (e) {
+    console.error('[ADMIN AUTH] storage error:', e.message);
+    return res.status(500).json({ error: 'Database error' });
+  }
+  if (!admin) return res.status(401).json({ error: 'Admin account not found', code: 'ADMIN_REMOVED' });
+  if (admin.disabled) return res.status(401).json({ error: 'This admin account is disabled', code: 'ADMIN_DISABLED' });
+  if (Number(decoded.tv || 0) !== Number(admin.tokenVersion || 0)) {
+    return res.status(401).json({ error: 'Admin session expired. Please sign in again.', code: 'SESSION_REVOKED' });
+  }
+  const owner = isOwner(admin);
+  req.admin = {
+    id: admin.id,
+    username: admin.username || admin.id,
+    role: owner ? 'owner' : 'admin',
+    isOwner: owner,
+    doc: admin,
+  };
+  next();
+}
+
+// Server-side permission gate. Hiding a button is never the only defence.
+function requirePerm(name) {
+  return (req, res, next) => {
+    if (!can(req.admin && (req.admin.doc || req.admin), name)) {
+      return res.status(403).json({
+        error: 'You do not have permission for this action.',
+        code: 'FORBIDDEN',
+        permission: name,
+      });
+    }
+    next();
+  };
+}
+
+// Admin login lockout: 5 failures in a row locks that username+IP for 10 min.
+const LOGIN_MAX_FAILS = 5;
+const LOGIN_LOCK_MS = 10 * 60 * 1000;
+const loginFails = new Map();
+
+function loginKey(req, username) {
+  return String(username || '').toLowerCase() + '|' + String(req.ip || '');
+}
+function loginLockedFor(key) {
+  const row = loginFails.get(key);
+  if (!row) return 0;
+  if (row.lockedUntil && row.lockedUntil > Date.now()) return row.lockedUntil - Date.now();
+  return 0;
+}
+function noteLoginFailure(key) {
+  const now = Date.now();
+  const row = loginFails.get(key) || { count: 0, lockedUntil: 0 };
+  row.count += 1;
+  if (row.count >= LOGIN_MAX_FAILS) {
+    row.lockedUntil = now + LOGIN_LOCK_MS;
+    row.count = 0;
+  }
+  loginFails.set(key, row);
+  return row;
+}
+function clearLoginFailures(key) {
+  loginFails.delete(key);
 }
 function optionalUserId(req) {
   const h = req.headers.authorization;
@@ -169,6 +253,69 @@ function fail(res, e) {
 const h = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => fail(res, e));
 
 const genOTP = () => Math.floor(100000 + Math.random() * 900000).toString();
+
+function generatePassword() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+  const bytes = crypto.randomBytes(10);
+  let out = '';
+  for (let i = 0; i < 10; i++) out += alphabet[bytes[i] % alphabet.length];
+  return out + '@' + crypto.randomInt(10, 99);
+}
+
+// Sends a push for a set of user ids. Never throws: the notification doc is
+// updated with sent/failed counts, and invalid tokens are pruned.
+async function deliverPush(uids, payload, notificationId) {
+  const result = { sent: 0, failed: 0 };
+  try {
+    const tokens = await repo.tokensForUsers(uids, false);
+    if (!tokens.length) {
+      if (notificationId) await repo.touchNotification(notificationId, { pushStatus: 'no_tokens', sentCount: 0, failCount: 0 });
+      return result;
+    }
+    const res = await push.sendToTokens(tokens.map((t) => t.token), payload);
+    result.sent = res.sent;
+    result.failed = res.failed;
+    if (res.invalid && res.invalid.length) {
+      const byUid = new Map();
+      for (const t of tokens) {
+        if (!res.invalid.includes(t.token)) continue;
+        if (!byUid.has(t.uid)) byUid.set(t.uid, []);
+        byUid.get(t.uid).push(t.token);
+      }
+      for (const [uid, toks] of byUid) await repo.removeFcmTokens(uid, toks, false);
+    }
+    if (notificationId) {
+      await repo.touchNotification(notificationId, {
+        sentCount: res.sent,
+        failCount: res.failed,
+        pushStatus: res.skipped ? 'skipped' : 'sent',
+      });
+    }
+  } catch (e) {
+    console.error('[PUSH] deliver failed:', e.message);
+    if (notificationId) {
+      try { await repo.touchNotification(notificationId, { pushStatus: 'failed' }); } catch (_) { /* best effort */ }
+    }
+  }
+  return result;
+}
+
+async function deliverTopic(topic, payload, notificationId) {
+  try {
+    const res = await push.sendToTopic(topic, payload);
+    if (notificationId) {
+      await repo.touchNotification(notificationId, {
+        sentCount: res.sent,
+        failCount: res.failed,
+        pushStatus: res.skipped ? 'skipped' : 'sent',
+      });
+    }
+    return res;
+  } catch (e) {
+    console.error('[PUSH] topic failed:', e.message);
+    return { sent: 0, failed: 0, error: true };
+  }
+}
 
 function webhookAllowed(req) {
   const secret = process.env.WEBHOOK_SECRET;
@@ -253,7 +400,7 @@ app.post('/api/register', h(async (req, res) => {
       passwordHash: bcrypt.hashSync(password, 8),
       referralCode: referral_code || null,
     });
-    const token = jwt.sign({ id: created.uid, phone, role: 'user' }, JWT_SECRET, { expiresIn: USER_TOKEN_TTL });
+    const token = jwt.sign({ id: created.uid, phone, role: 'user', tv: 0 }, JWT_SECRET, { expiresIn: USER_TOKEN_TTL });
     res.json({
       token,
       user: {
@@ -298,40 +445,216 @@ app.post('/api/login', h(async (req, res) => {
   if (!user || !user.passwordHash || !bcrypt.compareSync(String(password || ''), user.passwordHash)) {
     return res.json({ error: 'Invalid credentials' });
   }
+  if (user.status === 'locked') {
+    return res.json({ error: 'This account is locked. Contact support.', code: 'ACCOUNT_LOCKED' });
+  }
   if (user.banned) {
     return res.json({ error: 'Your account is banned. Reason: ' + (user.banReason || 'Violation of fair play') + ' Contact support.' });
   }
-  const token = jwt.sign({ id: user.id, phone: user.phone, role: 'user' }, JWT_SECRET, { expiresIn: USER_TOKEN_TTL });
+  const tv = Number(user.tokenVersion || 0);
+  const token = jwt.sign({ id: user.id, phone: user.phone, role: 'user', tv }, JWT_SECRET, { expiresIn: USER_TOKEN_TTL });
+  try { await repo.recordUserLogin(user.id); } catch (e) { console.error('[LOGIN] lastLogin update failed:', e.message); }
   res.json({
     token,
     user: {
       id: user.id,
       phone: user.phone,
       username: user.username,
+      email: user.email || null,
       wallet_balance: Number(user.walletBalance || 0),
       referral_code: user.referralCode,
+      must_change_password: !!user.mustChangePassword,
+      status: user.status === 'locked' ? 'locked' : 'active',
     },
   });
 }));
 
 app.post('/api/admin/login', h(async (req, res) => {
   const { username, password } = req.body || {};
+  const key = loginKey(req, username);
+  const wait = loginLockedFor(key);
+  if (wait > 0) {
+    return res.status(429).json({
+      error: `Too many failed attempts. Try again in ${Math.ceil(wait / 60000)} minute(s).`,
+      code: 'LOCKED_OUT',
+      retry_after_seconds: Math.ceil(wait / 1000),
+    });
+  }
   let admin;
   try {
     admin = await repo.findAdmin(String(username || ''));
   } catch (e) {
-    // Never mask a storage failure as "invalid credentials".
     console.error('[ADMIN LOGIN] storage error:', e.message);
     return res.status(500).json({ error: 'Database error' });
   }
-  if (!admin || !admin.passwordHash || !bcrypt.compareSync(String(password || ''), admin.passwordHash)) {
+  const ok = !!admin && !!admin.passwordHash && bcrypt.compareSync(String(password || ''), admin.passwordHash);
+  if (!ok) {
+    noteLoginFailure(key);
+    try {
+      await repo.audit('unknown', 'admin_login_failed', 'admin', String(username || '').toLowerCase(), {
+        username: String(username || '').slice(0, 40), ip: String(req.ip || ''),
+      });
+    } catch (e) { console.error('[ADMIN LOGIN] audit failed:', e.message); }
     return res.status(200).json({ error: 'Invalid admin' });
   }
-  const token = jwt.sign({ id: admin.id || username, username: admin.username || username, role: 'admin' }, JWT_SECRET, { expiresIn: ADMIN_TOKEN_TTL });
-  res.json({ token });
+  if (admin.disabled) {
+    try {
+      await repo.audit('unknown', 'admin_login_disabled', 'admin', admin.id, { username: admin.id });
+    } catch (e) { console.error('[ADMIN LOGIN] audit failed:', e.message); }
+    return res.status(403).json({ error: 'This admin account is disabled.', code: 'ADMIN_DISABLED' });
+  }
+  clearLoginFailures(key);
+  try { await repo.touchAdminLogin(admin.id); } catch (e) { console.error('[ADMIN LOGIN] lastLogin update failed:', e.message); }
+  const owner = isOwner(admin);
+  const token = jwt.sign({
+    id: admin.id,
+    username: admin.username || admin.id,
+    role: 'admin',
+    tv: Number(admin.tokenVersion || 0),
+  }, JWT_SECRET, { expiresIn: ADMIN_TOKEN_TTL });
+  res.json({
+    token,
+    admin: {
+      username: admin.username || admin.id,
+      display_name: admin.displayName || admin.username || admin.id,
+      role: owner ? 'owner' : 'admin',
+      is_owner: owner,
+    },
+    permissions: require('./permissions').permissionsFor(owner ? 'owner' : 'admin'),
+  });
 }));
 
-// --------------------------------------------------------------- tournaments
+// ------------------------------------------------------------------- push
+app.post('/api/push/register', auth, h(async (req, res) => {
+  const token = String((req.body || {}).token || '').trim();
+  if (!token) return res.status(400).json({ error: 'Push token required' });
+  await repo.addFcmToken(req.user.id, token, false);
+  res.json({ success: true });
+}));
+
+app.post('/api/push/unregister', auth, h(async (req, res) => {
+  const token = String((req.body || {}).token || '').trim();
+  if (token) await repo.removeFcmToken(req.user.id, token, false);
+  res.json({ success: true });
+}));
+
+app.post('/api/admin/push/register', adminAuth, h(async (req, res) => {
+  const token = String((req.body || {}).token || '').trim();
+  if (!token) return res.status(400).json({ error: 'Push token required' });
+  await repo.addFcmToken(req.admin.id, token, true);
+  res.json({ success: true });
+}));
+
+app.post('/api/admin/push/unregister', adminAuth, h(async (req, res) => {
+  const token = String((req.body || {}).token || '').trim();
+  if (token) await repo.removeFcmToken(req.admin.id, token, true);
+  res.json({ success: true });
+}));
+
+// ------------------------------------------------------------- user account
+app.post('/api/my/change-password', auth, h(async (req, res) => {
+  const { current_password, new_password } = req.body || {};
+  if (!new_password || String(new_password).length < 8) {
+    return res.status(400).json({ error: 'New password must be at least 8 characters' });
+  }
+  const user = req.userDoc;
+  if (!user.passwordHash || !bcrypt.compareSync(String(current_password || ''), user.passwordHash)) {
+    return res.status(400).json({ error: 'Current password is incorrect' });
+  }
+  if (String(current_password) === String(new_password)) {
+    return res.status(400).json({ error: 'Choose a different password' });
+  }
+  await repo.setPassword(user.id, bcrypt.hashSync(String(new_password), 8), { mustChange: false, changedBy: 'self' });
+  const fresh = await repo.findUserById(user.id);
+  const token = jwt.sign({
+    id: user.id, phone: fresh.phone, role: 'user', tv: Number(fresh.tokenVersion || 0),
+  }, JWT_SECRET, { expiresIn: USER_TOKEN_TTL });
+  res.json({ success: true, token, message: 'Password changed' });
+}));
+
+app.get('/api/my/profile', auth, h(async (req, res) => {
+  res.json(repo.userDto(req.userDoc));
+}));
+
+// ------------------------------------------------------------------ admins
+app.get('/api/admin/me', adminAuth, h(async (req, res) => {
+  const { permissionsFor } = require('./permissions');
+  res.json({
+    username: req.admin.username,
+    display_name: req.admin.doc.displayName || req.admin.username,
+    role: req.admin.role,
+    is_owner: req.admin.isOwner,
+    permissions: permissionsFor(req.admin.role),
+  });
+}));
+
+app.get('/api/admin/admins', adminAuth, requirePerm('manageAdmins'), h(async (req, res) => {
+  res.json(await repo.listAdmins());
+}));
+
+app.post('/api/admin/admins', adminAuth, requirePerm('manageAdmins'), h(async (req, res) => {
+  const body = req.body || {};
+  const username = String(body.username || '').trim().toLowerCase();
+  let password = String(body.password || '');
+  if (body.generate || !password) password = generatePassword();
+  if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+    return res.status(400).json({ error: 'Username must be 3-32 letters, numbers, dots, dashes or underscores' });
+  }
+  const id = await repo.createAdmin({
+    username,
+    displayName: body.display_name || username,
+    passwordHash: bcrypt.hashSync(password, 8),
+    createdBy: req.admin.username,
+  });
+  await repo.audit(req.admin.username, 'create_admin', 'admin', id, { username, display_name: body.display_name || username });
+  res.json({ success: true, username: id, password, message: 'Share this with the admin; it is shown once' });
+}));
+
+app.put('/api/admin/admins/:username', adminAuth, requirePerm('manageAdmins'), h(async (req, res) => {
+  const body = req.body || {};
+  const patch = {};
+  if (body.display_name !== undefined) patch.displayName = body.display_name;
+  if (body.disabled !== undefined) patch.disabled = !!body.disabled;
+  await repo.updateAdmin(req.params.username, patch);
+  await repo.audit(req.admin.username, patch.disabled === true ? 'disable_admin' : patch.disabled === false ? 'enable_admin' : 'rename_admin', 'admin', String(req.params.username).toLowerCase(), {
+    display_name: body.display_name,
+  });
+  res.json({ success: true });
+}));
+
+app.post('/api/admin/admins/:username/password', adminAuth, requirePerm('manageAdmins'), h(async (req, res) => {
+  const body = req.body || {};
+  let password = String(body.password || '');
+  if (body.generate || !password) password = generatePassword();
+  if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  await repo.setAdminPassword(req.params.username, bcrypt.hashSync(password, 8));
+  await repo.audit(req.admin.username, 'reset_admin_password', 'admin', String(req.params.username).toLowerCase(), null);
+  res.json({ success: true, password, message: 'Share this with the admin; it is shown once' });
+}));
+
+app.delete('/api/admin/admins/:username', adminAuth, requirePerm('manageAdmins'), h(async (req, res) => {
+  await repo.deleteAdmin(req.params.username);
+  await repo.audit(req.admin.username, 'delete_admin', 'admin', String(req.params.username).toLowerCase(), null);
+  res.json({ success: true });
+}));
+
+app.post('/api/admin/admins/disable-all', adminAuth, requirePerm('manageAdmins'), h(async (req, res) => {
+  const r = await repo.disableOtherAdmins(req.admin.username);
+  await repo.audit(req.admin.username, 'disable_all_admins', 'admin', null, r);
+  res.json({ success: true, ...r });
+}));
+
+app.get('/api/admin/audit', adminAuth, requirePerm('viewAudit'), h(async (req, res) => {
+  res.json(await repo.listAudit({
+    actor: req.query.actor || null,
+    action: req.query.action || null,
+    page: Number(req.query.page) || 0,
+    limit: Number(req.query.limit) || 50,
+  }));
+}));
+
+
 app.get('/api/tournaments', h(async (req, res) => {
   res.json(await repo.listTournaments(req.query.status));
 }));
@@ -358,7 +681,16 @@ app.post('/api/tournaments/:id/join', auth, h(async (req, res) => {
   const { game_id, game_name } = req.body || {};
   const inGameName = game_name ? `${game_id} (${game_name})` : (game_id || '');
   const r = await repo.joinTournament(req.params.id, req.user.id, inGameName);
-  res.json({ success: true, message: 'Joined! Coins deducted from wallet', balance: r.balance });
+  res.json({
+    success: true,
+    message: 'Joined! Coins deducted from wallet',
+    // A join charges the wallet, so hand the authoritative numbers back. The
+    // sheet uses them to update the coin chip and wallet without another poll.
+    balance: r.balance,
+    wallet_balance: r.balance,
+    entry_fee: r.entry_fee,
+    join_id: r.join_id,
+  });
 }));
 
 app.get('/api/my/contests', auth, h(async (req, res) => {
@@ -545,7 +877,7 @@ app.get('/api/admin/tournaments', adminAuth, h(async (req, res) => {
   res.json(await repo.adminTournaments());
 }));
 
-app.post('/api/admin/tournaments', adminAuth, h(async (req, res) => {
+app.post('/api/admin/tournaments', adminAuth, requirePerm('manageMatches'), h(async (req, res) => {
   const body = req.body || {};
   if (!String(body.title || '').trim()) return res.status(400).json({ error: 'Match title is required' });
   if (!body.game_id) return res.status(400).json({ error: 'Select a game for this match' });
@@ -557,47 +889,67 @@ app.post('/api/admin/tournaments', adminAuth, h(async (req, res) => {
   res.json({ success: true, id });
 }));
 
-app.put('/api/admin/tournaments/:id', adminAuth, h(async (req, res) => {
+app.put('/api/admin/tournaments/:id', adminAuth, requirePerm('manageMatches'), h(async (req, res) => {
   const body = req.body || {};
-  if (body.game_id !== undefined) {
-    if (!body.game_id) return res.status(400).json({ error: 'Select a game for this match' });
+  // Only validate when the game is actually being changed. Status changes,
+  // cancels and legacy matches without a game must never be blocked here.
+  const changingGame = body.game_id !== undefined && body.game_id !== null && String(body.game_id).trim() !== '';
+  if (changingGame) {
     const game = await repo.getGame(body.game_id);
     if (!game) return res.status(400).json({ error: 'Select a valid game' });
     body.game = game.title;
+  } else {
+    delete body.game_id;
   }
   await repo.updateTournament(req.params.id, body);
-  await repo.audit(req.admin.username, 'update_tournament', 'tournament', req.params.id, null);
+  await repo.audit(req.admin.username, 'update_tournament', 'tournament', req.params.id, body.status ? { status: body.status } : null);
   res.json({ success: true });
 }));
 
-app.post('/api/admin/tournaments/:id/duplicate', adminAuth, h(async (req, res) => {
+app.post('/api/admin/tournaments/:id/duplicate', adminAuth, requirePerm('manageMatches'), h(async (req, res) => {
   const id = await repo.duplicateTournament(req.params.id, req.admin.username);
   await repo.audit(req.admin.username, 'duplicate_tournament', 'tournament', id, { from: req.params.id });
   res.json({ success: true, id });
 }));
 
-app.delete('/api/admin/tournaments/:id', adminAuth, h(async (req, res) => {
+app.delete('/api/admin/tournaments/:id', adminAuth, requirePerm('manageMatches'), h(async (req, res) => {
   await repo.deleteTournament(req.params.id);
   await repo.audit(req.admin.username, 'delete_tournament', 'tournament', req.params.id, null);
   res.json({ success: true });
 }));
 
-app.post('/api/admin/tournaments/:id/end', adminAuth, h(async (req, res) => {
+app.post('/api/admin/tournaments/:id/end', adminAuth, requirePerm('manageMatches'), h(async (req, res) => {
   await repo.endTournament(req.params.id);
   await repo.audit(req.admin.username, 'end_tournament', 'tournament', req.params.id, null);
   res.json({ success: true, message: 'Tournament ended, moved to Result' });
 }));
 
-app.post('/api/admin/tournaments/:id/release-room', adminAuth, h(async (req, res) => {
-  await repo.releaseRoom(req.params.id);
+app.post('/api/admin/tournaments/:id/release-room', adminAuth, requirePerm('manageMatches'), h(async (req, res) => {
+  const r = await repo.releaseRoom(req.params.id);
   await repo.audit(req.admin.username, 'release_room', 'tournament', req.params.id, null);
+  if (r.firstRelease && r.joinedUserIds.length) {
+    await deliverPush(r.joinedUserIds, {
+      title: 'Room details released',
+      body: `${r.title}: room ID and password are live`,
+      data: { screen: `match:${req.params.id}` },
+    });
+  }
   res.json({ success: true, message: 'Room details released to joined players' });
 }));
 
-app.post('/api/admin/tournaments/:id/cancel', adminAuth, h(async (req, res) => {
+app.post('/api/admin/tournaments/:id/cancel', adminAuth, requirePerm('manageMatches'), h(async (req, res) => {
+  const joins = await repo.tournamentJoins(req.params.id);
   const r = await repo.cancelTournament(req.params.id);
   await repo.audit(req.admin.username, 'cancel_tournament', 'tournament', req.params.id, r);
-  res.json({ success: true, message: r.already ? 'Already cancelled' : `Cancelled and refunded ${r.refunded} player(s)`, refunded: r.refunded || 0 });
+  const uids = [...new Set(joins.map((j) => j.user_id))];
+  if (uids.length) {
+    await deliverPush(uids, {
+      title: 'Match cancelled',
+      body: 'Entry fees were refunded to your wallet.',
+      data: { screen: 'matches' },
+    });
+  }
+  res.json({ success: true, message: `Cancelled and refunded ${r.refunded} player(s)`, refunded: r.refunded || 0 });
 }));
 
 app.get('/api/admin/tournaments/:id/joins', adminAuth, h(async (req, res) => {
@@ -605,7 +957,7 @@ app.get('/api/admin/tournaments/:id/joins', adminAuth, h(async (req, res) => {
 }));
 
 // Preview (no confirm) returns computed winnings for the admin to review.
-app.post('/api/admin/tournaments/:id/result', adminAuth, h(async (req, res) => {
+app.post('/api/admin/tournaments/:id/result', adminAuth, requirePerm('declareResults'), h(async (req, res) => {
   const t = await repo.getTournament(req.params.id);
   if (!t) return res.status(404).json({ error: 'Not found' });
   const body = req.body || {};
@@ -614,31 +966,108 @@ app.post('/api/admin/tournaments/:id/result', adminAuth, h(async (req, res) => {
   }
   const r = await repo.declareResult(req.params.id, body.results || []);
   await repo.audit(req.admin.username, 'declare_result', 'tournament', req.params.id, { paid: r.paid });
+  const joins = await repo.tournamentJoins(req.params.id);
+  const uids = [...new Set(joins.map((j) => j.user_id))];
+  if (uids.length) {
+    await deliverPush(uids, {
+      title: 'Result declared',
+      body: 'Kills, rank and winnings are now in your match history.',
+      data: { screen: `match:${req.params.id}` },
+    });
+  }
   res.json({ success: true, already: !!r.already, paid: r.paid || 0, results: r.results || [] });
 }));
 
-app.get('/api/admin/users', adminAuth, h(async (req, res) => {
-  res.json(await repo.adminUsers(req.query.search));
+app.get('/api/admin/users', adminAuth, requirePerm('viewPlayers'), h(async (req, res) => {
+  res.json(await repo.adminUsers(req.query.search, {
+    page: Number(req.query.page) || 0,
+    limit: Number(req.query.limit) || 50,
+  }));
 }));
 
-app.get('/api/admin/users/:id/details', adminAuth, h(async (req, res) => {
+app.get('/api/admin/users/:id/details', adminAuth, requirePerm('viewPlayers'), h(async (req, res) => {
   res.json(await repo.adminUserDetails(req.params.id));
 }));
 
-app.post('/api/admin/users/:id/ban', adminAuth, h(async (req, res) => {
+app.get('/api/admin/users/:id/history/:kind', adminAuth, requirePerm('viewPlayers'), h(async (req, res) => {
+  res.json(await repo.adminUserPage(req.params.id, req.params.kind, {
+    page: Number(req.query.page) || 0,
+    limit: Number(req.query.limit) || 20,
+  }));
+}));
+
+app.post('/api/admin/users/:id/ban', adminAuth, requirePerm('blockPlayers'), h(async (req, res) => {
   const reason = (req.body || {}).reason;
   await repo.setBan(req.params.id, true, reason);
   await repo.audit(req.admin.username, 'ban_user', 'user', req.params.id, { reason });
   res.json({ success: true, message: 'User banned' });
 }));
 
-app.post('/api/admin/users/:id/unban', adminAuth, h(async (req, res) => {
+app.post('/api/admin/users/:id/unban', adminAuth, requirePerm('blockPlayers'), h(async (req, res) => {
   await repo.setBan(req.params.id, false, '');
   await repo.audit(req.admin.username, 'unban_user', 'user', req.params.id, null);
   res.json({ success: true, message: 'User unbanned' });
 }));
 
-app.post('/api/admin/users/:id/wallet-adjust', adminAuth, h(async (req, res) => {
+// Admin-typed or generated temporary password. Hashed immediately; the plain
+// value is returned once in this response and never stored or logged.
+app.post('/api/admin/users/:id/reset-password', adminAuth, requirePerm('resetUserPassword'), h(async (req, res) => {
+  const body = req.body || {};
+  let password = String(body.password || '');
+  if (body.generate || !password) password = generatePassword();
+  if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+  const user = await repo.findUserById(req.params.id);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+  await repo.setPassword(user.id, bcrypt.hashSync(password, 8), { mustChange: true, changedBy: req.admin.username });
+  await repo.audit(req.admin.username, 'reset_user_password', 'user', user.id, { username: user.username });
+  res.json({ success: true, password, message: 'Share this with the player; tell them to change it' });
+}));
+
+app.put('/api/admin/users/:id/identity', adminAuth, h(async (req, res) => {
+  const { field, value, reason } = req.body || {};
+  const perm = field === 'phone' ? 'editUserPhone' : field === 'email' ? 'editUserEmail' : field === 'username' ? 'editUserUsername' : null;
+  if (!perm) return res.status(400).json({ error: 'Unknown field' });
+  if (!can(req.admin.doc, perm)) {
+    return res.status(403).json({ error: 'You do not have permission to change this field.', code: 'FORBIDDEN', permission: perm });
+  }
+  const why = String(reason || '').trim();
+  if (why.length < 5) return res.status(400).json({ error: 'A reason of at least 5 characters is required' });
+  const r = await repo.updateUserIdentity(req.params.id, field, value, { actor: req.admin.username, reason: why });
+  if (!r.unchanged) {
+    await repo.audit(req.admin.username, 'edit_user_' + field, 'user', req.params.id, {
+      field, old_value: r.oldValue, new_value: r.newValue, reason: why,
+    });
+    // Notify the player in-app (and by push when a device is registered).
+    const masked = field === 'phone' ? 'phone number' : field === 'email' ? 'email address' : 'username';
+    const nid = await repo.createNotification({
+      title: 'Account details updated',
+      body: `Support changed your ${masked}. If this was not you, contact support immediately.`,
+      target: 'specific',
+      targetUserId: req.params.id,
+      sentBy: req.admin.username,
+    });
+    await deliverPush([req.params.id], { title: 'Account details updated', body: `Support changed your ${masked}.`, data: { screen: 'profile' } }, nid);
+  }
+  res.json({ success: true, unchanged: !!r.unchanged, field, old_value: r.oldValue, new_value: r.newValue });
+}));
+
+app.post('/api/admin/users/:id/lock', adminAuth, requirePerm('lockAccount'), h(async (req, res) => {
+  const reason = String((req.body || {}).reason || '').trim();
+  if (reason.length < 5) return res.status(400).json({ error: 'A reason of at least 5 characters is required' });
+  const user = await repo.findUserById(req.params.id);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+  const r = await repo.lockUser(user.id, reason, req.admin.username);
+  await repo.audit(req.admin.username, 'lock_user', 'user', user.id, { reason, flagged_withdrawals: r.flaggedWithdrawals });
+  res.json({ success: true, flagged_withdrawals: r.flaggedWithdrawals });
+}));
+
+app.post('/api/admin/users/:id/unlock', adminAuth, requirePerm('lockAccount'), h(async (req, res) => {
+  const r = await repo.unlockUser(req.params.id, req.admin.username);
+  await repo.audit(req.admin.username, 'unlock_user', 'user', req.params.id, null);
+  res.json({ success: true, ...r });
+}));
+
+app.post('/api/admin/users/:id/wallet-adjust', adminAuth, requirePerm('walletAdjust'), h(async (req, res) => {
   const { amount, reason, request_id } = req.body || {};
   const r = await repo.adjustWallet(req.params.id, amount, reason, request_id, req.admin.username);
   if (!r.already) {
@@ -658,63 +1087,63 @@ app.get('/api/admin/withdraws', adminAuth, h(async (req, res) => {
   res.json(await repo.adminWithdraws(req.query.status));
 }));
 
-app.post('/api/admin/withdraws/:id/action', adminAuth, h(async (req, res) => {
+app.post('/api/admin/withdraws/:id/action', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
   const { status, admin_txn_id, admin_note } = req.body || {};
   const r = await repo.withdrawAction(req.params.id, status, admin_txn_id, admin_note);
   await repo.audit(req.admin.username, 'withdraw_' + status, 'withdraw', req.params.id, { amount: admin_txn_id || null });
   res.json({ success: true, already: !!r.already });
 }));
 
-app.get('/api/admin/stats', adminAuth, h(async (req, res) => {
+app.get('/api/admin/stats', adminAuth, requirePerm('viewDashboard'), h(async (req, res) => {
   res.json(await repo.adminStats());
 }));
 
 // ------------------------------------------------------------ content admin
-app.get('/api/admin/games', adminAuth, h(async (req, res) => {
+app.get('/api/admin/games', adminAuth, requirePerm('manageGames'), h(async (req, res) => {
   res.json(await repo.listGames({ includeInactive: true }));
 }));
 
-app.post('/api/admin/games', adminAuth, h(async (req, res) => {
+app.post('/api/admin/games', adminAuth, requirePerm('manageGames'), h(async (req, res) => {
   const id = await repo.createGame(req.body || {});
   await repo.audit(req.admin.username, 'create_game', 'game', id, { title: (req.body || {}).title });
   res.json({ success: true, id });
 }));
 
-app.put('/api/admin/games/:id', adminAuth, h(async (req, res) => {
+app.put('/api/admin/games/:id', adminAuth, requirePerm('manageGames'), h(async (req, res) => {
   await repo.updateGame(req.params.id, req.body || {});
   await repo.audit(req.admin.username, 'update_game', 'game', req.params.id, null);
   res.json({ success: true });
 }));
 
-app.delete('/api/admin/games/:id', adminAuth, h(async (req, res) => {
+app.delete('/api/admin/games/:id', adminAuth, requirePerm('manageGames'), h(async (req, res) => {
   await repo.deleteGame(req.params.id);
   await repo.audit(req.admin.username, 'delete_game', 'game', req.params.id, null);
   res.json({ success: true });
 }));
 
-app.get('/api/admin/banners', adminAuth, h(async (req, res) => {
+app.get('/api/admin/banners', adminAuth, requirePerm('manageBanners'), h(async (req, res) => {
   res.json(await repo.listBanners({ includeInactive: true }));
 }));
 
-app.post('/api/admin/banners', adminAuth, h(async (req, res) => {
+app.post('/api/admin/banners', adminAuth, requirePerm('manageBanners'), h(async (req, res) => {
   const id = await repo.createBanner(req.body || {});
   await repo.audit(req.admin.username, 'create_banner', 'banner', id, null);
   res.json({ success: true, id });
 }));
 
-app.put('/api/admin/banners/:id', adminAuth, h(async (req, res) => {
+app.put('/api/admin/banners/:id', adminAuth, requirePerm('manageBanners'), h(async (req, res) => {
   await repo.updateBanner(req.params.id, req.body || {});
   await repo.audit(req.admin.username, 'update_banner', 'banner', req.params.id, null);
   res.json({ success: true });
 }));
 
-app.delete('/api/admin/banners/:id', adminAuth, h(async (req, res) => {
+app.delete('/api/admin/banners/:id', adminAuth, requirePerm('manageBanners'), h(async (req, res) => {
   await repo.deleteBanner(req.params.id);
   await repo.audit(req.admin.username, 'delete_banner', 'banner', req.params.id, null);
   res.json({ success: true });
 }));
 
-app.post('/api/admin/upload', adminAuth, imageUpload.single('image'), h(async (req, res) => {
+app.post('/api/admin/upload', adminAuth, requirePerm('manageGames'), imageUpload.single('image'), h(async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Choose an image to upload' });
   try {
     const stored = await storeImage(req.file);
@@ -734,42 +1163,79 @@ app.get('/api/admin/settings', adminAuth, h(async (req, res) => {
 }));
 
 app.put('/api/admin/settings', adminAuth, h(async (req, res) => {
-  const settings = await repo.updateSettings(req.body || {});
-  await repo.audit(req.admin.username, 'update_settings', 'settings', 'app', null);
+  const body = req.body || {};
+  const sensitive = Object.keys(body).filter((k) => !ADMIN_EDITABLE_SETTINGS.includes(k));
+  if (sensitive.length && !can(req.admin.doc, 'updateSensitiveSettings')) {
+    return res.status(403).json({
+      error: 'Only the owner can change these settings.',
+      code: 'FORBIDDEN',
+      permission: 'updateSensitiveSettings',
+    });
+  }
+  const settings = await repo.updateSettings(body);
+  await repo.audit(req.admin.username, 'update_settings', 'settings', 'app', { keys: Object.keys(body) });
   res.json({ success: true, settings });
 }));
 
-app.post('/api/admin/notifications', adminAuth, h(async (req, res) => {
+app.post('/api/admin/notifications', adminAuth, requirePerm('sendNotifications'), h(async (req, res) => {
   const { title, message, target, target_user_id, target_match_id, image_url } = req.body || {};
   if (!title || !message) return res.status(400).json({ error: 'Title and message are required' });
   const mode = target || 'all';
   let sent = 0;
+  let pushResult = { sent: 0, failed: 0 };
 
   if (mode === 'match') {
     if (!target_match_id) return res.status(400).json({ error: 'Choose a match' });
     const rows = await repo.tournamentJoins(target_match_id);
+    if (!rows.length) return res.status(400).json({ error: 'No players joined this match yet' });
+    const ids = [];
     for (const row of rows) {
-      await repo.createNotification({
+      const id = await repo.createNotification({
         title, body: message, target: 'specific',
         targetUserId: row.user_id, targetMatchId: target_match_id,
         sentBy: req.admin.username, imageUrl: image_url,
       });
+      ids.push(id);
       sent++;
     }
-  } else {
-    await repo.createNotification({
-      title, body: message,
-      target: mode,
-      targetUserId: mode === 'specific' ? target_user_id : null,
-      targetMatchId: null,
-      sentBy: req.admin.username,
-      imageUrl: image_url,
+    const uids = [...new Set(rows.map((r) => r.user_id))];
+    pushResult = await deliverPush(uids, {
+      title, body: message, imageUrl: image_url,
+      data: { screen: `match:${target_match_id}` },
     });
+    for (const id of ids) {
+      await repo.touchNotification(id, {
+        sentCount: pushResult.sent, failCount: pushResult.failed,
+        pushStatus: pushResult.skipped ? 'skipped' : 'sent',
+      });
+    }
+  } else if (mode === 'specific') {
+    if (!target_user_id) return res.status(400).json({ error: 'Choose a player' });
+    const id = await repo.createNotification({
+      title, body: message, target: 'specific',
+      targetUserId: target_user_id, targetMatchId: null,
+      sentBy: req.admin.username, imageUrl: image_url,
+    });
+    pushResult = await deliverPush([target_user_id], {
+      title, body: message, imageUrl: image_url, data: { screen: 'notifications' },
+    }, id);
+    sent = 1;
+  } else {
+    const id = await repo.createNotification({
+      title, body: message, target: 'all',
+      targetUserId: null, targetMatchId: null,
+      sentBy: req.admin.username, imageUrl: image_url,
+    });
+    pushResult = await deliverTopic('all', {
+      title, body: message, imageUrl: image_url, data: { screen: 'notifications' },
+    }, id);
     sent = 1;
   }
 
-  await repo.audit(req.admin.username, 'send_notification', 'notification', null, { target: mode, sent });
-  res.json({ success: true, sent, push: 'pending' });
+  await repo.audit(req.admin.username, 'send_notification', 'notification', null, {
+    target: mode, sent, push_sent: pushResult.sent, push_failed: pushResult.failed,
+  });
+  res.json({ success: true, sent, push: { sent: pushResult.sent, failed: pushResult.failed } });
 }));
 
 // ----------------------------------------------------------- notifications
@@ -851,3 +1317,4 @@ app.use((err, req, res, next) => {
 });
 
 module.exports = { app, repo, createRepo };
+

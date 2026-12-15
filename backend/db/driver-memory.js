@@ -94,6 +94,7 @@ class MemoryDriver {
       rows = rows.filter((r) => sign * cmp(r[field], startAfter) > 0);
     }
 
+    if (opts.offset) rows = rows.slice(Number(opts.offset) || 0);
     if (limit) rows = rows.slice(0, limit);
     return rows.map(clone);
   }

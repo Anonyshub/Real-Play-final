@@ -123,6 +123,7 @@ class FirestoreDriver {
     for (const w of opts.where || []) q = q.where(w.field, w.op, this._in(w.value));
     for (const o of opts.orderBy || []) q = q.orderBy(o.field, o.dir || 'asc');
     if (opts.startAfter !== undefined) q = q.startAfter(this._in(opts.startAfter));
+    if (opts.offset) q = q.offset(Number(opts.offset) || 0);
     if (opts.limit) q = q.limit(opts.limit);
     return q;
   }

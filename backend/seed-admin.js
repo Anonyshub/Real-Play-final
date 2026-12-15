@@ -1,7 +1,7 @@
 'use strict';
-// First-boot admin seeding for the Firestore backend. The password is hashed
-// with bcrypt and never stored or logged in plaintext. Seeding only happens
-// when the admins collection is empty, so an existing admin is never reset.
+// First-boot owner seeding for the Firestore backend. The password is hashed
+// with bcrypt and never stored or logged in plaintext. The boot account is the
+// single owner; it is upgraded in place on existing installs and never reset.
 
 const bcrypt = require('bcryptjs');
 
@@ -22,8 +22,8 @@ async function seedAdminIfConfigured(repo) {
   const seed = readSeed();
   if (!seed) return { skipped: true };
   const hash = bcrypt.hashSync(seed.password, 10);
-  const r = await repo.ensureAdmin(seed.username, hash);
-  return { created: !!r.created, username: r.username };
+  const r = await repo.ensureOwner(seed.username, hash);
+  return { created: !!r.created, username: r.owner || seed.username };
 }
 
 module.exports = { seedAdminIfConfigured, readSeed };

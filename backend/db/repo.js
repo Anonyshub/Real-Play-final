@@ -7,6 +7,8 @@ const COLL = {
   users: 'users',
   admins: 'admins',
   phoneIndex: 'phoneIndex',
+  usernameIndex: 'usernameIndex',
+  emailIndex: 'emailIndex',
   referralIndex: 'referralIndex',
   utrIndex: 'utrIndex',
   games: 'games',
@@ -93,6 +95,22 @@ function randCode() {
   return 'PC' + Math.random().toString(36).substring(2, 6).toUpperCase();
 }
 
+// A match is "ongoing" from its start time, without any server timer. Render's
+// free tier sleeps, so the status is derived on every read and written back
+// lazily the first time it is observed. Cancelled and resulted matches never
+// auto-change; only declare-result moves an ongoing match to result.
+function effectiveStatus(t, now = Date.now()) {
+  if (!t) return null;
+  const status = t.status || 'upcoming';
+  if (status !== 'upcoming') return status;
+  const start = t.startTime ? new Date(t.startTime).getTime() : NaN;
+  if (!isNaN(start) && start <= now) return 'ongoing';
+  return 'upcoming';
+}
+
+const INDIAN_MOBILE = /^[6-9]\d{9}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
+
 class Repo {
   constructor(driver) {
     this.db = driver;
@@ -113,11 +131,17 @@ class Repo {
       id: u.id,
       phone: u.phone,
       username: u.username,
+      email: u.email || null,
       wallet_balance: Number(u.walletBalance || 0),
       referral_code: u.referralCode || null,
       referred_by: u.referredBy || null,
       banned: u.banned ? 1 : 0,
       ban_reason: u.banReason || '',
+      status: u.status === 'locked' ? 'locked' : 'active',
+      locked_reason: u.lockedReason || '',
+      must_change_password: !!u.mustChangePassword,
+      last_login: fmtDate(u.lastLoginAt),
+      last_password_change: fmtDate(u.lastPasswordChange),
       total_kills: Number(u.totalKills || 0),
       total_winnings: Number(u.totalEarning || 0),
       matches_played: Number(u.matchesPlayed || 0),
@@ -182,6 +206,7 @@ class Repo {
       order_id: t.orderId || null,
       utr: t.utr || null,
       screenshot_url: t.screenshotUrl || null,
+      tournament_id: t.tournamentId || null,
       reason: t.reason || null,
       admin: t.adminUsername || null,
       created_at: fmtDate(t.createdAt),
@@ -198,6 +223,8 @@ class Repo {
       status: w.status,
       admin_txn_id: w.adminTxnId || '',
       admin_note: w.adminNote || '',
+      flagged: !!w.flagged,
+      flag_reason: w.flagReason || '',
       created_at: fmtDate(w.createdAt),
     };
   }
@@ -208,8 +235,13 @@ class Repo {
       id: n.id,
       title: n.title,
       message: n.body || n.message || '',
+      image_url: n.imageUrl || null,
       target: n.target || 'all',
       target_user_id: n.targetUserId || null,
+      target_match_id: n.targetMatchId || null,
+      sent_count: Number(n.sentCount || 0),
+      fail_count: Number(n.failCount || 0),
+      push_status: n.pushStatus || 'pending',
       created_at: fmtDate(n.createdAt),
     };
   }
@@ -276,15 +308,20 @@ class Repo {
             referredBy: referrer ? referrer.id : null,
             banned: false,
             banReason: '',
+            status: 'active',
+            tokenVersion: 0,
+            mustChangePassword: false,
             totalKills: 0,
             totalEarning: 0,
             matchesPlayed: 0,
             fcmTokens: [],
             createdAt: now,
+            lastPasswordChange: now,
           });
           const uid = created && created.id ? created.id : created;
 
           tx.create(COLL.phoneIndex, phone, { uid });
+          tx.create(COLL.usernameIndex, String(username || phone).toLowerCase(), { uid });
           tx.create(COLL.referralIndex, code, { uid });
 
           let balance = 0;
@@ -327,35 +364,225 @@ class Repo {
   }
 
   async findAdmin(username) {
-    return this.db.get(COLL.admins, username);
+    if (!username) return null;
+    return this.db.get(COLL.admins, String(username).toLowerCase());
   }
 
-  // Seeds exactly one admin, and only when the collection is empty.
-  async ensureAdmin(username, passwordHash) {
+  // Seeds the owner from ADMIN_USERNAME / ADMIN_PASSWORD. Existing installs
+  // upgrade the boot account in place; it is the only owner and can never be
+  // demoted. If an owner already exists, the boot account is left untouched.
+  async ensureOwner(username, passwordHash) {
+    const key = String(username || '').toLowerCase();
+    if (!key) throw new RepoError('ADMIN_USERNAME_REQUIRED', 'ADMIN_USERNAME is required', 500);
     return this.db.runTransaction(async (tx) => {
-      const any = await tx.query(COLL.admins, { limit: 1 });
-      if (any.length) return { created: false, username: any[0].id };
-      tx.create(COLL.admins, String(username), {
-        username: String(username),
+      const existingOwner = await tx.query(COLL.admins, {
+        where: [{ field: 'role', op: '==', value: 'owner' }], limit: 1,
+      });
+      const current = await tx.get(COLL.admins, key);
+      if (existingOwner.length) {
+        if (!current) return { created: false, owner: existingOwner[0].id };
+        if (current.role === 'owner') {
+          tx.update(COLL.admins, key, { isOwner: true, role: 'owner', disabled: false });
+          return { created: false, owner: key };
+        }
+        return { created: false, owner: existingOwner[0].id };
+      }
+      if (current) {
+        tx.update(COLL.admins, key, {
+          role: 'owner', isOwner: true, disabled: false,
+          displayName: current.displayName || current.username || key,
+        });
+        return { created: false, owner: key };
+      }
+      tx.create(COLL.admins, key, {
+        username: key,
+        displayName: key,
         passwordHash,
-        role: 'admin',
+        role: 'owner',
+        isOwner: true,
+        disabled: false,
+        tokenVersion: 0,
+        fcmTokens: [],
+        createdBy: 'system',
         createdAt: new Date(),
       });
-      return { created: true, username: String(username) };
+      return { created: true, owner: key };
     });
   }
 
-  async setPassword(uid, passwordHash) {
-    await this.db.update(COLL.users, uid, { passwordHash });
+  async listAdmins() {
+    const rows = await this.db.query(COLL.admins, {
+      orderBy: [{ field: 'createdAt', dir: 'asc' }], limit: 200,
+    });
+    return rows.map((a) => ({
+      username: a.username || a.id,
+      display_name: a.displayName || a.username || a.id,
+      role: a.role === 'owner' || a.isOwner ? 'owner' : 'admin',
+      disabled: !!a.disabled,
+      created_by: a.createdBy || null,
+      created_at: fmtDate(a.createdAt),
+      last_login: fmtDate(a.lastLoginAt),
+    }));
+  }
+
+  async createAdmin({ username, displayName, passwordHash, createdBy }) {
+    const key = String(username || '').trim().toLowerCase();
+    if (!/^[a-z0-9._-]{3,32}$/.test(key)) {
+      throw new RepoError('INVALID_USERNAME', 'Username must be 3-32 letters, numbers, dots, dashes or underscores', 400);
+    }
+    return this.db.runTransaction(async (tx) => {
+      const exists = await tx.get(COLL.admins, key);
+      if (exists) throw new RepoError('ADMIN_EXISTS', 'That username is already taken', 409);
+      tx.create(COLL.admins, key, {
+        username: key,
+        displayName: String(displayName || username).trim() || key,
+        passwordHash,
+        role: 'admin',
+        isOwner: false,
+        disabled: false,
+        tokenVersion: 0,
+        fcmTokens: [],
+        createdBy: createdBy || 'system',
+        createdAt: new Date(),
+      });
+      return key;
+    });
+  }
+
+  async updateAdmin(username, patch) {
+    const key = String(username || '').toLowerCase();
+    const cur = await this.db.get(COLL.admins, key);
+    if (!cur) throw new RepoError('NOT_FOUND', 'Admin not found', 404);
+    if (cur.role === 'owner' || cur.isOwner) {
+      throw new RepoError('OWNER_IMMUTABLE', 'The owner account cannot be changed here', 403);
+    }
+    const clean = {};
+    if (patch.displayName !== undefined) {
+      const name = String(patch.displayName || '').trim();
+      if (!name) throw new RepoError('INVALID_NAME', 'Display name required', 400);
+      clean.displayName = name;
+    }
+    if (patch.disabled !== undefined) {
+      clean.disabled = !!patch.disabled;
+      clean.tokenVersion = Number(cur.tokenVersion || 0) + 1;
+      if (patch.disabled) clean.fcmTokens = [];
+    }
+    if (Object.keys(clean).length) await this.db.update(COLL.admins, key, clean);
+    return { success: true };
+  }
+
+  async setAdminPassword(username, passwordHash) {
+    const key = String(username || '').toLowerCase();
+    const cur = await this.db.get(COLL.admins, key);
+    if (!cur) throw new RepoError('NOT_FOUND', 'Admin not found', 404);
+    if (cur.role === 'owner' || cur.isOwner) {
+      throw new RepoError('OWNER_IMMUTABLE', 'The owner password cannot be reset here', 403);
+    }
+    await this.db.update(COLL.admins, key, {
+      passwordHash,
+      tokenVersion: Number(cur.tokenVersion || 0) + 1,
+      passwordChangedAt: new Date(),
+    });
+    return { success: true };
+  }
+
+  async deleteAdmin(username) {
+    const key = String(username || '').toLowerCase();
+    const cur = await this.db.get(COLL.admins, key);
+    if (!cur) throw new RepoError('NOT_FOUND', 'Admin not found', 404);
+    if (cur.role === 'owner' || cur.isOwner) {
+      throw new RepoError('OWNER_IMMUTABLE', 'The owner account cannot be deleted', 403);
+    }
+    await this.db.delete(COLL.admins, key);
+    return { success: true };
+  }
+
+  async disableOtherAdmins(keepUsername) {
+    const rows = await this.db.query(COLL.admins, { limit: 200 });
+    let disabled = 0;
+    for (const a of rows) {
+      const key = a.id;
+      if (key === String(keepUsername || '').toLowerCase()) continue;
+      if (a.role === 'owner' || a.isOwner) continue;
+      if (a.disabled) continue;
+      await this.db.update(COLL.admins, key, {
+        disabled: true,
+        tokenVersion: Number(a.tokenVersion || 0) + 1,
+        fcmTokens: [],
+      });
+      disabled++;
+    }
+    return { disabled };
+  }
+
+  async touchAdminLogin(username) {
+    const key = String(username || '').toLowerCase();
+    const cur = await this.db.get(COLL.admins, key);
+    if (!cur) return;
+    await this.db.update(COLL.admins, key, { lastLoginAt: new Date() });
+  }
+
+  async setPassword(uid, passwordHash, { mustChange = false, changedBy = null } = {}) {
+    const cur = await this.db.get(COLL.users, uid);
+    if (!cur) throw new RepoError('NOT_FOUND', 'User not found', 404);
+    await this.db.update(COLL.users, uid, {
+      passwordHash,
+      tokenVersion: Number(cur.tokenVersion || 0) + 1,
+      mustChangePassword: !!mustChange,
+      lastPasswordChange: new Date(),
+      passwordChangedBy: changedBy || null,
+    });
+  }
+
+  async recordUserLogin(uid) {
+    await this.db.update(COLL.users, uid, { lastLoginAt: new Date() });
   }
 
   // ------------------------------------------------------------ tournaments
+  // Lazily flips an upcoming match to ongoing once its start time has passed.
+  // Runs only when the derived status differs, so reads stay cheap after the
+  // first observation. Firestore transactions require reads before writes.
+  async _reconcileTournament(t) {
+    if (!t) return t;
+    const current = t.status || 'upcoming';
+    const eff = effectiveStatus(t);
+    if (eff === current) return t;
+    const now = new Date();
+    const updated = await this.db.runTransaction(async (tx) => {
+      const cur = await tx.get(COLL.tournaments, t.id);
+      if (!cur) return null;
+      if (effectiveStatus(cur) === (cur.status || 'upcoming')) return cur;
+      const game = cur.gameId ? await tx.get(COLL.games, cur.gameId) : null;
+      tx.update(COLL.tournaments, t.id, { status: 'ongoing', ongoingAt: now });
+      if (game) {
+        tx.update(COLL.games, game.id, {
+          upcomingCount: Math.max(0, Number(game.upcomingCount || 0) - 1),
+        });
+      }
+      return Object.assign({}, cur, { status: 'ongoing', ongoingAt: now });
+    });
+    this._clearContentCache();
+    return updated || Object.assign({}, t, { status: 'ongoing', ongoingAt: now });
+  }
+
   async listTournaments(status) {
-    const where = status ? [{ field: 'status', op: '==', value: status }] : [];
+    const want = status === 'resulted' ? 'result' : status;
+    const where = [];
+    if (want === 'upcoming' || want === 'ongoing') {
+      // Auto-ongoing rows are still stored as upcoming until first observed.
+      where.push({ field: 'status', op: 'in', value: ['upcoming', 'ongoing'] });
+    } else if (want) {
+      where.push({ field: 'status', op: '==', value: want });
+    }
     const rows = await this.db.query(COLL.tournaments, {
       where, orderBy: [{ field: 'startTime', dir: 'asc' }], limit: 100,
     });
-    return rows.map((r) => this.tournamentDto(r, false));
+    const out = [];
+    for (const r of rows) {
+      const t = await this._reconcileTournament(r);
+      if (!want || effectiveStatus(t) === want) out.push(this.tournamentDto(t, false));
+    }
+    return out;
   }
 
   // One page of a game's contests. Room credentials are attached only for a
@@ -364,7 +591,11 @@ class Repo {
     if (!gameId) throw new RepoError('GAME_REQUIRED', 'Game required', 400);
     const normalized = status === 'resulted' ? 'result' : status;
     const where = [{ field: 'gameId', op: '==', value: String(gameId) }];
-    if (normalized) where.push({ field: 'status', op: '==', value: normalized });
+    if (normalized === 'upcoming' || normalized === 'ongoing') {
+      where.push({ field: 'status', op: 'in', value: ['upcoming', 'ongoing'] });
+    } else if (normalized) {
+      where.push({ field: 'status', op: '==', value: normalized });
+    }
     const opts = {
       where,
       orderBy: [{ field: 'startTime', dir: 'asc' }],
@@ -375,8 +606,13 @@ class Repo {
       if (!isNaN(d.getTime())) opts.startAfter = d;
     }
     const rows = await this.db.query(COLL.tournaments, opts);
-    const hasMore = rows.length > limit;
-    const page = rows.slice(0, limit);
+    const reconciled = [];
+    for (const row of rows) {
+      const t = await this._reconcileTournament(row);
+      if (!normalized || effectiveStatus(t) === normalized) reconciled.push(t);
+    }
+    const hasMore = reconciled.length > limit;
+    const page = reconciled.slice(0, limit);
 
     let joins = new Map();
     if (uid && page.length) {
@@ -399,7 +635,8 @@ class Repo {
   }
 
   async getTournament(id) {
-    return this.db.get(COLL.tournaments, id);
+    const t = await this.db.get(COLL.tournaments, id);
+    return this._reconcileTournament(t);
   }
 
   async tournamentMembers(tid) {
@@ -437,9 +674,13 @@ class Repo {
       ];
 
       if (!user) throw new RepoError('USER_NOT_FOUND', 'User not found', 404);
+      if (user.status === 'locked') throw new RepoError('ACCOUNT_LOCKED', 'This account is locked. Contact support.', 403);
       if (user.banned) throw new RepoError('BANNED', 'You are banned and cannot join tournaments.', 403);
       if (!tournament) throw new RepoError('TOURNAMENT_NOT_FOUND', 'Not found', 404);
       if (tournament.status !== 'upcoming') throw new RepoError('NOT_UPCOMING', 'Not upcoming', 400);
+      if (effectiveStatus(tournament) !== 'upcoming') {
+        throw new RepoError('MATCH_STARTED', 'Joining closed at the match start time.', 400);
+      }
       if (existing) throw new RepoError('ALREADY_JOINED', 'Already joined', 409);
 
       const joined = Number(tournament.joinedCount || 0);
@@ -470,7 +711,7 @@ class Repo {
         method: 'entry_fee', tournamentId: String(tid), createdAt: now,
       });
 
-      return { balance: balance - fee };
+      return { balance: balance - fee, entry_fee: fee, join_id: joinId };
     });
   }
 
@@ -481,7 +722,8 @@ class Repo {
       limit: 100,
     });
     const tours = await this.db.getMany(COLL.tournaments, joins.map((j) => j.tournamentId));
-    const byId = new Map(tours.map((t) => [t.id, t]));
+    const byId = new Map();
+    for (const t of tours) byId.set(t.id, await this._reconcileTournament(t));
     return joins
       .map((j) => {
         const t = byId.get(j.tournamentId);
@@ -507,9 +749,21 @@ class Repo {
       orderBy: [{ field: 'createdAt', dir: 'desc' }],
       limit: 50,
     });
+    const rows = tx.map((t) => this.walletTxDto(t));
+    // Entry-fee debits carry the match title so the ledger reconciles with the
+    // amount shown on the join sheet. Display only; the ledger itself is untouchable.
+    const matchIds = [...new Set(tx.filter((t) => t.tournamentId).map((t) => t.tournamentId))];
+    if (matchIds.length) {
+      const tours = await this.db.getMany(COLL.tournaments, matchIds);
+      const byId = new Map(tours.map((t) => [t.id, t]));
+      for (const row of rows) {
+        const t = row.tournament_id ? byId.get(row.tournament_id) : null;
+        if (t) row.match_title = t.title || '';
+      }
+    }
     return {
       balance: user ? Number(user.walletBalance || 0) : 0,
-      tx: tx.map((t) => this.walletTxDto(t)),
+      tx: rows,
     };
   }
 
@@ -701,6 +955,7 @@ class Repo {
     return this.db.runTransaction(async (tx) => {
       const user = await tx.get(COLL.users, uid);
       if (!user) throw new RepoError('USER_NOT_FOUND', 'User not found', 404);
+      if (user.status === 'locked') throw new RepoError('ACCOUNT_LOCKED', 'This account is locked. Withdrawals are blocked.', 403);
       const balance = Number(user.walletBalance || 0);
       if (balance < amount) throw new RepoError('INSUFFICIENT', 'Insufficient balance', 400);
 
@@ -779,47 +1034,92 @@ class Repo {
   }
 
   // ------------------------------------------------------------------ admin
-  async adminUsers(search) {
+  async adminUsers(search, { page = 0, limit = 50 } = {}) {
+    const per = Math.min(Math.max(Number(limit) || 50, 1), 100);
+    const p = Math.max(Number(page) || 0, 0);
     if (search) {
-      const idx = await this.db.get(COLL.phoneIndex, search);
-      if (idx) {
+      const q = String(search).trim();
+      const found = [];
+      const add = async (idxCol, key) => {
+        const idx = await this.db.get(idxCol, key);
+        if (!idx) return false;
         const u = await this.db.get(COLL.users, idx.uid);
-        return u ? [this.userDto(u)] : [];
+        if (u) found.push(u);
+        return !!u;
+      };
+      if (!(await add(COLL.phoneIndex, q))) {
+        if (!(await add(COLL.usernameIndex, q.toLowerCase()))) {
+          if (!(await add(COLL.emailIndex, q.toLowerCase()))) {
+            const rows = await this.db.query(COLL.users, {
+              where: [{ field: 'username', op: '==', value: q }], limit: 20,
+            });
+            found.push(...rows);
+          }
+        }
       }
-      const byName = await this.db.query(COLL.users, {
-        where: [{ field: 'username', op: '==', value: search }], limit: 20,
-      });
-      return byName.map((u) => this.userDto(u));
+      const uniq = [...new Map(found.map((u) => [u.id, u])).values()];
+      return { items: uniq.map((u) => this.userDto(u)), page: 0, limit: per, total: uniq.length };
     }
-    const rows = await this.db.query(COLL.users, {
-      orderBy: [{ field: 'createdAt', dir: 'desc' }], limit: 100,
-    });
-    return rows.map((u) => this.userDto(u));
+    const [rows, total] = await Promise.all([
+      this.db.query(COLL.users, {
+        orderBy: [{ field: 'createdAt', dir: 'desc' }], offset: p * per, limit: per,
+      }),
+      this.db.count(COLL.users),
+    ]);
+    return { items: rows.map((u) => this.userDto(u)), page: p, limit: per, total };
   }
 
   async adminUserDetails(uid) {
     const user = await this.db.get(COLL.users, uid);
     if (!user) throw new RepoError('NOT_FOUND', 'Not found', 404);
-    const [joins, tx, withdraws] = await Promise.all([
+    const [joins, tx, withdraws, txTotal, joinTotal, withdrawTotal] = await Promise.all([
       this.db.query(COLL.joins, {
         where: [{ field: 'userId', op: '==', value: String(uid) }],
-        orderBy: [{ field: 'joinedAt', dir: 'desc' }], limit: 20,
+        orderBy: [{ field: 'joinedAt', dir: 'desc' }], limit: 10,
       }),
       this.db.query(COLL.walletTx, {
         where: [{ field: 'userId', op: '==', value: String(uid) }],
-        orderBy: [{ field: 'createdAt', dir: 'desc' }], limit: 20,
+        orderBy: [{ field: 'createdAt', dir: 'desc' }], limit: 10,
       }),
       this.db.query(COLL.withdraws, {
         where: [{ field: 'userId', op: '==', value: String(uid) }],
-        orderBy: [{ field: 'createdAt', dir: 'desc' }], limit: 20,
+        orderBy: [{ field: 'createdAt', dir: 'desc' }], limit: 10,
       }),
+      this.db.count(COLL.walletTx, [{ field: 'userId', op: '==', value: String(uid) }]),
+      this.db.count(COLL.joins, [{ field: 'userId', op: '==', value: String(uid) }]),
+      this.db.count(COLL.withdraws, [{ field: 'userId', op: '==', value: String(uid) }]),
     ]);
+    let referrer = null;
+    if (user.referredBy) {
+      const r = await this.db.get(COLL.users, user.referredBy);
+      if (r) referrer = { id: r.id, username: r.username || 'Player' };
+    }
     return {
-      user: this.userDto(user),
+      user: Object.assign(this.userDto(user), { referrer_username: referrer ? referrer.username : null }),
       joins: joins.map((j) => this.joinDto(j)),
       tx: tx.map((t) => this.walletTxDto(t)),
       withdraws: withdraws.map((w) => this.withdrawDto(w)),
+      totals: { transactions: txTotal, matches: joinTotal, withdrawals: withdrawTotal },
     };
+  }
+
+  async adminUserPage(uid, kind, { page = 0, limit = 20 } = {}) {
+    const per = Math.min(Math.max(Number(limit) || 20, 1), 100);
+    const p = Math.max(Number(page) || 0, 0);
+    const where = [{ field: 'userId', op: '==', value: String(uid) }];
+    const spec = {
+      tx: { col: COLL.walletTx, order: 'createdAt', map: (r) => this.walletTxDto(r) },
+      matches: { col: COLL.joins, order: 'joinedAt', map: (r) => this.joinDto(r) },
+      withdraws: { col: COLL.withdraws, order: 'createdAt', map: (r) => this.withdrawDto(r) },
+    }[kind];
+    if (!spec) throw new RepoError('INVALID_KIND', 'Unknown history type', 400);
+    const [rows, total] = await Promise.all([
+      this.db.query(spec.col, {
+        where, orderBy: [{ field: spec.order, dir: 'desc' }], offset: p * per, limit: per,
+      }),
+      this.db.count(spec.col, where),
+    ]);
+    return { items: rows.map(spec.map), page: p, limit: per, total };
   }
 
   async setBan(uid, banned, reason) {
@@ -836,14 +1136,17 @@ class Repo {
     if (this._statsCache && Date.now() - this._statsCache.at < 60000) {
       return this._statsCache.value;
     }
-    const [users, tournaments, joins, revenue, liveMatches, pendingWithdrawals] = await Promise.all([
+    const liveRows = await this.db.query(COLL.tournaments, {
+      where: [{ field: 'status', op: 'in', value: ['upcoming', 'ongoing'] }], limit: 1000,
+    });
+    const [users, tournaments, joins, revenue, pendingWithdrawals] = await Promise.all([
       this.db.count(COLL.users),
       this.db.count(COLL.tournaments),
       this.db.count(COLL.joins),
       this.db.sum(COLL.walletTx, 'amount', [{ field: 'type', op: '==', value: 'debit' }]),
-      this.db.count(COLL.tournaments, [{ field: 'status', op: '==', value: 'ongoing' }]),
       this.db.count(COLL.withdraws, [{ field: 'status', op: '==', value: 'pending' }]),
     ]);
+    const liveMatches = liveRows.filter((t) => effectiveStatus(t) === 'ongoing').length;
     const value = { users, tournaments, joins, revenue: Math.abs(Number(revenue || 0)), liveMatches, pendingWithdrawals };
     this._statsCache = { at: Date.now(), value };
     return value;
@@ -853,7 +1156,9 @@ class Repo {
     const rows = await this.db.query(COLL.tournaments, {
       orderBy: [{ field: 'createdAt', dir: 'desc' }], limit: 200,
     });
-    return rows.map((t) => this.tournamentDto(t, true));
+    const out = [];
+    for (const row of rows) out.push(this.tournamentDto(await this._reconcileTournament(row), true));
+    return out;
   }
 
   async tournamentJoins(id) {
@@ -887,6 +1192,7 @@ class Repo {
       if (!game) throw new RepoError('GAME_NOT_FOUND', 'Select a valid game', 400);
       if (game.title) gameTitle = game.title;
     }
+    const status = data.status || 'upcoming';
     await this.db.create(COLL.tournaments, id, {
       title: data.title,
       game: gameTitle,
@@ -900,7 +1206,7 @@ class Repo {
       maxPlayers: Number(data.slots_total || 48),
       joinedCount: 0,
       startTime: data.match_time ? parseMatchTime(data.match_time) : new Date(),
-      status: data.status || 'upcoming',
+      status,
       bannerUrl: data.image_url || null,
       rules: data.rules || '',
       roomId: data.room_id || '',
@@ -910,7 +1216,19 @@ class Repo {
       createdBy: createdBy || null,
       createdAt: new Date(),
     });
+    if (gameId && status === 'upcoming') await this._bumpGameUpcoming(gameId, 1);
     return id;
+  }
+
+  async _bumpGameUpcoming(gameId, delta) {
+    if (!gameId) return;
+    await this.db.runTransaction(async (tx) => {
+      const g = await tx.get(COLL.games, String(gameId));
+      if (!g) return;
+      const next = Math.max(0, Number(g.upcomingCount || 0) + Number(delta || 0));
+      tx.update(COLL.games, String(gameId), { upcomingCount: next });
+    });
+    this._clearContentCache();
   }
 
   async duplicateTournament(id, createdBy) {
@@ -942,8 +1260,10 @@ class Repo {
 
     let gameId = cur.gameId || null;
     let gameTitle = cur.game || 'Free Fire';
-    if (data.game_id !== undefined) {
-      if (!data.game_id) throw new RepoError('GAME_REQUIRED', 'Select a game for this match', 400);
+    // Validate the game only when the caller is actually changing it. A status
+    // change or a legacy match with a missing gameId must never be blocked.
+    const wantsGameChange = data.game_id !== undefined && data.game_id !== null && String(data.game_id).trim() !== '';
+    if (wantsGameChange && String(data.game_id) !== String(cur.gameId || '')) {
       const game = await this.db.get(COLL.games, data.game_id);
       if (!game) throw new RepoError('GAME_NOT_FOUND', 'Select a valid game', 400);
       gameId = data.game_id;
@@ -951,6 +1271,9 @@ class Repo {
     } else if (data.game !== undefined) {
       gameTitle = data.game;
     }
+
+    const nextStatus = data.status || cur.status || 'upcoming';
+    const oldStatus = cur.status || 'upcoming';
 
     await this.db.update(COLL.tournaments, id, {
       title: data.title !== undefined ? data.title : cur.title,
@@ -963,18 +1286,24 @@ class Repo {
       perKill: data.per_kill !== undefined ? Number(data.per_kill || 0) : Number(cur.perKill || 0),
       maxPlayers: data.slots_total !== undefined ? Number(data.slots_total || 0) : Number(cur.maxPlayers || 0),
       startTime: data.match_time ? parseMatchTime(data.match_time) : cur.startTime,
-      status: data.status || cur.status,
+      status: nextStatus,
       bannerUrl: data.image_url !== undefined ? (data.image_url || null) : (cur.bannerUrl || null),
       rules: data.rules !== undefined ? (data.rules || '') : (cur.rules || ''),
       roomId: data.room_id !== undefined ? (data.room_id || '') : (cur.roomId || ''),
       roomPassword: data.room_password !== undefined ? (data.room_password || '') : (cur.roomPassword || ''),
       roomVisible,
     });
+
+    if (oldStatus !== nextStatus) {
+      const delta = (nextStatus === 'upcoming' ? 1 : 0) - (oldStatus === 'upcoming' ? 1 : 0);
+      if (delta) await this._bumpGameUpcoming(gameId, delta);
+    }
   }
 
   // Deleting a tournament removes its join rows too, so no orphan docs are left
   // behind (chunked batched deletes, no transaction-limit risk).
   async deleteTournament(id) {
+    const t = await this.db.get(COLL.tournaments, id);
     let removed = 0;
     for (;;) {
       const page = await this.db.query(COLL.joins, {
@@ -985,6 +1314,7 @@ class Repo {
       removed += await this.db.deleteMany(COLL.joins, page.map((j) => j.id));
     }
     await this.db.delete(COLL.tournaments, id);
+    if (t && (t.status || 'upcoming') === 'upcoming') await this._bumpGameUpcoming(t.gameId, -1);
     return { joinsRemoved: removed };
   }
 
@@ -1005,6 +1335,7 @@ class Repo {
       roomReleasedAt: t.roomReleasedAt || new Date(),
     });
 
+    let joinedUserIds = [];
     // In-app notification for joined players only. Repeated releases must not
     // spam the inbox.
     if (firstRelease) {
@@ -1012,6 +1343,7 @@ class Repo {
         where: [{ field: 'tournamentId', op: '==', value: String(id) }],
         limit: 500,
       });
+      joinedUserIds = joins.map((j) => j.userId);
       for (const j of joins) {
         await this.createNotification({
           title: 'Room details released',
@@ -1023,6 +1355,7 @@ class Repo {
         });
       }
     }
+    return { firstRelease, joinedUserIds, title: t.title };
   }
 
   // ------------------------------------------------------ cancel / results
@@ -1035,6 +1368,7 @@ class Repo {
     // Always re-mark, so a retry after a partial refund can resume safely.
     if (t.status !== 'cancelled') {
       await this.db.update(COLL.tournaments, id, { status: 'cancelled' });
+      if ((t.status || 'upcoming') === 'upcoming') await this._bumpGameUpcoming(t.gameId, -1);
     }
 
     const fee = Number(t.entryFee || 0);
@@ -1180,6 +1514,7 @@ class Repo {
     await this.db.update(COLL.tournaments, id, {
       resultDeclared: true, status: 'result', resultedAt: new Date(), resultSummary,
     });
+    if ((t.status || 'upcoming') === 'upcoming') await this._bumpGameUpcoming(t.gameId, -1);
     return { success: true, paid, results: computed };
   }
 
@@ -1224,16 +1559,22 @@ class Repo {
         where: [{ field: 'status', op: '==', value: 'upcoming' }], limit: 500,
       }),
     ]);
+    let gameRows = rows;
+    if (!gameRows.length) {
+      await this.ensureDefaultGames();
+      gameRows = await this.db.query(COLL.games, { orderBy: [{ field: 'order', dir: 'asc' }], limit: 100 });
+    }
 
     const counts = new Map();
-    const titleToId = new Map(rows.map((g) => [String(g.title || ''), String(g.id)]));
+    const titleToId = new Map(gameRows.map((g) => [String(g.title || ''), String(g.id)]));
     for (const t of upcoming) {
+      if (effectiveStatus(t) !== 'upcoming') continue;
       let key = t.gameId ? String(t.gameId) : '';
       if (!key && t.game) key = titleToId.get(String(t.game)) || '';
       if (key) counts.set(key, (counts.get(key) || 0) + 1);
     }
 
-    const games = rows
+    const games = gameRows
       .map((g) => this.gameDto(g, counts.get(String(g.id)) || 0))
       .filter((g) => includeInactive || g.active)
       .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
@@ -1256,6 +1597,7 @@ class Repo {
       imageUrl: String((data || {}).imageUrl || (data || {}).image_url || '').trim(),
       order: Number((data || {}).order || 0),
       active: (data || {}).active !== false,
+      upcomingCount: 0,
       createdAt: new Date(),
     });
     this._clearContentCache();
@@ -1363,21 +1705,26 @@ class Repo {
   }
 
   // Idempotent first-boot content. Existing rows are never overwritten.
-  async seedContent() {
-    if (await this.db.count(COLL.games) === 0) {
-      for (let i = 0; i < GAME_SEED.length; i++) {
-        const g = GAME_SEED[i];
-        await this.db.create(COLL.games, this.db.genId(), {
-          title: g.title,
-          subtitle: g.subtitle,
-          imageUrl: `/assets/placeholders/games/${g.image}.svg`,
-          order: i + 1,
-          active: true,
-          createdAt: new Date(),
-        });
-      }
-      this._clearContentCache();
+  async ensureDefaultGames() {
+    if (await this.db.count(COLL.games) > 0) return { created: 0 };
+    for (let i = 0; i < GAME_SEED.length; i++) {
+      const g = GAME_SEED[i];
+      await this.db.create(COLL.games, this.db.genId(), {
+        title: g.title,
+        subtitle: g.subtitle,
+        imageUrl: `/assets/placeholders/games/${g.image}.svg`,
+        order: i + 1,
+        active: true,
+        upcomingCount: 0,
+        createdAt: new Date(),
+      });
     }
+    this._clearContentCache();
+    return { created: GAME_SEED.length };
+  }
+
+  async seedContent() {
+    await this.ensureDefaultGames();
     if (await this.db.count(COLL.banners) === 0) {
       for (const b of BANNER_SEED) {
         await this.db.create(COLL.banners, this.db.genId(), {
@@ -1414,6 +1761,7 @@ class Repo {
       targetMatchId: targetMatchId || null,
       sentBy: sentBy || null,
       sentCount: 0,
+      failCount: 0,
       pushStatus: 'pending',
       createdAt: new Date(),
     });
@@ -1493,22 +1841,184 @@ class Repo {
     });
   }
 
+  async listAudit({ actor, action, page = 0, limit = 50 } = {}) {
+    const per = Math.min(Math.max(Number(limit) || 50, 1), 100);
+    const p = Math.max(Number(page) || 0, 0);
+    const where = [];
+    if (actor) where.push({ field: 'adminUsername', op: '==', value: String(actor) });
+    if (action) where.push({ field: 'action', op: '==', value: String(action) });
+    const [rows, total] = await Promise.all([
+      this.db.query(COLL.auditLog, {
+        where, orderBy: [{ field: 'createdAt', dir: 'desc' }], offset: p * per, limit: per,
+      }),
+      this.db.count(COLL.auditLog, where),
+    ]);
+    return {
+      items: rows.map((r) => ({
+        id: r.id,
+        actor: r.adminUsername,
+        action: r.action,
+        entity: r.entity || null,
+        entity_id: r.entityId || null,
+        meta: r.meta || null,
+        created_at: fmtDate(r.createdAt),
+      })),
+      page: p, limit: per, total,
+    };
+  }
+
+  // ------------------------------------------------------ identity / security
+  // One transaction moves the unique index doc and the user doc together, so a
+  // concurrent edit can never leave an orphan index or a duplicate.
+  async updateUserIdentity(uid, field, rawValue, { actor, reason } = {}) {
+    const value = field === 'email'
+      ? String(rawValue || '').trim().toLowerCase()
+      : String(rawValue || '').trim();
+    if (!['username', 'phone', 'email'].includes(field)) {
+      throw new RepoError('INVALID_FIELD', 'Unknown field', 400);
+    }
+    if (field === 'phone' && !INDIAN_MOBILE.test(value)) {
+      throw new RepoError('INVALID_PHONE', 'Enter a valid 10-digit Indian mobile number', 400);
+    }
+    if (field === 'email' && !EMAIL_RE.test(value)) {
+      throw new RepoError('INVALID_EMAIL', 'Enter a valid email address', 400);
+    }
+    if (field === 'username' && (value.length < 3 || value.length > 24)) {
+      throw new RepoError('INVALID_USERNAME', 'Username must be 3-24 characters', 400);
+    }
+    const indexCol = field === 'phone' ? COLL.phoneIndex : field === 'email' ? COLL.emailIndex : COLL.usernameIndex;
+    const keyOf = (v) => (field === 'phone' ? String(v) : String(v).toLowerCase());
+    const label = field === 'phone' ? 'Phone' : field === 'email' ? 'Email' : 'Username';
+    const newKey = keyOf(value);
+
+    return this.db.runTransaction(async (tx) => {
+      const user = await tx.get(COLL.users, uid);
+      if (!user) throw new RepoError('NOT_FOUND', 'User not found', 404);
+      const oldValue = field === 'username' ? (user.username || '') : field === 'phone' ? (user.phone || '') : (user.email || '');
+      if (String(oldValue).toLowerCase() === String(value).toLowerCase()) {
+        return { unchanged: true, field, oldValue, newValue: value };
+      }
+
+      const existing = await tx.get(indexCol, newKey);
+      if (existing && String(existing.uid) !== String(uid)) {
+        throw new RepoError('VALUE_TAKEN', label + ' already in use', 409);
+      }
+
+      const oldKey = oldValue ? keyOf(oldValue) : '';
+      if (oldKey && oldKey !== newKey) {
+        const oldIdx = await tx.get(indexCol, oldKey);
+        if (oldIdx && String(oldIdx.uid) === String(uid)) tx.delete(indexCol, oldKey);
+      }
+      if (existing) tx.set(indexCol, newKey, { uid }, { merge: true });
+      else tx.create(indexCol, newKey, { uid });
+
+      const patch = { [field]: value };
+      if (field === 'phone') patch.tokenVersion = Number(user.tokenVersion || 0) + 1;
+      tx.update(COLL.users, uid, patch);
+      return { unchanged: false, field, oldValue, newValue: value, actor: actor || null, reason: reason || null };
+    });
+  }
+
+  async lockUser(uid, reason, by) {
+    const user = await this.db.get(COLL.users, uid);
+    if (!user) throw new RepoError('NOT_FOUND', 'User not found', 404);
+    const now = new Date();
+    await this.db.update(COLL.users, uid, {
+      status: 'locked',
+      lockedReason: reason || 'Account compromised',
+      lockedAt: now,
+      lockedBy: by || null,
+      tokenVersion: Number(user.tokenVersion || 0) + 1,
+      fcmTokens: [],
+    });
+    const pending = await this.db.query(COLL.withdraws, {
+      where: [
+        { field: 'userId', op: '==', value: String(uid) },
+        { field: 'status', op: '==', value: 'pending' },
+      ],
+      limit: 100,
+    });
+    for (const w of pending) {
+      await this.db.update(COLL.withdraws, w.id, { flagged: true, flagReason: 'locked_account' });
+    }
+    const otps = await this.db.query(COLL.otps, {
+      where: [{ field: 'phone', op: '==', value: String(user.phone) }], limit: 100,
+    });
+    if (otps.length) await this.db.deleteMany(COLL.otps, otps.map((o) => o.id));
+    return { locked: true, flaggedWithdrawals: pending.length };
+  }
+
+  async unlockUser(uid, by) {
+    const user = await this.db.get(COLL.users, uid);
+    if (!user) throw new RepoError('NOT_FOUND', 'User not found', 404);
+    const lockedAt = user.lockedAt ? new Date(user.lockedAt).getTime() : 0;
+    const changedAt = user.lastPasswordChange ? new Date(user.lastPasswordChange).getTime() : 0;
+    if (lockedAt && changedAt <= lockedAt) {
+      throw new RepoError('RESET_REQUIRED', 'Reset the password before unlocking this account', 409);
+    }
+    await this.db.update(COLL.users, uid, {
+      status: 'active',
+      lockedReason: '',
+      lockedAt: null,
+      unlockedBy: by || null,
+      unlockedAt: new Date(),
+    });
+    return { unlocked: true };
+  }
+
+  // ------------------------------------------------------------------- push
   async addFcmToken(uid, token, isAdmin) {
     const col = isAdmin ? COLL.admins : COLL.users;
-    const doc = await this.db.get(col, uid);
-    if (!doc) throw new RepoError('NOT_FOUND', 'Not found', 404);
-    const tokens = Array.isArray(doc.fcmTokens) ? doc.fcmTokens.slice() : [];
-    if (!tokens.includes(token)) tokens.push(token);
-    await this.db.update(col, uid, { fcmTokens: tokens.slice(0, 20) });
+    const id = isAdmin ? String(uid).toLowerCase() : String(uid);
+    const clean = String(token || '').trim();
+    if (!clean) throw new RepoError('TOKEN_REQUIRED', 'Push token required', 400);
+    await this.db.runTransaction(async (tx) => {
+      const doc = await tx.get(col, id);
+      if (!doc) throw new RepoError('NOT_FOUND', 'Not found', 404);
+      const tokens = Array.isArray(doc.fcmTokens) ? doc.fcmTokens.slice() : [];
+      if (!tokens.includes(clean)) tokens.push(clean);
+      tx.update(col, id, { fcmTokens: tokens.slice(-20) });
+    });
   }
 
   async removeFcmToken(uid, token, isAdmin) {
     const col = isAdmin ? COLL.admins : COLL.users;
-    const doc = await this.db.get(col, uid);
+    const id = isAdmin ? String(uid).toLowerCase() : String(uid);
+    const doc = await this.db.get(col, id);
     if (!doc) return;
     const tokens = (Array.isArray(doc.fcmTokens) ? doc.fcmTokens : []).filter((t) => t !== token);
-    await this.db.update(col, uid, { fcmTokens: tokens });
+    await this.db.update(col, id, { fcmTokens: tokens });
+  }
+
+  async removeFcmTokens(uid, tokens, isAdmin) {
+    if (!tokens || !tokens.length) return;
+    const col = isAdmin ? COLL.admins : COLL.users;
+    const id = isAdmin ? String(uid).toLowerCase() : String(uid);
+    const doc = await this.db.get(col, id);
+    if (!doc) return;
+    const drop = new Set(tokens);
+    const kept = (Array.isArray(doc.fcmTokens) ? doc.fcmTokens : []).filter((t) => !drop.has(t));
+    await this.db.update(col, id, { fcmTokens: kept });
+  }
+
+  async tokensForUsers(ids, isAdmin = false) {
+    const col = isAdmin ? COLL.admins : COLL.users;
+    const docs = await this.db.getMany(col, ids);
+    const out = [];
+    for (const d of docs) {
+      for (const t of (Array.isArray(d.fcmTokens) ? d.fcmTokens : [])) out.push({ uid: d.id, token: t });
+    }
+    return out;
+  }
+
+  async allUserTokens() {
+    const rows = await this.db.query(COLL.users, { limit: 1000 });
+    const out = [];
+    for (const u of rows) {
+      for (const t of (Array.isArray(u.fcmTokens) ? u.fcmTokens : [])) out.push({ uid: u.id, token: t });
+    }
+    return out;
   }
 }
 
-module.exports = { Repo, RepoError, COLL, RANK_PRIZE_SHARE };
+module.exports = { Repo, RepoError, COLL, RANK_PRIZE_SHARE, effectiveStatus, INDIAN_MOBILE, EMAIL_RE };

@@ -62,6 +62,7 @@ body {
   min-height: 100dvh;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  overflow-wrap: anywhere;
 }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
@@ -135,6 +136,7 @@ textarea.input { min-height: 92px; padding: var(--s3); resize: vertical; }
 .banner__track { display: flex; height: 100%; transition: transform .35s var(--ease); }
 .banner__slide { min-width: 100%; height: 100%; position: relative; }
 .banner__slide img { width: 100%; height: 100%; object-fit: cover; }
+.banner__fallback { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(135deg, #123B5C, #06152B); color: #EAF4FF; font-family: var(--font-display); font-size: 20px; letter-spacing: .5px; }
 .banner__shade { position: absolute; inset: 0; background: linear-gradient(180deg, transparent 55%, rgba(4, 18, 36, .55)); pointer-events: none; }
 .banner__more { position: absolute; left: var(--s3); bottom: var(--s3); min-height: 32px; border-radius: var(--r-pill); border: 1px solid rgba(255, 255, 255, .45); background: rgba(6, 21, 43, .55); color: #fff; padding: 0 var(--s3); font-size: var(--fs-11); font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
 .banner__dots { position: absolute; left: 0; right: 0; bottom: 10px; display: flex; justify-content: center; gap: 5px; pointer-events: none; }
@@ -348,6 +350,31 @@ textarea.input { min-height: 92px; padding: var(--s3); resize: vertical; }
 .sheet__meta { display: grid; gap: 8px; background: #F5F8FC; border: 1px solid var(--line); border-radius: var(--r-sm); padding: var(--s3); margin-top: var(--s3); font-size: var(--fs-12); }
 .sheet__meta div { display: flex; justify-content: space-between; gap: var(--s2); }
 .sheet__meta span { color: var(--ink-3); }
+
+/* Join confirmation: receipt-style summary built for glare-free reading in a
+   lobby. Balance leads, the fee is a deduction, the remainder is the payoff. */
+.join-head { margin-top: 2px; }
+.join-head__title { font-family: var(--font-display); font-weight: 700; font-size: 18px; line-height: 1.25; color: var(--ink); }
+.join-head__meta { color: var(--ink-3); font-size: var(--fs-12); margin-top: 3px; }
+.join-sum { margin-top: 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: #F7FAFD; overflow: hidden; }
+.join-sum__row { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: 11px 14px; font-size: var(--fs-13); }
+.join-sum__row + .join-sum__row { border-top: 1px dashed #D7E1EC; }
+.join-sum__row > span { color: var(--ink-3); display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.join-sum__row b { font-weight: 700; color: var(--ink); white-space: nowrap; }
+.join-sum__coin { width: 20px; height: 20px; flex: none; border-radius: 50%; background: var(--gold); color: var(--bg-deep); display: inline-grid; place-items: center; }
+.join-sum__coin .icon { width: 11px; height: 11px; stroke-width: 3; }
+.join-sum__row--fee b { color: var(--ink-2); }
+.join-sum__row--after { background: #EDF3FA; }
+.join-sum__row--after b { font-size: var(--fs-16); }
+.join-sum__short { margin: 0; padding: 0 14px 12px; color: #B42318; font-size: var(--fs-12); font-weight: 600; background: #EDF3FA; }
+.join-note { display: flex; gap: 8px; align-items: flex-start; background: #FFF4E5; border: 1px solid #F3D19B; color: #7A4A05; border-radius: var(--r-sm); padding: 10px 12px; font-size: var(--fs-12); line-height: 1.4; }
+.join-note .icon { width: 16px; height: 16px; margin-top: 1px; flex: none; }
+.join-success { text-align: center; padding: var(--s2) 0 var(--s1); }
+.join-success__tick { width: 56px; height: 56px; margin: 0 auto var(--s3); border-radius: 50%; background: #E9F8EF; color: #128A43; display: grid; place-items: center; }
+.join-success__tick .icon { width: 30px; height: 30px; stroke-width: 2.2; }
+.join-success h2 { margin-bottom: 6px; }
+.join-success__line { font-size: var(--fs-14); font-weight: 600; color: var(--ink); }
+.join-success__meta { margin-top: 4px; color: var(--ink-3); font-size: var(--fs-12); }
 .modal-center { align-items: center; padding: var(--s4); }
 .modal-center .sheet { border-radius: var(--r-lg); transform: scale(.96); max-width: 360px; }
 .modal-center.is-open .sheet { transform: scale(1); }

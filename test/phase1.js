@@ -1,4 +1,4 @@
-// Phase 1 tests: Firestore-shaped data layer exercised through the real Express
+﻿// Phase 1 tests: Firestore-shaped data layer exercised through the real Express
 // routes, using the in-memory driver that implements the same primitive
 // interface as the Firestore driver.
 //
@@ -99,6 +99,10 @@ async function uidOf(phone) {
   await repo.db.create('admins', 'admin', {
     username: 'admin',
     passwordHash: bcrypt.hashSync('Phase1TestPass!', 8),
+    role: 'owner',
+    isOwner: true,
+    disabled: false,
+    tokenVersion: 0,
     createdAt: new Date(),
   });
 
@@ -408,8 +412,8 @@ async function uidOf(phone) {
     }),
 
     t('admin seed creates only one admin and never resets it', async () => {
-      const first = await repo.ensureAdmin('second-admin', bcrypt.hashSync('another-pass', 8));
-      assert.strictEqual(first.created, false, 'admins collection already has one admin');
+      const first = await repo.ensureOwner('second-admin', bcrypt.hashSync('another-pass', 8));
+      assert.strictEqual(first.created, false, 'an owner already exists');
       const rows = await repo.db.query('admins', {});
       assert.strictEqual(rows.length, 1);
       assert.ok(bcrypt.compareSync('Phase1TestPass!', rows[0].passwordHash), 'existing hash unchanged');
@@ -503,3 +507,4 @@ async function uidOf(phone) {
   console.error('FATAL', e);
   process.exit(1);
 });
+

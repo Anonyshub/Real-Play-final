@@ -100,14 +100,15 @@
     try { data = text ? JSON.parse(text) : null; } catch { data = null; }
     if (res.status === 401 && auth) {
       clearSession();
+      if (appRoot && !appRoot.hidden) { renderAuth(); toast('Session expired. Please log in again.', 'error'); }
       throw new ApiError('Session expired. Please log in again.', 401);
     }
     if (!res.ok) {
       const msg = data && typeof data.error === 'string' ? data.error : 'Request failed. Please try again.';
       throw new ApiError(msg, res.status, data);
     }
-    if (data && data.error && Object.keys(data).length === 1) {
-      throw new ApiError(String(data.error), res.status, data);
+    if (data && typeof data.error === 'string' && data.error) {
+      throw new ApiError(data.error, res.status, data);
     }
     return data;
   }
@@ -182,14 +183,37 @@
     setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 220); }, 3200);
   }
 
+  let sheetOpen = false;
+
   function openSheet(html, { center = false } = {}) {
     overlayRoot.innerHTML = `<div class="scrim is-open${center ? ' modal-center' : ''}" data-scrim><div class="sheet" role="dialog" aria-modal="true">${center ? '' : '<div class="sheet__grab"></div>'}${html}</div></div>`;
+    // One history entry per open sheet, so Android Back and the browser back
+    // button dismiss the sheet before they leave the screen behind it.
+    if (!sheetOpen) {
+      sheetOpen = true;
+      try { history.pushState({ rpSheet: true }, ''); } catch { /* file url */ }
+    }
     requestAnimationFrame(() => {
       const first = overlayRoot.querySelector('input, select, textarea, button');
       if (first && !center) first.focus({ preventScroll: true });
     });
   }
-  function closeSheet() { overlayRoot.innerHTML = ''; }
+  function closeSheet({ fromPop = false } = {}) {
+    overlayRoot.innerHTML = '';
+    if (sheetOpen && !fromPop) {
+      sheetOpen = false;
+      try { history.back(); } catch { /* ignore */ }
+      return;
+    }
+    sheetOpen = false;
+  }
+  window.addEventListener('popstate', (e) => {
+    if (sheetOpen) { closeSheet({ fromPop: true }); return; }
+    if (e.state && e.state.rpSheet) return;
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && sheetOpen) closeSheet();
+  });
 
   function confirmSheet(title, text, confirmLabel, onConfirm) {
     openSheet(`
@@ -206,11 +230,17 @@
   }
 
   // ---------------------------------------------------------------- session
+  function syncPushAuth() {
+    try {
+      if (window.RPAndroid && window.RPAndroid.setAuthToken) window.RPAndroid.setAuthToken(token || '');
+    } catch { /* not running in the Android shell */ }
+  }
   function setSession(newToken, newUser) {
     token = newToken;
     user = newUser;
     localStorage.setItem('rp_token', token);
     localStorage.setItem('rp_user', JSON.stringify(user));
+    syncPushAuth();
   }
   function clearSession() {
     token = '';
@@ -219,6 +249,7 @@
     mem.clear();
     localStorage.removeItem('rp_token');
     localStorage.removeItem('rp_user');
+    syncPushAuth();
   }
   function logout() {
     clearSession();
@@ -241,6 +272,8 @@
     tabs.forEach((b) => b.classList.toggle('is-active', b.dataset.authTab === 'login'));
   }
 
+  let pendingPushScreen = '';
+
   async function doLogin(form) {
     const fd = new FormData(form);
     const btn = form.querySelector('button[type="submit"]');
@@ -250,7 +283,15 @@
       setSession(r.token, r.user);
       authRoot.hidden = true;
       showApp();
-      if (!location.hash) location.hash = '#home'; else route();
+      if (r.user && r.user.must_change_password) {
+        navigate('page/change-password');
+        toast('Set a new password to continue.');
+      } else if (pendingPushScreen) {
+        const to = pendingPushScreen;
+        pendingPushScreen = '';
+        navigate(to);
+      } else if (!location.hash || location.hash === '#login') location.hash = '#home';
+      else route();
     } catch (e) {
       toast(e.message, 'error');
     } finally {
@@ -369,6 +410,11 @@
     const viewRoot = $('#viewRoot');
     setNavActive(path);
     window.scrollTo(0, 0);
+    if (user && user.must_change_password && !(path === 'page' && param === 'change-password')) {
+      try { history.replaceState({ rpForced: true }, '', '#page/change-password'); } catch { /* file url */ }
+      renderChangePassword(viewRoot, seq, true);
+      return;
+    }
 
     try {
       if (path === 'home') await renderHome(viewRoot, seq);
@@ -464,6 +510,7 @@
           <div class="banner__track" id="bannerTrack">
             ${banners.map((b, i) => `<div class="banner__slide">
               <img src="${esc(b.imageUrl)}" alt="Real-Play promotion ${i + 1}" loading="${i === 0 ? 'eager' : 'lazy'}" data-fallback>
+              <div class="fallback banner__fallback" hidden><span>Real-Play</span></div>
               <div class="banner__shade"></div>
               ${b.linkUrl ? `<button class="banner__more" data-action="banner-link" data-url="${esc(b.linkUrl)}">More details ${icon('chev')}</button>` : ''}
             </div>`).join('')}
@@ -702,7 +749,7 @@
         </div>
         <div class="progress">
           <div class="progress__bar"><div class="progress__fill" style="width:${pct}%"></div></div>
-          <div class="progress__meta"><b>${max > 0 ? (left > 0 ? `Only ${left} Spot Left` : 'Match full') : 'Open slots'}</b><span class="num">${joined}/${max}</span></div>
+          <div class="progress__meta"><b>${max > 0 ? (left > 0 ? `Only ${left} ${left === 1 ? 'Spot' : 'Spots'} Left` : 'Match full') : 'Open slots'}</b><span class="num">${joined}/${max}</span></div>
         </div>
         ${t.room_id ? `<div class="room">
           <div class="room__row"><span>Room ID</span><strong>${esc(t.room_id)}</strong><button class="room__copy" data-action="copy" data-copy="${esc(t.room_id)}">${icon('copy')}Copy</button></div>
@@ -720,77 +767,245 @@
     </article>`;
   }
 
+  let joinState = null;
+
+  function joinBalanceRowHtml(label, valueHtml, extraClass) {
+    return `<div class="join-sum__row${extraClass ? ' ' + extraClass : ''}"><span>${label}</span><b class="num">${valueHtml}</b></div>`;
+  }
+
+  function joinSummaryHtml(st) {
+    if (!st || st.loading) {
+      return `<div class="join-sum join-sum--loading" aria-busy="true">
+        <div class="join-sum__row"><span>Wallet balance</span><span class="skeleton sk-line" style="width:66px;height:14px"></span></div>
+        <div class="join-sum__row"><span>Entry fee</span><span class="skeleton sk-line" style="width:48px;height:14px"></span></div>
+        <div class="join-sum__row"><span>Balance after joining</span><span class="skeleton sk-line" style="width:58px;height:14px"></span></div>
+      </div>`;
+    }
+    const bal = Number(st.balance || 0);
+    const fee = Number(st.fee || 0);
+    const hasBal = st.balance !== null && st.balance !== undefined;
+    const free = fee <= 0;
+    const enough = hasBal && (free || bal >= fee);
+    const short = fee - bal;
+    return `<div class="join-sum">
+      ${joinBalanceRowHtml('<span class="join-sum__coin">' + icon('rupee') + '</span>Wallet balance', hasBal ? money(bal) : 'Unavailable', 'join-sum__row--balance')}
+      ${joinBalanceRowHtml('Entry fee', free ? 'Free entry' : '− ' + money(fee), 'join-sum__row--fee')}
+      ${joinBalanceRowHtml('Balance after joining', !hasBal ? 'Unavailable' : (free ? money(bal) : (enough ? money(bal - fee) : 'Not enough balance')), 'join-sum__row--after')}
+      ${hasBal && !enough ? `<p class="join-sum__short">You need ${money(short)} more</p>` : ''}
+    </div>`;
+  }
+
+  function joinMoneyActionHtml() {
+    return depositsEnabled()
+      ? `<button class="btn btn--gold btn--full" data-action="add-money-from-join">${icon('plus')}Add money</button>`
+      : `<button class="btn btn--ghost btn--full" disabled>Add money coming soon</button>`;
+  }
+
+  function joinBlockReason(st) {
+    if (!st || !st.match) return '';
+    if (st.blockedReason) return st.blockedReason;
+    const m = st.match;
+    if (m.status && m.status !== 'upcoming') return 'This match is no longer open.';
+    const max = Number(m.slots_total || 0);
+    const joined = Number(m.slots_joined || 0);
+    if (max > 0 && joined >= max) return 'This match is full.';
+    return '';
+  }
+
+  function joinActionsHtml(st) {
+    if (!st || st.loading) {
+      return `<button class="btn btn--primary btn--full" disabled>Checking balance…</button>
+        <button class="btn btn--ghost btn--full" data-close>Cancel</button>`;
+    }
+    const fee = Number(st.fee || 0);
+    const bal = Number(st.balance || 0);
+    const hasBal = st.balance !== null && st.balance !== undefined;
+    const enough = hasBal && (fee <= 0 || bal >= fee);
+    const block = joinBlockReason(st);
+    const pending = !!st.pending;
+    let label = fee > 0 ? `Confirm and pay ${money(fee)}` : 'Confirm free entry';
+    if (!hasBal) label = 'Balance unavailable';
+    else if (pending) label = 'Joining…';
+    else if (block) label = 'Joining closed';
+    const disabled = !enough || !!block || pending;
+    return `${st.note ? `<div class="join-note">${icon('alert')}<span>${esc(st.note)}</span></div>` : ''}
+      <button class="btn btn--primary btn--full" data-action="confirm-join" data-id="${esc(st.id)}" ${disabled ? 'disabled' : ''}>${esc(label)}</button>
+      ${!enough && !block ? joinMoneyActionHtml() : ''}
+      <button class="btn btn--ghost btn--full" data-close>Cancel</button>`;
+  }
+
+  function paintJoinSheet() {
+    if (!joinState) return;
+    const sum = document.getElementById('joinSummary');
+    const actions = document.getElementById('joinActions');
+    if (sum) sum.innerHTML = joinSummaryHtml(joinState);
+    if (actions) actions.innerHTML = joinActionsHtml(joinState);
+  }
+
+  function paintWalletBalance(bal) {
+    const text = money(bal);
+    document.querySelectorAll('.coin-chip span, [data-wallet-balance]').forEach((el) => { el.textContent = text; });
+  }
+
   async function openJoinSheet(id) {
     const g = gState && gState.pages[gState.tab] && gState.pages[gState.tab].items.find((x) => String(x.id) === String(id));
     if (!g) return;
-    let wallet;
-    try {
-      const [w, s] = await Promise.all([getWallet(true), getSettings(false).catch(() => null)]);
-      wallet = w;
-      if (s) S.settings = s;
-    } catch (e) { toast(e.message, 'error'); return; }
-    const bal = Number(wallet.balance || 0);
-    const fee = Number(g.entry_fee || 0);
-    const enough = bal >= fee;
-    const depositsOn = depositsEnabled();
+    joinState = {
+      id: g.id,
+      match: { ...g, status: g.status, slots_total: g.slots_total, slots_joined: g.slots_joined, entry_fee: g.entry_fee },
+      fee: Number(g.entry_fee || 0),
+      balance: null,
+      loading: true,
+      pending: false,
+      joined: false,
+      note: '',
+      blockedReason: '',
+    };
     openSheet(`
-      <h2>Join Match</h2>
-      <div style="font-family:var(--font-display);font-weight:700;font-size:18px">${esc(g.title)}</div>
-      <div class="subtle" style="color:var(--ink-3);margin-top:2px">${esc(fmtDateTime(g.match_time))} · ${esc(g.match_type || 'Solo')} · ${esc(g.map || '')}</div>
-      <div class="field" style="margin-top:14px"><label for="joinIgn">In-game name</label><input class="input" id="joinIgn" maxlength="24" autocomplete="off" placeholder="Exact name you use in the lobby"></div>
-      <div class="sheet__meta">
-        <div><span>Entry fee</span><b class="num">${money(fee)}</b></div>
-        <div><span>Wallet balance</span><b class="num">${money(bal)}</b></div>
-        <div><span>Slots left</span><b class="num">${Math.max(0, Number(g.slots_total || 0) - Number(g.slots_joined || 0))}</b></div>
+      <h2>Join match</h2>
+      <div class="join-head">
+        <div class="join-head__title">${esc(g.title || 'Match')}</div>
+        <div class="join-head__meta">${esc(fmtDateTime(g.match_time))} · ${esc(g.match_type || 'Solo')} · ${esc(g.map || 'TBA')}</div>
       </div>
-      ${!enough ? `<div class="own-result" style="margin-top:10px"><span>Balance is short by ${money(fee - bal)}. ${depositsOn ? 'Add money to your wallet to join.' : 'Online top-ups are coming soon.'}</span></div>` : ''}
-      <div class="sheet__actions">
-        ${enough
-          ? `<button class="btn btn--primary btn--full" data-action="confirm-join" data-id="${esc(g.id)}">Confirm &amp; Join · ${money(fee)}</button>`
-          : (depositsOn
-            ? `<button class="btn btn--gold btn--full" data-action="add-money-from-join">Add money</button>`
-            : `<button class="btn btn--ghost btn--full" disabled>Add money coming soon</button>`)}
-        <button class="btn btn--ghost btn--full" data-close>Cancel</button>
-      </div>`);
+      <div id="joinSummary">${joinSummaryHtml(joinState)}</div>
+      <div class="field" style="margin-top:14px"><label for="joinIgn">In-game name</label><input class="input" id="joinIgn" maxlength="24" autocomplete="off" placeholder="Exact name you use in the lobby"></div>
+      <div id="joinActions" class="sheet__actions">${joinActionsHtml(joinState)}</div>`);
+    await refreshJoinNumbers(joinState, true);
+  }
+
+  // Pulls the balance and the public match state fresh, then repaints in place
+  // so the sheet keeps the typed in-game name and its single history entry.
+  async function refreshJoinNumbers(st, firstLoad) {
+    if (!st || st !== joinState) return;
+    if (firstLoad) { st.loading = true; paintJoinSheet(); }
+    try {
+      const [wallet, fresh, settings] = await Promise.all([
+        getWallet(true),
+        request(`/api/tournaments/${encodeURIComponent(st.id)}`).catch(() => null),
+        getSettings(false).catch(() => null),
+      ]);
+      if (joinState !== st) return;
+      if (settings) S.settings = settings;
+      if (wallet) st.balance = Number(wallet.balance || 0);
+      if (fresh && fresh.id) Object.assign(st.match, fresh);
+      st.fee = Number(st.match.entry_fee || 0);
+      st.loading = false;
+      paintJoinSheet();
+    } catch (e) {
+      if (joinState !== st) return;
+      st.loading = false;
+      st.note = e.message || 'Could not check your balance.';
+      paintJoinSheet();
+    }
+  }
+
+  function joinRaceNote(st, err) {
+    const code = (err && err.data && err.data.code) || '';
+    const parts = [String((err && err.message) || 'Could not join.')];
+    if (code === 'ALREADY_JOINED') parts[0] = 'You have already joined this match.';
+    else if (code === 'FULL') parts[0] = 'This match just filled up.';
+    else if (code === 'MATCH_STARTED' || code === 'NOT_UPCOMING') parts[0] = 'Joining closed at the start time.';
+    else if (code === 'INSUFFICIENT') parts[0] = 'Your balance is too low for this entry fee.';
+    return parts.join(' ');
+  }
+
+  async function handleJoinRejected(st, err) {
+    const before = { balance: Number(st.balance || 0), fee: Number(st.fee || 0) };
+    const wasFull = joinBlockReason(st) !== '';
+    const code = (err && err.data && err.data.code) || '';
+    st.pending = false;
+    if (code === 'ALREADY_JOINED') st.blockedReason = 'You have already joined this match.';
+    try {
+      const [wallet, fresh] = await Promise.all([
+        getWallet(true).catch(() => null),
+        request(`/api/tournaments/${encodeURIComponent(st.id)}`).catch(() => null),
+      ]);
+      if (joinState !== st) return;
+      if (wallet) st.balance = Number(wallet.balance || 0);
+      if (fresh && fresh.id) Object.assign(st.match, fresh);
+      st.fee = Number(st.match.entry_fee || 0);
+      const changes = [];
+      if (Number(st.balance) !== before.balance) changes.push(`Wallet balance is now ${money(st.balance)}.`);
+      if (Number(st.fee) !== before.fee) changes.push(`Entry fee is now ${money(st.fee)}.`);
+      if (!wasFull && joinBlockReason(st)) changes.push(joinBlockReason(st));
+      const reason = joinRaceNote(st, err);
+      const short = Number(st.fee) - Number(st.balance);
+      const extra = (!code || code === 'INSUFFICIENT') && short > 0 ? ` You need ${money(short)} more.` : '';
+      st.note = [reason, extra, changes.join(' ')].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+    } catch {
+      st.note = joinRaceNote(st, err);
+    }
+    if (joinState === st) paintJoinSheet();
   }
 
   async function confirmJoin(id) {
-    const ign = String(($('#joinIgn') || {}).value || '').trim();
+    const st = joinState;
+    if (!st || String(st.id) !== String(id) || st.loading || st.pending || st.joined) return;
+    const ign = String((($('#joinIgn') || {}).value) || '').trim();
     if (ign.length < 3) { toast('Enter your in-game name (at least 3 characters).', 'error'); return; }
-    const btn = overlayRoot.querySelector('[data-action="confirm-join"]');
-    if (btn) { btn.disabled = true; btn.textContent = 'Joining…'; }
+    const fee = Number(st.fee || 0);
+    const bal = Number(st.balance || 0);
+    if (fee > 0 && bal < fee) { toast('Your balance is too low for this entry fee.', 'error'); return; }
+    const block = joinBlockReason(st);
+    if (block) { toast(block, 'error'); return; }
+    st.pending = true;
+    paintJoinSheet();
     try {
       const r = await request(`/api/tournaments/${encodeURIComponent(id)}/join`, { method: 'POST', body: { game_id: ign } });
-      if (user) {
-        user.wallet_balance = Number(r.balance || 0);
-        localStorage.setItem('rp_user', JSON.stringify(user));
-      }
-      S.contests = null; S.wallet = null; cacheDel('contests'); cacheDel('wallet');
-      closeSheet();
-      toast('Joined. Entry fee deducted from your wallet.');
-      if (gState) gState.pages = {};
-      await route();
+      await applyJoinSuccess(st, r);
     } catch (e) {
-      if (e.status === 402 || /insufficient/i.test(e.message)) {
-        if (depositsEnabled()) {
-          openSheet(`
-            <h2>Add money to join</h2>
-            <p style="font-size:13px;color:var(--ink-2)">Your wallet balance is too low for this entry fee. Top up in the wallet and come back to join.</p>
-            <div class="sheet__actions">
-              <button class="btn btn--gold btn--full" data-action="go-wallet-add">Open wallet &amp; add money</button>
-              <button class="btn btn--ghost btn--full" data-close>Close</button>
-            </div>`, { center: true });
-        } else {
-          openSheet(`
-            <h2>Add money is coming soon</h2>
-            <p style="font-size:13px;color:var(--ink-2)">Your wallet balance is too low for this entry fee. Online top-ups are being set up, so try a lower-entry match for now.</p>
-            <div class="sheet__actions"><button class="btn btn--ghost btn--full" data-close>Close</button></div>`, { center: true });
-        }
-      } else {
-        toast(e.message, 'error');
-        if (btn) { btn.disabled = false; btn.textContent = 'Confirm & Join'; }
-      }
+      await handleJoinRejected(st, e);
     }
+  }
+
+  async function applyJoinSuccess(st, r) {
+    const charged = Number(r.entry_fee != null ? r.entry_fee : st.fee) || 0;
+    const newBal = Number(r.wallet_balance != null ? r.wallet_balance : r.balance) || 0;
+    st.pending = false;
+    st.joined = true;
+    st.charged = charged;
+    st.balance = newBal;
+    st.note = '';
+    if (user) {
+      user.wallet_balance = newBal;
+      localStorage.setItem('rp_user', JSON.stringify(user));
+    }
+    paintWalletBalance(newBal);
+    if (S.wallet) {
+      S.wallet.balance = newBal;
+      S.wallet.tx = [{
+        id: r.join_id || `${st.id}_${(user && user.id) || ''}`,
+        amount: -charged,
+        type: 'debit',
+        status: 'success',
+        method: 'entry_fee',
+        tournament_id: st.id,
+        match_title: (st.match && st.match.title) || '',
+        created_at: new Date().toISOString(),
+      }].concat(S.wallet.tx || []);
+    }
+    S.contests = null;
+    cacheDel('contests');
+    cacheDel('wallet');
+    if (gState) gState.pages = {};
+
+    const free = charged <= 0;
+    const line = free
+      ? `Joined! Free entry. Balance: ${money(newBal)}`
+      : `Joined! ${money(charged)} paid. Balance: ${money(newBal)}`;
+    openSheet(`
+      <div class="join-success">
+        <span class="join-success__tick">${icon('check-circle')}</span>
+        <h2>You're in</h2>
+        <p class="join-success__line">${esc(line)}</p>
+        <p class="join-success__meta">${esc((st.match && st.match.title) || 'Match')} · ${esc(fmtDateTime(st.match && st.match.match_time))}</p>
+      </div>
+      <div class="sheet__actions">
+        <button class="btn btn--primary btn--full" data-action="view-joined-match" data-id="${esc(st.id)}">View match</button>
+        <button class="btn btn--ghost btn--full" data-close>Done</button>
+      </div>`);
+    // Refresh the screen behind the sheet so its card shows Joined on Done.
+    try { await route(); } catch { /* keep the success sheet even if the refresh fails */ }
   }
 
   // ------------------------------------------------------------ MY MATCHES
@@ -852,6 +1067,7 @@
       ['page/profile', 'user', 'My Profile'],
       ['page/wallet', 'wallet', 'My Wallet'],
       ['page/stats', 'chart', 'My Statistics'],
+      ['page/change-password', 'shield', 'Change password'],
       ['leaderboard', 'trophy', 'Top Players'],
       ['page/notifications', 'bell', 'Notifications'],
       ['page/contact', 'phone', 'Contact Us'],
@@ -953,7 +1169,7 @@
 
   // ------------------------------------------------------------ PAGE VIEWS
   async function renderPage(root, seq, page, query) {
-    if (['wallet', 'notifications', 'faq', 'about', 'privacy', 'terms', 'contact', 'profile', 'stats', 'importance'].includes(page)) {
+    if (['wallet', 'notifications', 'faq', 'about', 'privacy', 'terms', 'contact', 'profile', 'stats', 'importance', 'change-password'].includes(page)) {
       if (page === 'wallet') return renderWallet(root, seq);
       if (page === 'notifications') return renderNotifications(root, seq);
       if (page === 'faq') return renderFaq(root, seq);
@@ -964,6 +1180,7 @@
       if (page === 'profile') return renderProfile(root, seq);
       if (page === 'stats') return renderStats(root, seq);
       if (page === 'importance') return renderTextPage(root, seq, 'importance', 'Importance Notice');
+      if (page === 'change-password') return renderChangePassword(root, seq, false);
     }
     showFatal(root, 'That page does not exist.');
   }
@@ -1010,6 +1227,46 @@
     </div></div>`;
   }
 
+  async function renderChangePassword(root, seq, forced) {
+    if (seq !== renderSeq) return;
+    root.innerHTML = `<div class="view view--menu">
+      <div class="top top--light">
+        ${forced ? '' : `<button class="top__back" data-action="back" data-to="page/profile" aria-label="Back">${icon('back')}</button>`}
+        <div><h1>Change password</h1><p>${forced ? 'Required after an administrator reset' : 'Keep your account secure'}</p></div>
+      </div>
+      <div class="content">
+        ${forced ? `<div class="own-result" style="align-items:flex-start;margin-bottom:14px"><span>Your password was reset by support. Set a new password before you continue.</span></div>` : ''}
+        <div class="field"><label for="cpCur">Current password</label><input class="input" id="cpCur" type="password" autocomplete="current-password" placeholder="Current or temporary password"></div>
+        <div class="field"><label for="cpNew">New password</label><input class="input" id="cpNew" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters"></div>
+        <div class="field"><label for="cpConfirm">Confirm new password</label><input class="input" id="cpConfirm" type="password" autocomplete="new-password" minlength="8" placeholder="Repeat the new password"></div>
+        <button class="btn btn--primary btn--full" data-action="change-password" style="margin-top:6px">Save new password</button>
+        ${forced ? `<button class="btn btn--ghost btn--full" data-action="logout" style="margin-top:8px">Sign out</button>` : ''}
+        <p class="subtle" style="color:var(--ink-3);font-size:11px;margin-top:12px">Changing your password signs out other devices.</p>
+      </div>
+    </div>`;
+  }
+
+  async function changePassword() {
+    const cur = String(($('#cpCur') || {}).value || '');
+    const next = String(($('#cpNew') || {}).value || '');
+    const confirm = String(($('#cpConfirm') || {}).value || '');
+    if (!cur) { toast('Enter your current password.', 'error'); return; }
+    if (next.length < 8) { toast('New password must be at least 8 characters.', 'error'); return; }
+    if (next !== confirm) { toast('The new passwords do not match.', 'error'); return; }
+    const btn = overlayRoot.querySelector('[data-action="change-password"]') || document.querySelector('[data-action="change-password"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+    try {
+      const r = await request('/api/my/change-password', { method: 'POST', body: { current_password: cur, new_password: next } });
+      setSession(r.token, { ...user, must_change_password: false });
+      toast('Password changed.');
+      if (location.hash === '#page/change-password') navigate('page/profile'); else route();
+    } catch (e) {
+      toast(e.message, 'error');
+      if (btn) { btn.disabled = false; btn.textContent = 'Save new password'; }
+    }
+  }
+
+
   async function renderProfile(root, seq) {
     const contests = await getContests(false).catch(() => S.contests || []);
     if (seq !== renderSeq) return;
@@ -1026,6 +1283,7 @@
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
         <button class="btn btn--primary" data-action="go" data-to="page/stats">${icon('chart')}My statistics</button>
         <button class="btn btn--ghost" data-action="go" data-to="page/wallet">${icon('wallet')}My wallet</button>
+        <button class="btn btn--ghost" data-action="go" data-to="page/change-password" style="grid-column:1/-1">Change password</button>
       </div>
     </div></div>`;
   }
@@ -1101,8 +1359,8 @@
       <h2 class="section-title page-pad">Transactions</h2>
       ${txs.length ? `<div class="tx-list">${txs.map((t) => `<div class="tx ${t.type === 'debit' ? 'tx--debit' : ''}">
         <div class="tx__icon">${icon(t.method === 'manual_adjustment' ? 'wallet' : (t.type === 'debit' ? 'arrow-down' : 'plus'))}</div>
-        <div class="tx__body"><strong>${esc(methodLabel[t.method] || (t.type === 'debit' ? 'Debit' : 'Credit'))}${t.status !== 'success' ? ` · ${esc(t.status)}` : ''}</strong><small>${esc(fmtDateTime(t.created_at))}${t.utr ? ` · UTR ${esc(t.utr)}` : ''}${t.reason ? ` · ${esc(t.reason)}` : ''}</small></div>
-        <div class="tx__amount num">${t.type === 'debit' ? '−' : '+'}${money(t.amount)}</div>
+        <div class="tx__body"><strong>${esc(methodLabel[t.method] || (t.type === 'debit' ? 'Debit' : 'Credit'))}${t.match_title ? ` · ${esc(t.match_title)}` : ''}${t.status !== 'success' ? ` · ${esc(t.status)}` : ''}</strong><small>${esc(fmtDateTime(t.created_at))}${t.utr ? ` · UTR ${esc(t.utr)}` : ''}${t.reason ? ` · ${esc(t.reason)}` : ''}</small></div>
+        <div class="tx__amount num">${t.type === 'debit' ? '−' : '+'}${money(Math.abs(Number(t.amount || 0)))}</div>
       </div>`).join('')}</div>`
         : `<div class="empty"><div class="empty__icon">${icon('wallet')}</div><h3>No transactions yet</h3><p>Join a match and the ledger will show it here.</p></div>`}
       <div style="height:16px"></div>
@@ -1145,6 +1403,8 @@
   async function createWalletOrder() {
     const amt = Number(($('#addAmt') || {}).value || 0);
     if (!amt || amt < 10) { toast('Enter an amount of at least ₹10.', 'error'); return; }
+    const btn = overlayRoot.querySelector('[data-action="create-order"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Creating…'; }
     try {
       const r = await request('/api/wallet/create-order', { method: 'POST', body: { amount: amt } });
       const box = $('#orderBox');
@@ -1161,12 +1421,17 @@
           <button class="btn btn--primary btn--full" data-action="verify-utr" data-order="${esc(r.order_id)}">Verify payment</button>
         </div>`;
       box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    } catch (e) { toast(e.message, 'error'); }
+    } catch (e) {
+      toast(e.message, 'error');
+      if (btn) { btn.disabled = false; btn.textContent = 'Create payment request'; }
+    }
   }
 
   async function verifyUtr(orderId) {
     const utr = String(($('#verifyUtr') || {}).value || '').trim();
     if (!/^\d{12}$/.test(utr)) { toast('Enter the 12-digit UTR from your UPI app.', 'error'); return; }
+    const btn = overlayRoot.querySelector('[data-action="verify-utr"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Verifying…'; }
     try {
       const r = await request('/api/wallet/verify-order', { method: 'POST', body: { order_id: orderId, utr } });
       toast(r.message || 'Payment status updated.');
@@ -1174,8 +1439,11 @@
         S.wallet = null; cacheDel('wallet');
         closeSheet();
         await route();
-      }
-    } catch (e) { toast(e.message, 'error'); }
+      } else if (btn) { btn.disabled = false; btn.textContent = 'Verify payment'; }
+    } catch (e) {
+      toast(e.message, 'error');
+      if (btn) { btn.disabled = false; btn.textContent = 'Verify payment'; }
+    }
   }
 
   async function submitWithdraw() {
@@ -1183,13 +1451,18 @@
     const upi = String(($('#wdUpi') || {}).value || '').trim();
     if (!(amount >= 50)) { toast('Minimum withdrawal is ₹50.', 'error'); return; }
     if (!upi) { toast('Enter your UPI ID.', 'error'); return; }
+    const btn = overlayRoot.querySelector('[data-action="submit-withdraw"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Submitting…'; }
     try {
       const r = await request('/api/wallet/withdraw', { method: 'POST', body: { amount, upi_id: upi } });
       closeSheet();
       toast(r.message || 'Withdrawal requested.');
       S.wallet = null; cacheDel('wallet');
       await route();
-    } catch (e) { toast(e.message, 'error'); }
+    } catch (e) {
+      toast(e.message, 'error');
+      if (btn) { btn.disabled = false; btn.textContent = 'Request withdrawal'; }
+    }
   }
 
   // ------------------------------------------------------- pull to refresh
@@ -1280,10 +1553,29 @@
     if (action === 'matches-tab') { matchesTab = el.dataset.tab; navigate('matches/' + matchesTab); return; }
     if (action === 'open-join') { await openJoinSheet(el.dataset.id); return; }
     if (action === 'confirm-join') { await confirmJoin(el.dataset.id); return; }
-    if (action === 'add-money-from-join' || action === 'go-wallet-add') {
+    if (action === 'view-joined-match') {
+      const id = el.dataset.id;
       closeSheet();
-      if (location.hash !== '#page/wallet') location.hash = '#page/wallet';
-      setTimeout(openAddMoney, 250);
+      navigate('game/' + id);
+      return;
+    }
+    if (action === 'add-money-from-join' || action === 'go-wallet-add') {
+      // Pop the sheet's history entry first, then move to the wallet once the
+      // pop has landed; pushing the hash immediately races the traversal.
+      let moved = false;
+      const go = () => {
+        if (moved) return;
+        moved = true;
+        if (location.hash !== '#page/wallet') location.hash = '#page/wallet';
+        setTimeout(openAddMoney, 300);
+      };
+      if (sheetOpen) {
+        window.addEventListener('popstate', go, { once: true });
+        closeSheet();
+        setTimeout(go, 180);
+      } else {
+        go();
+      }
       return;
     }
     if (action === 'copy') {
@@ -1318,6 +1610,7 @@
     if (action === 'create-order') { await createWalletOrder(); return; }
     if (action === 'verify-utr') { await verifyUtr(el.dataset.order); return; }
     if (action === 'submit-withdraw') { await submitWithdraw(); return; }
+    if (action === 'change-password') { await changePassword(); return; }
   });
 
   document.addEventListener('submit', (e) => {
@@ -1330,10 +1623,48 @@
 
   window.addEventListener('hashchange', route);
 
+  // Android hardware back: sheets first, then the screen stack, then exit.
+  window.RPBack = function () {
+    if (sheetOpen) { closeSheet(); return 'handled'; }
+    if (location.hash && location.hash !== '#home') {
+      if (history.length > 1) history.back();
+      else navigate('home');
+      return 'handled';
+    }
+    return 'exit';
+  };
+
+  // FCM tap routing. The native shell calls this with a screen name; it never
+  // sees or forwards the device token.
+  window.RPOpenPush = function (screen, extra) {
+    const raw = String(screen || '').toLowerCase();
+    const base = raw.split(':')[0];
+    const map = {
+      notifications: 'page/notifications', notification: 'page/notifications',
+      wallet: 'page/wallet', matches: 'matches/ongoing', match: 'matches/ongoing',
+      results: 'matches/completed', completed: 'matches/completed',
+      earn: 'earn', home: 'home', profile: 'page/profile', stats: 'page/stats',
+    };
+    const to = map[base] || (raw.indexOf('/') >= 0 ? raw : 'page/notifications');
+    if (!token || !user) { pendingPushScreen = to; return 'login'; }
+    closeSheet({ fromPop: true });
+    navigate(to);
+    return 'handled';
+  };
+
   // ---------------------------------------------------------------- boot
   if (token && user) {
     showApp();
+    syncPushAuth();
     if (!location.hash) location.hash = '#home'; else route();
+    (async () => {
+      try {
+        const p = await request('/api/my/profile');
+        const merged = { ...user, ...p, wallet_balance: p.wallet_balance };
+        setSession(token, merged);
+        if (p.must_change_password) navigate('page/change-password');
+      } catch { /* session problems are handled by request() */ }
+    })();
   } else {
     renderAuth();
   }
