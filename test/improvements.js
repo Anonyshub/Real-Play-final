@@ -190,15 +190,16 @@ let opsToken;
 
     // ---------------------------------------------------------- update flow
     t('update-check compares versionCode only and has exact latest/update states', async () => {
-      const equal = await get('/api/update-check?app=user&versionCode=7&versionName=0.0');
+      const vc = releases.RELEASES.user.versionCode;
+      const equal = await get('/api/update-check?app=user&versionCode=' + vc + '&versionName=0.0');
       assert.strictEqual(equal.status, 200);
       assert.strictEqual(equal.body.updateAvailable, false);
       assert.strictEqual(equal.body.message, "You're using the latest version.");
       assert.strictEqual(equal.body.apkUrl, null);
-      const ahead = await get('/api/update-check?app=user&versionCode=99&versionName=0.0');
+      const ahead = await get('/api/update-check?app=user&versionCode=' + (vc + 50) + '&versionName=0.0');
       assert.strictEqual(ahead.body.updateAvailable, false, 'no downgrade');
       assert.strictEqual(ahead.body.status, 'ahead');
-      const lower = await get('/api/update-check?app=user&versionCode=6');
+      const lower = await get('/api/update-check?app=user&versionCode=' + (vc - 1));
       assert.strictEqual(lower.status, 200, JSON.stringify(lower.body));
       assert.strictEqual(lower.body.updateAvailable, true);
       assert.ok(lower.body.apkUrl && lower.body.apkSha256);

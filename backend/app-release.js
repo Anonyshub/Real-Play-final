@@ -13,12 +13,12 @@ const RELEASES = {
   user: {
     app: 'user',
     name: 'REAL PLAY',
-    versionCode: 7,
-    versionName: '1.5',
+    versionCode: 8,
+    versionName: '1.6',
     apkFile: 'RealPlay-User.apk',
     packageId: 'com.realplay.user',
     mandatory: false,
-    notes: 'Live match lobby, clearer result and payout workflow, and automatic entry refunds.',
+    notes: 'In-app payment page, coin top-ups, live lobby, and clearer result and payout workflow.',
     releaseDate: '2026-12-15',
   },
   admin: {

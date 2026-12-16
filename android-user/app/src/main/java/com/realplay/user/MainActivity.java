@@ -97,7 +97,7 @@ public class MainActivity extends Activity {
             try {
                 return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
             } catch (Exception e) {
-                return 7;
+                return 8;
             }
         }
 
@@ -106,7 +106,7 @@ public class MainActivity extends Activity {
             try {
                 return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             } catch (Exception e) {
-                return "1.5";
+                return "1.6";
             }
         }
 
@@ -117,6 +117,15 @@ public class MainActivity extends Activity {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(intent);
             } catch (Exception ignored) { /* no browser available */ }
+        }
+
+        // Load payment/provider pages inside this WebView instead of Chrome.
+        @JavascriptInterface
+        public void openInApp(final String url) {
+            if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;
+            runOnUiThread(() -> {
+                try { webView.loadUrl(url); } catch (Exception ignored) { /* page unavailable */ }
+            });
         }
     }
 
@@ -236,7 +245,7 @@ public class MainActivity extends Activity {
         String ua = s.getUserAgentString();
         if (ua == null) ua = "";
         if (!ua.contains("RealPlayAndroid")) {
-            s.setUserAgentString(ua + " RealPlayAndroid/1.5 UserApp/7");
+            s.setUserAgentString(ua + " RealPlayAndroid/1.6 UserApp/8");
         }
 
         // Expose JavaScript interface for native update operations

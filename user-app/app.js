@@ -2175,6 +2175,12 @@
     // returns to /user/ where the saved pending order is restored.
     try { sessionStorage.setItem('rp_pay_order', JSON.stringify(payActiveOrder || { order_id: currentOrderFromUrl(url) })); }
     catch (_) { /* storage unavailable */ }
+    try {
+      if (window.RPAndroid && window.RPAndroid.openInApp) {
+        window.RPAndroid.openInApp(url);
+        return;
+      }
+    } catch (_) { /* older WebView fallback below */ }
     window.location.assign(url);
   }
   function currentOrderFromUrl(url) {
