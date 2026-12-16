@@ -158,6 +158,14 @@
     const list = S.settings && S.settings.features && S.settings.features.paymentAmounts;
     return Array.isArray(list) && list.length ? list.filter((n) => Number.isInteger(n) && n > 0) : [10, 50, 100, 200, 500];
   }
+  function paymentMin() {
+    const v = S.settings && S.settings.features && S.settings.features.paymentMinAmount;
+    return Number.isInteger(v) && v > 0 ? v : 10;
+  }
+  function paymentMax() {
+    const v = S.settings && S.settings.features && S.settings.features.paymentMaxAmount;
+    return Number.isInteger(v) && v > 0 ? v : 10000;
+  }
   function payTestBanner() {
     return paymentsTestMode() ? '<div class="pay-test" role="status">Test mode: no real money</div>' : '';
   }
@@ -2129,6 +2137,8 @@
       <h2>Add coins</h2>
       <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">Choose a top-up amount. You will confirm the payment on the secure payment page.</p>
       <div class="pay-amounts">${amounts.map((a) => `<button class="btn ${a === paySelectedAmount ? 'btn--primary' : 'btn--ghost'} pay-amount" data-action="select-pay-amount" data-amt="${a}">${a} coins</button>`).join('')}</div>
+      <div class="field"><label for="payCustom">Other amount (${paymentMin()}–${paymentMax()} coins)</label><input class="input" id="payCustom" type="number" min="${paymentMin()}" max="${paymentMax()}" step="1" inputmode="numeric" placeholder="Enter coin amount"></div>
+      <button class="btn btn--ghost btn--full" data-action="apply-custom-amount">Use this amount</button>
       <div id="paySummaryBox">${paySummary(paySelectedAmount)}</div>
       <div class="sheet__actions">
         <button class="btn btn--primary btn--full" data-action="create-payment">Continue to payment</button>
@@ -2143,6 +2153,20 @@
     $$('.pay-amount').forEach((b) => b.className = 'btn pay-amount ' + (Number(b.dataset.amt) === a ? 'btn--primary' : 'btn--ghost'));
     const box = $('#paySummaryBox');
     if (box) box.innerHTML = paySummary(a);
+  }
+
+  function applyCustomAmount() {
+    const input = $('#payCustom');
+    const amount = Number((input || {}).value || 0);
+    if (!Number.isInteger(amount) || amount < paymentMin() || amount > paymentMax()) {
+      toast('Enter a whole amount between ' + paymentMin() + ' and ' + paymentMax() + ' coins.', 'error');
+      return;
+    }
+    paySelectedAmount = amount;
+    $$('.pay-amount').forEach((b) => b.className = 'btn btn--ghost pay-amount');
+    const box = $('#paySummaryBox');
+    if (box) box.innerHTML = paySummary(amount);
+    toast('Amount set to ' + amount + ' coins.');
   }
 
   function openPaymentPage(url) {
@@ -2175,6 +2199,10 @@
 
   async function createPaymentOrder() {
     if (payBusy) return;
+    if (!Number.isInteger(paySelectedAmount) || paySelectedAmount < paymentMin() || paySelectedAmount > paymentMax()) {
+      toast('Choose an amount between ' + paymentMin() + ' and ' + paymentMax() + ' coins.', 'error');
+      return;
+    }
     payBusy = true;
     const btn = overlayRoot.querySelector('[data-action="create-payment"]');
     if (btn) { btn.disabled = true; btn.textContent = 'Opening payment…'; }
@@ -2488,6 +2516,7 @@
     if (action === 'wallet-add') { openAddMoney(); return; }
     if (action === 'wallet-withdraw') { openWithdraw(); return; }
     if (action === 'select-pay-amount') { selectPayAmount(el.dataset.amt); return; }
+    if (action === 'apply-custom-amount') { applyCustomAmount(); return; }
     if (action === 'create-payment') { await createPaymentOrder(); return; }
     if (action === 'open-payment-page') {
       if (payActiveOrder && payActiveOrder.payment_url) openPaymentPage(payActiveOrder.payment_url);

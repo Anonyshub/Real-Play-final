@@ -426,6 +426,8 @@ async function settingsPayload() {
       paymentsAvailable: pay.available,
       paymentsTestMode: pay.testMode,
       paymentAmounts: pay.amounts,
+      paymentMinAmount: pay.minAmount,
+      paymentMaxAmount: pay.maxAmount,
       paymentFee: pay.fee,
     },
   });
@@ -1112,10 +1114,11 @@ app.post('/api/payments/create-order', auth, h(async (req, res) => {
     redirect_url: origin + '/#page/wallet',
   };
   if (process.env.TRANZUPI_WEBHOOK_SECRET) body.server_url = origin + '/api/payments/webhook';
+  let providerMessage = '';
   try {
     const response = await payments.providerRequest(cfg, process.env.TRANZUPI_CREATE_PATH || payments.DEFAULT_CREATE_PATH, body);
     const providerStatus = response.body ? String(response.body.status) : 'no_body';
-    const providerMessage = response.body && response.body.message ? String(response.body.message).replace(/[^\w.\- ]/g, '').slice(0, 80) : '';
+    providerMessage = response.body && response.body.message ? String(response.body.message).replace(/[^\w.\- ]/g, '').slice(0, 80) : '';
     // Log only order id and HTTP/provider status — never keys, signatures or personal fields.
     console.log('[PAYMENTS] create', orderId, 'http', response.status, 'provider', providerStatus, providerMessage);
     const providerOk = response.ok && response.body && (response.body.status === true || providerStatus.toLowerCase() === 'true');
@@ -1138,7 +1141,13 @@ app.post('/api/payments/create-order', auth, h(async (req, res) => {
     });
   } catch (_) {
     await repo.updatePaymentProvider(orderId, { status: 'failed', failureReason: 'provider_unavailable' });
-    return res.status(502).json({ error: 'Could not start the payment. Please try again.' });
+    const pairingIssue = /connected payment accounts|re-pair|unavailable/i.test(providerMessage);
+    return res.status(pairingIssue ? 503 : 502).json({
+      error: pairingIssue
+        ? 'The payment provider is unavailable right now. Please try again later.'
+        : 'Could not start the payment. Please try again.',
+      code: 'PAYMENT_PROVIDER_UNAVAILABLE',
+    });
   }
 }));
 

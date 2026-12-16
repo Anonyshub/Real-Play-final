@@ -143,6 +143,9 @@ async function webhook(payload, signature) {
       const min = await post('/api/payments/create-order', { amount: 10, request_id: 'min_ten' }, u.token);
       assert.strictEqual(min.status, 200, JSON.stringify(min.body));
       assert.strictEqual(min.body.amount, 10);
+      const custom = await post('/api/payments/create-order', { amount: 777, request_id: 'custom_amount' }, u.token);
+      assert.strictEqual(custom.status, 200, JSON.stringify(custom.body));
+      assert.strictEqual(custom.body.amount, 777, 'server accepts validated custom coin amount');
       const ok = await post('/api/payments/create-order', { amount: 50, request_id: 'amt_test' }, u.token);
       assert.strictEqual(ok.status, 200, JSON.stringify(ok.body));
       assert.strictEqual(ok.body.amount, 50);

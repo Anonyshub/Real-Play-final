@@ -8,7 +8,9 @@
 
 const crypto = require('crypto');
 
-const ALLOWED_AMOUNTS = Object.freeze([10, 50, 100, 200, 500]);
+const PRESET_AMOUNTS = Object.freeze([10, 50, 100, 200, 500]);
+const MIN_AMOUNT = 10;
+const MAX_AMOUNT = 10000;
 const FEE = 0;
 const DEFAULT_CREATE_PATH = '/api/create-order';
 const WEBHOOK_TTL_MS = 5 * 60 * 1000;
@@ -56,15 +58,18 @@ function publicConfig() {
     available: cfg.available,
     mode: cfg.mode,
     testMode: !liveGateOpen(),
-    amounts: ALLOWED_AMOUNTS,
+    amounts: PRESET_AMOUNTS,
+    minAmount: MIN_AMOUNT,
+    maxAmount: MAX_AMOUNT,
     fee: FEE,
     liveGateOpen: liveGateOpen(),
   };
 }
 
 function cleanAmount(value) {
+  if (value === undefined || value === null || value === '') return null;
   const n = Number(value);
-  return ALLOWED_AMOUNTS.includes(n) ? n : null;
+  return Number.isInteger(n) && n >= MIN_AMOUNT && n <= MAX_AMOUNT ? n : null;
 }
 
 async function providerRequest(cfg, path, body) {
@@ -162,7 +167,9 @@ function webhookOrderId(payload) {
 }
 
 module.exports = {
-  ALLOWED_AMOUNTS,
+  PRESET_AMOUNTS,
+  MIN_AMOUNT,
+  MAX_AMOUNT,
   FEE,
   DEFAULT_CREATE_PATH,
   paymentsEnabled,
