@@ -32,6 +32,22 @@
   increments joinedCount by team; unique IGN; one team per user; SLOT_TAKEN
   refreshes the grid and charges nothing. Refund frees slots and credits payer.
   Verified by `test/team-joins.js` (9) and `qa/test_duo_join.py` (10).
+- FAIL -> FIXED (7): admin identity edits sent a notification but the user app
+  kept the stale localStorage name/email. Cause: profile refresh on boot did not
+  re-render the open screen. Fix: `refreshUserProfile()` before showing Profile
+  and after boot. Every user now has an immutable `public_id` (derived from the
+  account id) that never changes across username/phone/email edits. Ban now
+  purges joins, wallet ledger, withdrawals, OTPs, tokens and notifications while
+  keeping payment orders, which display as "Banned". Verified by
+  `test/identity-notifications.js` (5) and `qa/test_identity_notifs_ui.py` (6).
+- FAIL -> FIXED (8): notification taps only opened a generic list. Cause: no
+  screen target on notifications and a fixed map. Fix: notifications carry a
+  `screen` tag (`match:<id>`, `results:<id>`, `wallet`, `profile`, ...); push and
+  in-app taps resolve to the exact match/result detail route. Verified by the
+  same suites.
+- FAIL -> FIXED (9): admin could not pick which joined players receive a match
+  notification. Fix: game filter, match selector, joined-player list with
+  Select all/Clear/manual checkboxes, and server validation of the chosen ids.
 - FAIL -> FIXED (6): the Add coins screen gave no warning that credit can lag.
   Cause: only a short "choose an amount" line existed. Fix: a bold amber notice
   on both the top-up and processing screens — "Coins may take some time to appear

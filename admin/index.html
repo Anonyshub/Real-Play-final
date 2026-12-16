@@ -3059,9 +3059,12 @@ function togglePushTarget() {
   } else {
     clearPushPlayer();
   }
-  if (mode === 'match') populatePushMatches();
+  if (mode === 'match') populatePushLists();
 }
-function populatePushLists() {
+async function populatePushLists() {
+  if (!(S.games || []).length) {
+    try { S.games = await apiFetchAdmin(API + '/api/admin/games'); } catch (e) { /* keep empty */ }
+  }
   const g = document.getElementById('pushGameSelect');
   if (g) {
     const games = (S.games || []).slice().sort(function (a, b) { return Number(a.order || 0) - Number(b.order || 0); });
@@ -3070,7 +3073,6 @@ function populatePushLists() {
     }).join('');
   }
   populatePushMatches();
-  togglePushTarget();
 }
 function populatePushMatches() {
   const s = document.getElementById('pushMatchSelect');
