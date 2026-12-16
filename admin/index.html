@@ -1495,10 +1495,10 @@ function renderResultRows() {
         : '<span class="result-tag result-tag--pending">Pending</span>';
     return '<div class="res-row" data-result-row="' + i + '">' +
       '<div class="res-field" data-label="Player"><div class="name">' + esc(r.username || 'Unknown') +
-        '<small>' + esc(r.inGameName || r.short_id || 'ID ' + String(r.userId).slice(-8)) + '</small></div></div>' +
+        '<small>' + esc((r.teamNames && r.teamNames.length ? r.teamNames.join(' + ') : (r.inGameName || r.short_id || 'ID ' + String(r.userId).slice(-8)))) + '</small></div></div>' +
       '<div class="res-field" data-label="Status">' + tag + '</div>' +
       '<div class="res-field" data-label="Position"><input class="input" type="number" min="1" step="1" inputmode="numeric" value="' + esc(r.position) + '" data-res-field="position" data-index="' + i + '" aria-label="Position for ' + esc(r.username) + '"' + (r.removed || resultPublished ? ' disabled' : '') + '></div>' +
-      '<div class="res-field" data-label="Kills"><input class="input" type="number" min="0" step="1" inputmode="numeric" value="' + esc(r.kills) + '" data-res-field="kills" data-index="' + i + '" aria-label="Kills for ' + esc(r.username) + '"' + (r.removed || resultPublished ? ' disabled' : '') + '></div>' +
+      '<div class="res-field" data-label="' + (Number(r.teamSize || 1) > 1 ? 'Team kills' : 'Kills') + '"><input class="input" type="number" min="0" step="1" inputmode="numeric" value="' + esc(r.kills) + '" data-res-field="kills" data-index="' + i + '" aria-label="Kills for ' + esc(r.username) + '"' + (r.removed || resultPublished ? ' disabled' : '') + '></div>' +
       '<div class="res-field res-field--money" data-label="Prize calculation"><div class="money mono" data-calc="' + i + '">' +
         (r.removed ? 'Excluded from result and payout' : money(c.killReward) + ' kills + ' + money(c.positionReward) + ' place = <b>' + money(c.totalReward) + '</b>') + '</div></div>' +
       '<div class="res-field res-field--actions">' +
@@ -1705,6 +1705,8 @@ async function openResults(id) {
       return {
         userId: String(j.user_id), username: j.username || 'Player',
         inGameName: j.game_id || j.in_game_name || d.inGameName || '', short_id: j.short_id || '',
+        teamNames: Array.isArray(j.in_game_names) && j.in_game_names.length ? j.in_game_names : [j.game_id || ''],
+        teamSize: Number(j.team_size || 1),
         position: position === null ? '' : position,
         kills,
         removed: !!d.removed,

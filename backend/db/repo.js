@@ -2490,6 +2490,11 @@ class Repo {
         username: u ? (u.username || 'Player') : 'Player',
         game_id: j.inGameName || '',
         in_game_name: j.inGameName || '',
+        in_game_names: Array.isArray(j.inGameNames) && j.inGameNames.length
+          ? j.inGameNames : [j.inGameName || ''],
+        team_id: j.teamId || null,
+        team_size: Number(j.teamSize || 1),
+        slot_numbers: Array.isArray(j.slotNumbers) ? j.slotNumbers : [],
         kills: Number(j.kills || 0),
         rank: j.rank,
         winnings: Number(j.winnings || 0),
