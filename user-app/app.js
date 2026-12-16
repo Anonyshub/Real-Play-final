@@ -2170,15 +2170,20 @@
   }
 
   function openPaymentPage(url) {
-    try {
-      if (window.RPAndroid && window.RPAndroid.openExternal) { window.RPAndroid.openExternal(url); return; }
-    } catch (_) { /* browser fallback */ }
-    try { window.open(url, '_blank', 'noopener'); }
-    catch (_) { toast('Open the payment link from your browser.', 'error'); }
+    if (!url) return;
+    // Keep the payment page inside the same Android WebView. A full navigation
+    // returns to /user/ where the saved pending order is restored.
+    try { sessionStorage.setItem('rp_pay_order', JSON.stringify(payActiveOrder || { order_id: currentOrderFromUrl(url) })); }
+    catch (_) { /* storage unavailable */ }
+    window.location.assign(url);
+  }
+  function currentOrderFromUrl(url) {
+    try { return String(url).split('/').pop().split('?')[0]; } catch (_) { return ''; }
   }
 
   function showPaymentPending(r) {
     payActiveOrder = r;
+    try { sessionStorage.setItem('rp_pay_order', JSON.stringify(r)); } catch (_) { /* ignore */ }
     payBusy = false;
     payLastCheck = Date.now();
     openSheet(`
@@ -2193,6 +2198,7 @@
       <div class="sheet__actions">
         <button class="btn btn--primary btn--full" data-action="open-payment-page">Open payment page again</button>
         <button class="btn btn--ghost btn--full" data-action="check-payment">Check status</button>
+        <button class="btn btn--ghost btn--full" data-action="cancel-payment">Cancel payment</button>
         <button class="btn btn--ghost btn--full" data-close>Back to wallet</button>
       </div>`);
   }
@@ -2231,16 +2237,23 @@
       const r = await request('/api/payments/' + encodeURIComponent(orderId) + '/check', { method: 'POST', body: {} });
       if (r.status === 'credited') {
         payActiveOrder = null;
+        sessionStorage.removeItem('rp_pay_order');
         S.wallet = null; cacheDel('wallet');
         closeSheet();
         toast('Payment received. Your wallet has been credited.', 'success');
         await getWallet(true);
         await route();
+      } else if (r.status === 'cancelled') {
+        payActiveOrder = null;
+        sessionStorage.removeItem('rp_pay_order');
+        closeSheet();
+        if (!silent) toast('This payment was cancelled. No coins were added.');
       } else if (!silent) {
         const messages = {
           pending: 'Payment is still being confirmed. Check again in a moment.',
           flagged: 'Your payment is under review. No coins were added yet.',
           failed: 'This payment was not completed. No coins were added.',
+          cancelled: 'This payment was cancelled. No coins were added.',
         };
         toast(messages[r.status] || 'We could not confirm this payment yet.', r.status === 'failed' ? 'error' : 'info');
       }
@@ -2249,6 +2262,26 @@
     } finally {
       payBusy = false;
       if (btn && !silent) { btn.disabled = false; btn.textContent = 'Check status'; }
+    }
+  }
+
+  async function cancelPayment() {
+    if (!payActiveOrder || payBusy) return;
+    if (!(await confirmSheet('Cancel this payment? No coins will be added. If you already paid, contact support.', 'Cancel payment', 'Cancel payment'))) return;
+    payBusy = true;
+    try {
+      await request('/api/payments/' + encodeURIComponent(payActiveOrder.order_id) + '/cancel', { method: 'POST', body: {} });
+      sessionStorage.removeItem('rp_pay_order');
+      payActiveOrder = null;
+      S.wallet = null; cacheDel('wallet');
+      closeSheet();
+      toast('Payment cancelled. No coins were added.', 'success');
+      await getWallet(true);
+      await route();
+    } catch (_) {
+      toast('Could not cancel this payment. Try again.', 'error');
+    } finally {
+      payBusy = false;
     }
   }
 
@@ -2523,6 +2556,7 @@
       return;
     }
     if (action === 'check-payment') { await checkPaymentStatus(); return; }
+    if (action === 'cancel-payment') { await cancelPayment(); return; }
     if (action === 'add-amt') { const inp = $('#addAmt'); if (inp) inp.value = el.dataset.amt; return; }
     if (action === 'create-order') { await createWalletOrder(); return; }
     if (action === 'verify-utr') { await verifyUtr(el.dataset.order); return; }
@@ -2577,6 +2611,18 @@
   document.addEventListener('visibilitychange', maybeRecheckPayment);
   window.addEventListener('focus', maybeRecheckPayment);
 
+  function restorePendingPayment() {
+    if (user && (user.must_change_password || (user.must_add_email && !user.allow_email_skip))) return;
+    try {
+      const raw = sessionStorage.getItem('rp_pay_order');
+      if (!raw) return;
+      const order = JSON.parse(raw);
+      if (!order || !order.order_id) return;
+      showPaymentPending(order);
+      checkPaymentStatus({ silent: true });
+    } catch (_) { /* ignore malformed saved state */ }
+  }
+
   // Android hardware back: sheets first, then the screen stack, then exit.
   window.RPBack = function () {
     if (updateMandatory && sheetOpen) return 'handled';
@@ -2613,6 +2659,7 @@
     syncPushAuth();
     checkUpdates();
     if (!location.hash) location.hash = '#home'; else route();
+    restorePendingPayment();
     (async () => {
       try {
         const p = await request('/api/my/profile');

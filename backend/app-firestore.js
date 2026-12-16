@@ -1050,6 +1050,7 @@ async function settlePayment(orderId, providerStatus, source) {
   const payment = await repo.getPaymentDoc(orderId);
   if (!payment) throw new RepoError('ORDER_NOT_FOUND', 'Payment order not found.', 404);
   if (payment.status === 'credited') return { status: 'credited', already: true, amount: Number(payment.amount || 0) };
+  if (payment.status === 'cancelled') return { status: 'cancelled' };
   const meaning = payments.statusMeaning(providerStatus && providerStatus.status);
   console.log('[PAYMENTS]', orderId, meaning, source);
   if (meaning === 'failed') {
@@ -1111,7 +1112,7 @@ app.post('/api/payments/create-order', auth, h(async (req, res) => {
     amount,
     order_id: orderId,
     customer_mobile: String((req.userDoc && req.userDoc.phone) || req.user.phone || ''),
-    redirect_url: origin + '/#page/wallet',
+    redirect_url: origin + '/user/#page/wallet',
   };
   if (process.env.TRANZUPI_WEBHOOK_SECRET) body.server_url = origin + '/api/payments/webhook';
   let providerMessage = '';
@@ -1200,6 +1201,11 @@ app.post('/api/payments/:id/check', auth, h(async (req, res) => {
   if (!confirmed) return res.status(502).json({ error: 'Could not check this payment right now.' });
   const result = await settlePayment(orderId, confirmed, 'user_check');
   return res.json({ status: result.status, amount: result.amount || Number(payment.amount || 0), balance: result.balance });
+}));
+
+app.post('/api/payments/:id/cancel', auth, h(async (req, res) => {
+  const payment = await repo.cancelPayment(String(req.params.id || ''), req.user.id);
+  res.json({ success: true, status: payment.status, order_id: payment.order_id });
 }));
 
 app.get('/api/admin/payments', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {

@@ -239,6 +239,21 @@ async function webhook(payload, signature) {
       assert.ok(!payments.publicConfig().liveGateOpen);
     }),
 
+    t('cancelled order cannot be credited later', async () => {
+      const u = await newUser('9500000009');
+      clearRateLimits();
+      const created = await post('/api/payments/create-order', { amount: 100, request_id: 'cancel_flow' }, u.token);
+      const cancelled = await post('/api/payments/' + created.body.order_id + '/cancel', {}, u.token);
+      assert.strictEqual(cancelled.body.status, 'cancelled', JSON.stringify(cancelled.body));
+      providerState.set(created.body.order_id, { status: 'paid', amount: 100, reference: 'UTRCANCEL' });
+      const checked = await post('/api/payments/' + created.body.order_id + '/check', {}, u.token);
+      assert.strictEqual(checked.body.status, 'cancelled', JSON.stringify(checked.body));
+      assert.strictEqual((await repo.db.get('users', u.user.id)).walletBalance, 0);
+      const other = await newUser('9500000010');
+      const denied = await post('/api/payments/' + created.body.order_id + '/cancel', {}, other.token);
+      assert.strictEqual(denied.status, 404);
+    }),
+
     t('admin list and reconcile use same idempotent path', async () => {
       const u = await newUser('9500000008');
       clearRateLimits();

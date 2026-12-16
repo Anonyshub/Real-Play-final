@@ -1604,6 +1604,20 @@ class Repo {
     return this.getPayment(id);
   }
 
+  async cancelPayment(id, userId) {
+    const p = await this.db.get(COLL.payments, id);
+    if (!p) throw new RepoError('ORDER_NOT_FOUND', 'Payment order not found.', 404);
+    if (userId && String(p.userId) !== String(userId)) throw new RepoError('ORDER_NOT_FOUND', 'Payment order not found.', 404);
+    if (p.status === 'credited') throw new RepoError('ORDER_CREDITED', 'This payment is already credited and cannot be cancelled.', 409);
+    if (p.status === 'cancelled') return this.paymentDto(p);
+    await this.db.update(COLL.payments, id, {
+      status: 'cancelled',
+      failureReason: 'cancelled_by_user',
+      updatedAt: new Date(),
+    });
+    return this.getPayment(id);
+  }
+
   async listPayments({ status, userId, limit = 100 } = {}) {
     const where = [];
     if (status) where.push({ field: 'status', op: '==', value: String(status) });
