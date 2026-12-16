@@ -404,9 +404,11 @@ class Repo {
       match_no: t.matchNo || String(t.id).slice(-6).toUpperCase(),
       room_visible: !!t.roomVisible,
       rules: t.rules || '',
+      use_default_rules: !!t.useDefaultRules,
       result_declared: !!t.resultDeclared,
       min_players: Number(t.minPlayers || 0),
       position_prizes: sanitizePositionPrizesForDto(t),
+      rank_prizes: sanitizePositionPrizesForDto(t).map((p) => ({ rank: p.position, prize: p.amount })),
       registration_deadline: fmtDate(t.registrationDeadline),
       allow_ties: !!t.allowTies,
       payout_status: derivePayoutStatus(t),
@@ -2097,10 +2099,11 @@ class Repo {
     const id = this.db.genId();
     let gameTitle = data.game || 'Free Fire';
     let gameId = data.game_id || null;
+    let gameDoc = null;
     if (gameId) {
-      const game = await this.db.get(COLL.games, gameId);
-      if (!game) throw new RepoError('GAME_NOT_FOUND', 'Select a valid game', 400);
-      if (game.title) gameTitle = game.title;
+      gameDoc = await this.db.get(COLL.games, gameId);
+      if (!gameDoc) throw new RepoError('GAME_NOT_FOUND', 'Select a valid game', 400);
+      if (gameDoc.title) gameTitle = gameDoc.title;
     }
     const status = data.status || 'upcoming';
     const entryFee = asCoin(data.entry_fee, 'Entry fee', { min: 0 });
@@ -2133,7 +2136,10 @@ class Repo {
       startTime: data.match_time ? parseMatchTime(data.match_time) : new Date(),
       status,
       bannerUrl: data.image_url || null,
-      rules: data.rules || '',
+      rules: data.use_default_rules || data.useDefaultRules
+        ? String((gameDoc && gameDoc.defaultRules) || '').trim()
+        : String(data.rules || '').trim(),
+      useDefaultRules: !!(data.use_default_rules || data.useDefaultRules),
       roomId: data.room_id || '',
       roomPassword: data.room_password || '',
       roomVisible: !!(data.room_id && Number(data.room_visible) === 1),
@@ -2194,11 +2200,12 @@ class Repo {
     // Validate the game only when the caller is actually changing it. A status
     // change or a legacy match with a missing gameId must never be blocked.
     const wantsGameChange = data.game_id !== undefined && data.game_id !== null && String(data.game_id).trim() !== '';
+    let gameDoc = gameId ? await this.db.get(COLL.games, gameId) : null;
     if (wantsGameChange && String(data.game_id) !== String(cur.gameId || '')) {
-      const game = await this.db.get(COLL.games, data.game_id);
-      if (!game) throw new RepoError('GAME_NOT_FOUND', 'Select a valid game', 400);
+      gameDoc = await this.db.get(COLL.games, data.game_id);
+      if (!gameDoc) throw new RepoError('GAME_NOT_FOUND', 'Select a valid game', 400);
       gameId = data.game_id;
-      gameTitle = game.title || gameTitle;
+      gameTitle = gameDoc.title || gameTitle;
     } else if (data.game !== undefined) {
       gameTitle = data.game;
     }
@@ -2241,7 +2248,13 @@ class Repo {
       startTime: data.match_time ? parseMatchTime(data.match_time) : cur.startTime,
       status: nextStatus,
       bannerUrl: data.image_url !== undefined ? (data.image_url || null) : (cur.bannerUrl || null),
-      rules: data.rules !== undefined ? (data.rules || '') : (cur.rules || ''),
+      rules: data.use_default_rules !== undefined || data.useDefaultRules !== undefined
+        ? ((data.use_default_rules !== undefined ? !!data.use_default_rules : !!data.useDefaultRules)
+          ? String((gameDoc && gameDoc.defaultRules) || '').trim()
+          : String(data.rules || '').trim())
+        : (data.rules !== undefined ? String(data.rules || '').trim() : (cur.rules || '')),
+      useDefaultRules: data.use_default_rules !== undefined ? !!data.use_default_rules
+        : (data.useDefaultRules !== undefined ? !!data.useDefaultRules : !!cur.useDefaultRules),
       roomId: data.room_id !== undefined ? (data.room_id || '') : (cur.roomId || ''),
       roomPassword: data.room_password !== undefined ? (data.room_password || '') : (cur.roomPassword || ''),
       roomVisible,
@@ -2957,6 +2970,7 @@ class Repo {
       imageUrl: g.imageUrl || '',
       order: Number(g.order || 0),
       active: g.active !== false,
+      defaultRules: g.defaultRules || '',
       upcomingCount: Number(upcomingCount || 0),
     };
   }
@@ -3026,6 +3040,7 @@ class Repo {
       imageUrl: String((data || {}).imageUrl || (data || {}).image_url || '').trim(),
       order: Number((data || {}).order || 0),
       active: (data || {}).active !== false,
+      defaultRules: String((data || {}).defaultRules || '').trim(),
       upcomingCount: 0,
       createdAt: new Date(),
     });
@@ -3043,6 +3058,7 @@ class Repo {
       patch.title = title;
     }
     if (data.subtitle !== undefined) patch.subtitle = String(data.subtitle || '').trim();
+    if (data.defaultRules !== undefined) patch.defaultRules = String(data.defaultRules || '').trim();
     if (data.imageUrl !== undefined || data.image_url !== undefined) {
       patch.imageUrl = String(data.imageUrl !== undefined ? data.imageUrl : data.image_url).trim();
     }

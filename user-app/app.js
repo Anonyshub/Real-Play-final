@@ -37,6 +37,10 @@
   let payActiveOrder = null;
   let payBusy = false;
   let payLastCheck = 0;
+  let matchDetail = null;
+  let matchDetailJoined = false;
+  let matchDetailOffset = 0;
+  let countdownTimer = null;
 
   class ApiError extends Error {
     constructor(message, status = 0, data = null) {
@@ -808,7 +812,7 @@
     location.hash = target;
   }
   function setNavActive(path) {
-    const map = { home: 'home', game: 'home', lobby: 'matches', matches: 'matches', earn: 'earn', leaderboard: 'leaderboard', menu: 'menu', page: 'menu' };
+    const map = { home: 'home', game: 'home', match: 'matches', lobby: 'matches', matches: 'matches', earn: 'earn', leaderboard: 'leaderboard', menu: 'menu', page: 'menu' };
     const active = map[path] || '';
     $$('.nav-item').forEach((b) => b.classList.toggle('is-active', b.dataset.nav === active));
   }
@@ -833,6 +837,7 @@
     const seq = ++renderSeq;
     if (slideTimer) { clearInterval(slideTimer); slideTimer = null; }
     if (lobbyTimer) { clearInterval(lobbyTimer); lobbyTimer = null; }
+    if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
     if (sentinelObserver) { sentinelObserver.disconnect(); sentinelObserver = null; }
     const { path, param, query } = parseHash();
     const viewRoot = $('#viewRoot');
@@ -857,6 +862,7 @@
     try {
       if (path === 'home') await renderHome(viewRoot, seq);
       else if (path === 'game') await renderGame(viewRoot, seq, param);
+      else if (path === 'match') await renderMatchDetail(viewRoot, seq, param);
       else if (path === 'lobby') await renderLobby(viewRoot, seq, param);
       else if (path === 'matches') await renderMatches(viewRoot, seq, param || matchesTab);
       else if (path === 'earn') await renderEarn(viewRoot, seq);
@@ -1037,6 +1043,185 @@
     }
   }
 
+  // --------------------------------------------------------- MATCH DETAIL
+  function fmtIST(value) {
+    const d = toDate(value);
+    if (!d) return 'Time to be announced';
+    const parts = new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric',
+      hour: '2-digit', minute: '2-digit', hour12: true,
+    }).formatToParts(d);
+    const get = (type) => (parts.find((p) => p.type === type) || {}).value || '';
+    return `${get('day')}/${get('month')}/${get('year')} at ${get('hour')}:${get('minute')} ${get('dayPeriod')}`;
+  }
+  function rulesToBullets(text) {
+    const lines = String(text || '').split(/\r?\n/)
+      .map((line) => line.replace(/^[\s\-•]+/, '').trim())
+      .filter(Boolean)
+      .slice(0, 50);
+    return lines.length ? lines.map((line) => `<li>${esc(line)}</li>`).join('') : '<li>Play fairly and follow the match instructions.</li>';
+  }
+  function detailPrizeRows(t) {
+    const list = Array.isArray(t.rank_prizes) && t.rank_prizes.length
+      ? t.rank_prizes
+      : (Array.isArray(t.position_prizes) ? t.position_prizes.map((p) => ({ rank: p.position, prize: p.amount })) : []);
+    if (!list.length) {
+      return `<div class="prize-row"><span>Winner</span><b class="num">${money(t.prize_pool)}</b></div>`;
+    }
+    return list.map((p) => `<div class="prize-row"><span>Rank ${esc(p.rank)}</span><b class="num">${money(p.prize)}</b></div>`).join('');
+  }
+  function detailAction(t, joined) {
+    if (t.status === 'cancelled') return { label: 'Match Cancelled', disabled: true };
+    if (t.status === 'result') return { label: 'Result Published', action: 'go', to: 'matches/completed' };
+    if (joined) return { label: 'Joined', disabled: true };
+    const max = Number(t.slots_total || 0);
+    const joinedCount = Number(t.slots_joined || 0);
+    if (max > 0 && joinedCount >= max) return { label: 'Joining Full', disabled: true };
+    if (t.status === 'ongoing') return { label: 'Match Started', disabled: true };
+    return { label: 'Join Now', action: 'open-join', id: t.id };
+  }
+  function renderDetailAction() {
+    const btn = $('#detailAction');
+    if (!btn || !matchDetail) return;
+    const a = detailAction(matchDetail, matchDetailJoined);
+    btn.textContent = a.label;
+    btn.disabled = !!a.disabled;
+    btn.dataset.action = a.action || '';
+    if (a.to) btn.dataset.to = a.to;
+    if (a.id) btn.dataset.id = a.id;
+  }
+  function startDetailCountdown(t, offset) {
+    if (countdownTimer) clearInterval(countdownTimer);
+    const target = toDate(t.match_time);
+    if (!target) return;
+    let refreshed = false;
+    const tick = () => {
+      const el = $('#detailCountdown');
+      if (!el || seqChanged()) return;
+      const left = target.getTime() - (Date.now() + offset);
+      if (left <= 0) {
+        el.textContent = 'Match started';
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+        if (!refreshed) {
+          refreshed = true;
+          request('/api/tournaments/' + encodeURIComponent(t.id), { auth: false })
+            .then((fresh) => {
+              if (fresh && seqChanged() === false) {
+                matchDetail = Object.assign({}, matchDetail, fresh);
+                renderDetailAction();
+                const card = $('#detailStatusCard');
+                if (card && fresh.status === 'cancelled') card.textContent = 'Match cancelled';
+                if (card && fresh.status === 'result') card.textContent = 'Result published';
+              }
+            })
+            .catch(() => {});
+        }
+        return;
+      }
+      const days = Math.floor(left / 86400000);
+      const hours = Math.floor((left % 86400000) / 3600000);
+      const mins = Math.floor((left % 3600000) / 60000);
+      const secs = Math.floor((left % 60000) / 1000);
+      el.textContent = `Time Left: ${days}d ${hours}h ${mins}m ${secs}s`;
+    };
+    tick();
+    if (!countdownTimer) countdownTimer = setInterval(tick, 1000);
+  }
+  function seqChanged() {
+    return typeof matchDetailSeq === 'number' && matchDetailSeq !== renderSeq;
+  }
+  let matchDetailSeq = 0;
+  async function openJoiningsSheet(id) {
+    openSheet('<h2>Players in this match</h2><div class="player-empty">Loading…</div>');
+    try {
+      const d = await request('/api/tournaments/' + encodeURIComponent(id) + '/lobby', { auth: false });
+      const players = Array.isArray(d.joined_players || d.players) ? (d.joined_players || d.players) : [];
+      const total = Number(d.slots_total || 0);
+      const empty = Math.max(0, total - players.length);
+      const rows = players.map((p) => {
+        const name = esc(p.in_game_name || p.game_id || p.username || 'Player');
+        const you = p.username && user && String(p.username) === String(user.username);
+        return `<div class="joinings-row${you ? ' is-you' : ''}">${name}${you ? ' <span class="joinings-you">You</span>' : ''}</div>`;
+      }).join('');
+      const waiting = Array.from({ length: Math.min(empty, 50) }, () => '<div class="joinings-row is-empty">Waiting for player</div>').join('');
+      overlayRoot.innerHTML = `<div class="scrim is-open" data-scrim><div class="sheet" role="dialog" aria-modal="true">
+        <h2>Players in this match</h2>
+        <div class="joinings-list">${rows}${waiting || (players.length ? '' : '<div class="joinings-row is-empty">Waiting for player</div>')}</div>
+        <div class="sheet__actions"><button class="btn btn--ghost btn--full" data-close>Close</button></div>
+      </div></div>`;
+    } catch (_) {
+      overlayRoot.innerHTML = `<div class="scrim is-open" data-scrim><div class="sheet" role="dialog" aria-modal="true">
+        <h2>Players in this match</h2><div class="player-empty">Could not load players. Try again.</div>
+        <div class="sheet__actions"><button class="btn btn--ghost btn--full" data-close>Close</button></div>
+      </div></div>`;
+    }
+  }
+  async function renderMatchDetail(root, seq, id) {
+    if (!id) { navigate('matches/upcoming'); return; }
+    matchDetailSeq = seq;
+    root.innerHTML = `<div class="view view--match-detail">${ptrHtml()}
+      <div class="detail-head"><button class="top__back" data-action="back" aria-label="Back">${icon('back')}</button><div><h1>Contest Details #${esc(String(id).slice(-6).toUpperCase())}</h1><p>Match information</p></div></div>
+      <div class="detail-skeleton"><div class="skeleton" style="height:160px;border-radius:16px"></div><div class="skeleton sk-line" style="width:60%;height:18px;margin-top:16px"></div><div class="skeleton" style="height:80px;border-radius:12px;margin-top:12px"></div></div>
+    </div>`;
+    try {
+      const [fresh, timeRes, joinedRes, games] = await Promise.all([
+        request('/api/tournaments/' + encodeURIComponent(id), { auth: false, cache: 'no-store' }),
+        request('/api/server-time', { auth: false, cache: 'no-store' }).catch(() => ({ now: Date.now() })),
+        request('/api/tournaments/' + encodeURIComponent(id) + '/joined').catch(() => ({ joined: false })),
+        getGames(false).catch(() => []),
+      ]);
+      if (seq !== renderSeq) return;
+      matchDetail = fresh;
+      matchDetailJoined = !!joinedRes.joined;
+      matchDetailOffset = Number(timeRes.now || Date.now()) - Date.now();
+      const game = games.find((g) => String(g.id) === String(fresh.game_id));
+      const rules = fresh.rules || (game && game.defaultRules) || '';
+      const team = fresh.type || fresh.match_type || 'Solo';
+      const mode = fresh.match_type || fresh.type || 'Classic';
+      const statusCard = fresh.status === 'cancelled' ? 'Match cancelled'
+        : fresh.status === 'result' ? 'Result published'
+          : 'Time Left: calculating…';
+      const a = detailAction(fresh, matchDetailJoined);
+      root.innerHTML = `<div class="view view--match-detail">${ptrHtml()}
+        <div class="detail-head"><button class="top__back" data-action="back" aria-label="Back">${icon('back')}</button><div><h1>Contest Details #${esc(fresh.match_no || String(fresh.id || id).slice(-6).toUpperCase())}</h1><p>Match information</p></div></div>
+        <div class="detail-body">
+          <div class="detail-banner"><img src="${esc(fresh.image_url || matchCover(fresh))}" alt="${esc(fresh.title || 'Match banner')}" loading="lazy" data-fallback><div class="fallback detail-banner__fallback" hidden>${esc(fresh.title || 'REAL PLAY')}</div></div>
+          <div class="detail-status" id="detailStatusCard"><span id="detailCountdown">${esc(statusCard)}</span></div>
+          <h2 class="detail-title">${esc(fresh.title || 'Match')} <span>#${esc(fresh.match_no || String(fresh.id || id).slice(-6).toUpperCase())}</span></h2>
+          <div class="detail-info">
+            <div class="info-box"><small>Team</small><strong>${esc(team)}</strong></div>
+            <div class="info-box"><small>Mode</small><strong>${esc(mode)}</strong></div>
+            <div class="info-box"><small>Map</small><strong>${esc(fresh.map || 'TBA')}</strong></div>
+            <div class="info-box"><small>Match Type</small><strong>${Number(fresh.entry_fee || 0) > 0 ? 'Paid' : 'Free'}</strong></div>
+            <div class="info-box"><small>Entry Fee</small><strong class="num">${icon('coin')} ${Number(fresh.entry_fee || 0).toLocaleString('en-IN')}</strong></div>
+          </div>
+          <div class="detail-schedule"><span>Match Schedule</span><strong>${esc(fmtIST(fresh.match_time))}</strong></div>
+          <h2 class="detail-section-title">Prize Details</h2>
+          <div class="prize-table">${detailPrizeRows(fresh)}<div class="prize-row prize-row--kill"><span>Per kill</span><b class="num">${money(fresh.per_kill)}</b></div></div>
+          <h2 class="detail-section-title">About this Match</h2>
+          <div class="rules-card"><h3>Rules and Regulations</h3><div class="rules-divider"></div><ul>${rulesToBullets(rules)}</ul></div>
+          <button class="joinings-btn" data-action="view-joinings" data-id="${esc(fresh.id || id)}">VIEW ALL JOININGS</button>
+          <div class="room-block">
+            ${matchDetailJoined && fresh.room_visible && fresh.room_id
+              ? `<div class="room-row"><span>Room ID</span><b>${esc(fresh.room_id)}</b><button class="room-copy" data-action="copy" data-copy="${esc(fresh.room_id)}">${icon('copy')} Copy</button></div>
+                 <div class="room-row"><span>Password</span><b>${esc(fresh.room_password || '')}</b><button class="room-copy" data-action="copy" data-copy="${esc(fresh.room_password || '')}">${icon('copy')} Copy</button></div>
+                 <p class="room-note">Shared 5-10 minutes before the scheduled time</p>`
+              : '<p class="room-note">Room details will be shared before the match</p>'}
+          </div>
+          <div class="detail-spacer"></div>
+          <div class="detail-action-wrap"><button id="detailAction" class="btn btn--primary detail-action" ${a.disabled ? 'disabled' : ''}>${esc(a.label)}</button></div>
+        </div>
+      </div>`;
+      attachImageFallbacks(root);
+      renderDetailAction();
+      if (fresh.status !== 'cancelled' && fresh.status !== 'result') startDetailCountdown(fresh, matchDetailOffset);
+    } catch (e) {
+      if (seq !== renderSeq) return;
+      showFatal(root, e.message || 'Could not load this match.', 'retry');
+    }
+  }
+
   // ----------------------------------------------------------- GAME CONTESTS
   async function renderGame(root, seq, gameId) {
     if (!gameId) { navigate('home'); return; }
@@ -1152,7 +1337,7 @@
     if (t.status !== 'upcoming') return 'Closed';
     const max = Number(t.slots_total || 0);
     const joined = Number(t.slots_joined || 0);
-    if (max > 0 && joined >= max) return 'Full';
+    if (max > 0 && joined >= max) return 'Joining Full';
     return 'Join';
   }
 
@@ -1169,12 +1354,12 @@
     const cover = matchCover(t);
 
     return `<article class="match" data-match="${esc(t.id)}">
-      <div class="match__banner">
+      <div class="match__banner" data-action="open-match-detail" data-id="${esc(t.id)}" role="button" tabindex="0">
         ${cover ? `<img src="${esc(cover)}" alt="${esc(t.title || 'Match banner')}" loading="lazy" data-fallback>` : ''}
         <span class="match__id">#${esc(t.match_no || String(t.id || '').slice(-6).toUpperCase())}</span>
       </div>
       <div class="match__body">
-        <h3 class="match__title">${title}</h3>
+        <h3 class="match__title" data-action="open-match-detail" data-id="${esc(t.id)}">${title}</h3>
         <div class="match__time">${icon('clock')}<span>Time : ${esc(fmtDateTime(t.match_time))}</span></div>
         <div class="stat-row">
           <div class="stat stat--coin"><small>PRIZE POOL</small><strong><span class="coin">${icon('coin')}</span>${Number(t.prize_pool || 0).toLocaleString('en-IN')}</strong></div>
@@ -1187,8 +1372,8 @@
           <div class="stat"><small>MAP</small><strong>${esc(t.map || 'TBA')}</strong></div>
         </div>
         <div class="progress">
-          <div class="progress__bar"><div class="progress__fill" style="width:${pct}%"></div></div>
-          <div class="progress__meta"><b>${max > 0 ? (left > 0 ? `Only ${left} ${left === 1 ? 'Spot' : 'Spots'} Left` : 'Match full') : 'Open slots'}</b><span class="num">${joined}/${max}</span></div>
+          <div class="progress__bar"><div class="progress__fill${pct >= 85 ? ' progress__fill--hot' : ''}" style="width:${pct}%"></div></div>
+          <div class="progress__meta"><b>${max > 0 ? (left > 0 ? `Only ${left} ${left === 1 ? 'Spot' : 'Spots'} Left` : 'Joining Full') : 'Open slots'}</b><span class="num">${joined}/${max}</span></div>
         </div>
         ${t.room_id ? `<div class="room">
           <div class="room__row"><span>Room ID</span><strong>${esc(t.room_id)}</strong><button class="room__copy" data-action="copy" data-copy="${esc(t.room_id)}">${icon('copy')}Copy</button></div>
@@ -2499,6 +2684,8 @@
     }
     if (action === 'game-retry') { if (gState) { const tab = gState.tab; gState.pages[tab] = undefined; loadGameTab(tab, false); } return; }
     if (action === 'matches-tab') { matchesTab = el.dataset.tab; navigate('matches/' + matchesTab); return; }
+    if (action === 'open-match-detail') { navigate('match/' + el.dataset.id); return; }
+    if (action === 'view-joinings') { await openJoiningsSheet(el.dataset.id); return; }
     if (action === 'open-join') { await openJoinSheet(el.dataset.id); return; }
     if (action === 'confirm-join') { await confirmJoin(el.dataset.id); return; }
     if (action === 'view-joined-match') {

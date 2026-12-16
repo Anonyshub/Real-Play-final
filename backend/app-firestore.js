@@ -436,6 +436,9 @@ async function settingsPayload() {
 // -------------------------------------------------------------------- health
 app.get('/api/health', (req, res) => res.json({ ok: true, backend: repo.backendName, manualDeposits: MANUAL_DEPOSITS, time: new Date().toISOString() }));
 
+// Public server clock used only to offset countdown timers; no user data.
+app.get('/api/server-time', (req, res) => res.json({ now: Date.now(), iso: new Date().toISOString() }));
+
 // ---------------------------------------------------------- games / banners
 app.get('/api/games', h(async (req, res) => {
   res.json(await repo.listGames({ includeInactive: false }));

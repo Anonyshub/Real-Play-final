@@ -510,7 +510,8 @@
         <img id="fBannerPreview" class="upload-preview" alt="Match cover preview" hidden>
       </div>
     </div>
-    <div class="form-group" style="margin-top:4px"><label for="fRules">Rules shown on the match card</label><textarea id="fRules" class="input" rows="3" placeholder="No teaming. No hacks. One account per player."></textarea></div>
+    <div class="form-group" style="margin-top:4px"><label class="check"><input type="checkbox" id="fUseDefaultRules" onchange="toggleMatchRules()"> Use game default rules</label></div>
+    <div class="form-group"><label for="fRules">Rules shown on the match card</label><textarea id="fRules" class="input" rows="4" placeholder="One rule per line"></textarea></div>
     <input type="hidden" id="fId">
     <div class="modal-actions"><button onclick="saveTournament()" class="btn">Save match</button><button onclick="closeTournamentModal()" class="btn btn-ghost">Cancel</button></div>
   </div>
@@ -576,6 +577,8 @@
       <img id="gPreview" class="upload-preview" alt="Game cover preview" hidden>
     </div>
     <div class="form-group"><label class="check"><input type="checkbox" id="gActive" checked> Visible on Home</label></div>
+    <div class="form-group"><label for="gDefaultRules">Default rules template</label><textarea id="gDefaultRules" class="input" rows="5" placeholder="One rule per line" oninput="previewGameRules()"></textarea><p class="form-hint">Used when a match has no rules of its own.</p></div>
+    <div class="form-group"><label>Preview</label><ul id="gRulesPreview" class="rules-preview"><li>No rules yet</li></ul></div>
     <input type="hidden" id="gId">
     <div class="modal-actions"><button onclick="saveGame()" class="btn">Save game</button><button onclick="closeGameModal()" class="btn btn-ghost">Cancel</button></div>
   </div>
@@ -1123,7 +1126,9 @@ async function openTournamentModal() {
   document.getElementById('fRoom').value = '';
   document.getElementById('fPass').value = '';
   document.getElementById('fRoomVisible').checked = false;
-  document.getElementById('fRules').value = 'No teaming. No hacks. One account per player.';
+  document.getElementById('fRules').value = '';
+  document.getElementById('fUseDefaultRules').checked = true;
+  toggleMatchRules();
   document.getElementById('fType').value = 'Squad';
   document.getElementById('fMap').value = 'Bermuda';
   document.getElementById('fStatus').value = 'upcoming';
@@ -1156,8 +1161,15 @@ function editTour(id) {
   const prev = document.getElementById('fBannerPreview');
   if (t.image_url) { prev.src = t.image_url; prev.hidden = false; } else { prev.hidden = true; prev.removeAttribute('src'); }
   document.getElementById('fRules').value = t.rules || '';
+  document.getElementById('fUseDefaultRules').checked = !!t.use_default_rules;
+  toggleMatchRules();
   fillGameSelect(t.game_id);
   rpOpenModal('tourModal');
+}
+function toggleMatchRules() {
+  const useDefault = !!(document.getElementById('fUseDefaultRules') || {}).checked;
+  const box = document.getElementById('fRules');
+  if (box) box.disabled = useDefault;
 }
 function closeTournamentModal() { rpCloseModal('tourModal'); }
 
@@ -1181,6 +1193,7 @@ async function saveTournament() {
     room_visible: document.getElementById('fRoomVisible').checked ? 1 : 0,
     image_url: document.getElementById('fBanner').value.trim(),
     rules: document.getElementById('fRules').value.trim(),
+    use_default_rules: document.getElementById('fUseDefaultRules').checked,
   };
   if (!body.title) return toast('Enter a match title.', 'error');
   if (!body.game_id) return toast('Select a game. Add one under Games if the list is empty.', 'error');
@@ -1795,11 +1808,19 @@ function openGameModal(id) {
   document.getElementById('gOrder').value = g ? g.order : 1;
   document.getElementById('gImage').value = g ? (g.imageUrl || '') : '';
   document.getElementById('gActive').checked = g ? g.active !== false : true;
+  document.getElementById('gDefaultRules').value = g ? (g.defaultRules || '') : '';
+  previewGameRules();
   const prev = document.getElementById('gPreview');
   if (g && g.imageUrl) { prev.src = g.imageUrl; prev.hidden = false; } else { prev.hidden = true; prev.removeAttribute('src'); }
   rpOpenModal('gameModal');
 }
 function closeGameModal() { rpCloseModal('gameModal'); }
+function previewGameRules() {
+  const raw = (document.getElementById('gDefaultRules') || {}).value || '';
+  const lines = raw.split('\n').map(function (x) { return x.replace(/^[\s\-•]+/, '').trim(); }).filter(Boolean);
+  const box = document.getElementById('gRulesPreview');
+  if (box) box.innerHTML = lines.length ? lines.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') : '<li>No rules yet</li>';
+}
 async function saveGame() {
   const id = document.getElementById('gId').value;
   const body = {
@@ -1808,6 +1829,7 @@ async function saveGame() {
     order: +document.getElementById('gOrder').value || 0,
     imageUrl: document.getElementById('gImage').value.trim(),
     active: document.getElementById('gActive').checked,
+    defaultRules: document.getElementById('gDefaultRules').value.trim(),
   };
   if (!body.title) return toast('Enter a game title.', 'error');
   try {
