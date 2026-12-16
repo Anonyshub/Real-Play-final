@@ -20,7 +20,7 @@ const env = (name) => {
 const truthy = (name) => /^(1|true|yes|on)$/i.test(String(process.env[name] || ''));
 
 function paymentsEnabled() { return truthy('PAYMENTS_ENABLED'); }
-function liveGateOpen() { return !!env('OGAI_REGISTRATION_NO') && truthy('PAYMENTS_LIVE'); }
+function liveGateOpen() { return truthy('PAYMENTS_LIVE'); }
 function hasConfiguredLiveCredential() { return !!env('TRANZUPI_API_KEY'); }
 
 // Treat the configured key as LIVE unless the provider has positively
@@ -29,8 +29,8 @@ function hasConfiguredLiveCredential() { return !!env('TRANZUPI_API_KEY'); }
 function assertBootConfig() {
   if (hasConfiguredLiveCredential() && !liveGateOpen()) {
     throw new Error(
-      'PAYMENTS GATE CLOSED: a Tranz UPI credential is configured but OGAI_REGISTRATION_NO is empty or PAYMENTS_LIVE is not true. ' +
-      'No payment call will be made. Set both variables only after live payments are authorised.'
+      'PAYMENTS GATE CLOSED: a Tranz UPI credential is configured but PAYMENTS_LIVE is not true. ' +
+      'No payment call will be made. Set PAYMENTS_LIVE=true only after live payments are authorised.'
     );
   }
 }

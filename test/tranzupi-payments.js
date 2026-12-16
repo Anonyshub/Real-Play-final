@@ -14,7 +14,6 @@ process.env.PUSH_ENABLED = 'false';
 process.env.MANUAL_DEPOSITS = 'false';
 process.env.PAYMENTS_ENABLED = 'true';
 process.env.PAYMENTS_LIVE = 'false';
-delete process.env.OGAI_REGISTRATION_NO;
 delete process.env.TRANZUPI_API_KEY;
 process.env.TRANZUPI_SANDBOX_BASE_URL = 'https://provider.invalid';
 process.env.TRANZUPI_SANDBOX_API_KEY = 'sandbox-test-only';
@@ -217,11 +216,15 @@ async function webhook(payload, signature) {
       assert.strictEqual(ledgers.length, 1);
     }),
 
-    t('live credentials are refused while gate is closed', async () => {
+    t('live credentials are refused while gate is closed; PAYMENTS_LIVE alone opens it', async () => {
       process.env.TRANZUPI_API_KEY = 'live-credential-placeholder';
       try {
         assert.throws(() => payments.assertBootConfig(), /PAYMENTS GATE CLOSED/);
+        process.env.PAYMENTS_LIVE = 'true';
+        assert.doesNotThrow(() => payments.assertBootConfig());
+        assert.ok(payments.publicConfig().liveGateOpen);
       } finally {
+        process.env.PAYMENTS_LIVE = 'false';
         delete process.env.TRANZUPI_API_KEY;
       }
       assert.ok(!payments.publicConfig().liveGateOpen);

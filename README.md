@@ -89,7 +89,7 @@ Legacy data lives at `E:\Real-Play-main\backend\database.db` (empty of users/mat
 ## Tranz UPI top-ups (sandbox-first, hard-gated)
 Set these env var NAMES in Render (never commit values):
 - `TRANZUPI_API_KEY` — the credential already configured in Render; treated as LIVE unless the provider confirms a sandbox key.
-- `OGAI_REGISTRATION_NO` and `PAYMENTS_LIVE=true` — BOTH required before any live credential may be used.
+- `PAYMENTS_LIVE=true` — required before any live credential may be used.
 - `TRANZUPI_SANDBOX_BASE_URL`, `TRANZUPI_SANDBOX_API_KEY` — sandbox-only base URL and test key.
 - `TRANZUPI_LIVE_BASE_URL` — live base URL, used only when the gate is open.
 - `TRANZUPI_CREATE_PATH` — optional, defaults to `/api/create-order`.
