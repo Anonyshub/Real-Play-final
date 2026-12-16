@@ -1941,15 +1941,40 @@ class Repo {
     const liveRows = await this.db.query(COLL.tournaments, {
       where: [{ field: 'status', op: 'in', value: ['upcoming', 'ongoing'] }], limit: 1000,
     });
-    const [users, tournaments, joins, revenue, pendingWithdrawals] = await Promise.all([
+    const [
+      users, tournaments, joins, entryTotal, winningPayouts, approvedWithdrawals,
+      entryRefunds, pendingWithdrawals,
+    ] = await Promise.all([
       this.db.count(COLL.users),
       this.db.count(COLL.tournaments),
       this.db.count(COLL.joins),
-      this.db.sum(COLL.walletTx, 'amount', [{ field: 'type', op: '==', value: 'debit' }]),
+      this.db.sum(COLL.walletTx, 'amount', [
+        { field: 'type', op: '==', value: 'debit' },
+        { field: 'method', op: '==', value: 'entry_fee' },
+      ]),
+      this.db.sum(COLL.walletTx, 'amount', [
+        { field: 'type', op: '==', value: 'credit' },
+        { field: 'method', op: '==', value: 'match_winnings' },
+      ]),
+      this.db.sum(COLL.withdraws, 'amount', [{ field: 'status', op: '==', value: 'approved' }]),
+      this.db.sum(COLL.walletTx, 'amount', [
+        { field: 'type', op: '==', value: 'credit' },
+        { field: 'method', op: 'in', value: ['match_cancelled_refund', 'manual_refund'] },
+      ]),
       this.db.count(COLL.withdraws, [{ field: 'status', op: '==', value: 'pending' }]),
     ]);
     const liveMatches = liveRows.filter((t) => effectiveStatus(t) === 'ongoing').length;
-    const value = { users, tournaments, joins, revenue: Math.abs(Number(revenue || 0)), liveMatches, pendingWithdrawals };
+    const totalEntry = Math.abs(Number(entryTotal || 0));
+    const totalPayouts = Math.abs(Number(winningPayouts || 0)) + Math.abs(Number(approvedWithdrawals || 0));
+    const totalRefunds = Math.abs(Number(entryRefunds || 0));
+    const value = {
+      users, tournaments, joins, liveMatches, pendingWithdrawals,
+      revenue: totalEntry,
+      totalEntry,
+      totalPayouts,
+      totalRefunds,
+      profit: totalEntry - totalPayouts - totalRefunds,
+    };
     this._statsCache = { at: Date.now(), value };
     return value;
   }

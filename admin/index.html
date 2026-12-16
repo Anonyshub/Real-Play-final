@@ -123,6 +123,16 @@
           <div class="card stat stat--money"><div class="label">Entry revenue</div><div class="value" id="sRev">—</div><div class="sub">Gross entry fees collected</div></div>
         </div>
 
+        <div class="card finance-card">
+          <div class="card-head"><h3>Payouts in total</h3><span class="muted">Entry, outgoing, refunds and net result</span></div>
+          <div class="finance-grid">
+            <div class="finance-cell"><small>Total entry</small><strong class="num" id="sEntryTotal">—</strong><span>Entry fees collected</span></div>
+            <div class="finance-cell"><small>Payouts / withdrawals</small><strong class="num" id="sPayoutsTotal">—</strong><span>Winnings + paid withdrawals</span></div>
+            <div class="finance-cell"><small>Profit</small><strong class="num" id="sProfit">—</strong><span>Entry − payouts − refunds</span></div>
+            <div class="finance-cell"><small>Refunds</small><strong class="num" id="sRefundsTotal">—</strong><span>Manual + automatic</span></div>
+          </div>
+        </div>
+
         <div class="split">
           <div class="card card--flush">
             <div class="card-head"><h3>Match control</h3><button onclick="switchTab('tournaments')" class="btn btn-ghost btn-sm">All matches</button></div>
@@ -1031,6 +1041,10 @@ async function loadData() {
     document.getElementById('sLive').textContent = s.liveMatches == null ? '—' : s.liveMatches;
     document.getElementById('sPending').textContent = s.pendingWithdrawals == null ? '—' : s.pendingWithdrawals;
     document.getElementById('sRev').textContent = money(s.revenue || 0);
+    document.getElementById('sEntryTotal').textContent = money(s.totalEntry == null ? (s.revenue || 0) : s.totalEntry);
+    document.getElementById('sPayoutsTotal').textContent = money(s.totalPayouts || 0);
+    document.getElementById('sProfit').textContent = money(s.profit || 0);
+    document.getElementById('sRefundsTotal').textContent = money(s.totalRefunds || 0);
     renderDash();
     renderTours();
   } catch (e) {

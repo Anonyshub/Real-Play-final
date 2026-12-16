@@ -155,6 +155,20 @@ const adminSrc = () => fs.readFileSync(path.resolve(__dirname, '..', 'admin', 'i
       assert.ok(!admin.includes('socials: !can('), 'socials tab is visible to admins');
     }),
 
+    t('dashboard exposes total entry, payouts, profit and refunds', async () => {
+      repo._statsCache = null;
+      const s = await repo.adminStats();
+      for (const key of ['totalEntry', 'totalPayouts', 'totalRefunds', 'profit']) {
+        assert.ok(Number.isFinite(Number(s[key])), 'missing finance stat: ' + key);
+      }
+      assert.strictEqual(s.profit, s.totalEntry - s.totalPayouts - s.totalRefunds);
+      const admin = adminSrc();
+      for (const id of ['sEntryTotal', 'sPayoutsTotal', 'sProfit', 'sRefundsTotal']) {
+        assert.ok(admin.includes('id="' + id + '"'), 'missing dashboard field: ' + id);
+      }
+      assert.ok(admin.includes('Payouts in total'), 'dashboard box heading');
+    }),
+
     t('image uploads allow files up to 15 MB', () => {
       const server = fs.readFileSync(path.resolve(__dirname, '..', 'backend', 'app-firestore.js'), 'utf8');
       const admin = adminSrc();
