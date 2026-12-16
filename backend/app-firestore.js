@@ -436,6 +436,7 @@ async function settingsPayload() {
 }
 
 // -------------------------------------------------------------------- health
+app.get('/api/ping', (req, res) => res.json({ ok: true, ping: true, time: new Date().toISOString() }));
 app.get('/api/health', (req, res) => res.json({ ok: true, backend: repo.backendName, manualDeposits: MANUAL_DEPOSITS, time: new Date().toISOString() }));
 
 // Public server clock used only to offset countdown timers; no user data.
