@@ -1560,6 +1560,11 @@ app.post('/api/admin/tournaments/:id/result', adminAuth, requirePerm('declareRes
 }));
 
 // Explicit audited correction of published-but-unpaid results.
+app.post('/api/admin/tournaments/:id/result/save', adminAuth, requirePerm('declareResults'), h(async (req, res) => {
+  const r = await repo.saveResultDraft(req.params.id, (req.body || {}).results || [], req.admin.username);
+  res.json({ success: true, draft: r.draft });
+}));
+
 app.post('/api/admin/tournaments/:id/result/correct', adminAuth, requirePerm('declareResults'), h(async (req, res) => {
   const body = req.body || {};
   const r = await repo.correctResult(req.params.id, body.results || [], req.admin.username, {
@@ -1611,6 +1616,12 @@ app.post('/api/admin/tournaments/:id/payout', adminAuth, requirePerm('managePayo
 app.get('/api/admin/players/search', adminAuth, requirePerm('viewPlayers'), h(async (req, res) => {
   res.json(await repo.searchPlayers(req.query.q || req.query.search || '', {
     limit: Number(req.query.limit) || 20,
+  }));
+}));
+
+app.get('/api/admin/users/suggest', adminAuth, requirePerm('viewPlayers'), h(async (req, res) => {
+  res.json(await repo.adminUserSuggest(req.query.q || req.query.search || '', {
+    limit: Number(req.query.limit) || 10,
   }));
 }));
 

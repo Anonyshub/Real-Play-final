@@ -94,7 +94,8 @@ const manifest = () => fs.readFileSync(path.resolve(__dirname, '..', 'android-ad
       const src = adminHtml();
       assert.ok(src.includes('q.length < 2'), 'minimum length guard');
       assert.ok(src.includes('setTimeout(async function ()'), 'debounced');
-      assert.ok(src.includes('const seq = ++resultSearchSeq') && src.includes('if (seq !== resultSearchSeq) return'), 'stale response guard');
+      assert.ok(src.includes('startsWith(q)') && src.includes('includes(q)'), 'match-only starts-with then contains search');
+      assert.ok(src.includes('showResultFindSuggestions'), 'match-only suggestion renderer');
       assert.ok(src.includes('Searching players…') && src.includes('No players found for'), 'loading and empty states');
       assert.ok(src.includes('Could not load players:'), 'network error state');
     }),

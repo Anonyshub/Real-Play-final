@@ -405,6 +405,7 @@ class Repo {
       match_no: t.matchNo || String(t.id).slice(-6).toUpperCase(),
       room_visible: !!t.roomVisible,
       rules: t.rules || '',
+      result_draft: Array.isArray(t.resultDraft) ? t.resultDraft : [],
       use_default_rules: !!t.useDefaultRules,
       result_declared: !!t.resultDeclared,
       min_players: Number(t.minPlayers || 0),
@@ -789,7 +790,9 @@ class Repo {
           const created = await tx.create(COLL.users, this.db.genId(), {
             phone,
             username: cleanUsername,
+            usernameLower: cleanUsername.toLowerCase(),
             email: emailKey,
+            emailLower: emailKey.toLowerCase(),
             emailVerifiedAt: emailVerifiedAt || now,
             passwordHash,
             walletBalance: 0,
@@ -1778,6 +1781,56 @@ class Repo {
   }
 
   // ------------------------------------------------------------------ admin
+  async backfillUserSearchFields() {
+    const rows = await this.db.query(COLL.users, { limit: 1000 });
+    let updated = 0;
+    for (const u of rows) {
+      const patch = {};
+      if (u.username && u.usernameLower !== String(u.username).toLowerCase()) {
+        patch.usernameLower = String(u.username).toLowerCase();
+      }
+      if (u.email && u.emailLower !== String(u.email).toLowerCase()) {
+        patch.emailLower = String(u.email).toLowerCase();
+      }
+      if (Object.keys(patch).length) {
+        await this.db.set(COLL.users, u.id, patch, { merge: true });
+        updated++;
+      }
+    }
+    return { scanned: rows.length, updated };
+  }
+
+  async adminUserSuggest(query, { limit = 10 } = {}) {
+    const q = String(query || '').trim().toLowerCase();
+    const per = Math.min(Math.max(Number(limit) || 10, 1), 10);
+    if (!q) return { items: [], total: 0, query: q };
+    const ceiling = q + '\uffff';
+    const queries = [
+      this.db.query(COLL.users, {
+        where: [{ field: 'usernameLower', op: '>=', value: q }, { field: 'usernameLower', op: '<=', value: ceiling }],
+        limit: per,
+      }),
+      this.db.query(COLL.users, {
+        where: [{ field: 'phone', op: '>=', value: q }, { field: 'phone', op: '<=', value: ceiling }],
+        limit: per,
+      }),
+      this.db.query(COLL.users, {
+        where: [{ field: 'emailLower', op: '>=', value: q }, { field: 'emailLower', op: '<=', value: ceiling }],
+        limit: per,
+      }),
+    ];
+    const groups = await Promise.all(queries);
+    const found = new Map();
+    groups.forEach((rows) => rows.forEach((u) => found.set(String(u.id), u)));
+    const items = [...found.values()].slice(0, per).map((u) => ({
+      id: u.id,
+      username: u.username || 'Player',
+      phone: u.phone || '',
+      email: u.email || '',
+    }));
+    return { items, total: items.length, query: q };
+  }
+
   async adminUsers(search, { page = 0, limit = 50 } = {}) {
     const per = Math.min(Math.max(Number(limit) || 50, 1), 100);
     const p = Math.max(Number(page) || 0, 0);
@@ -2644,6 +2697,49 @@ class Repo {
 
   // Publishes results without moving any coins. Payout is a separate explicit
   // action. Re-publishing is blocked; corrections go through correctResult().
+  async saveResultDraft(id, rows, adminUsername) {
+    const t = await this.db.get(COLL.tournaments, id);
+    if (!t) throw new RepoError('NOT_FOUND', 'Match not found', 404);
+    if (t.status === 'cancelled' || t.resultPublishedAt) {
+      throw new RepoError('RESULT_LOCKED', 'Results are locked for this match.', 409);
+    }
+    const all = Array.isArray(rows) ? rows : [];
+    const active = all.filter((r) => !r.removed);
+    const joins = await this.db.query(COLL.joins, {
+      where: [{ field: 'tournamentId', op: '==', value: String(id) }], limit: 500,
+    });
+    const joined = new Set(joins.map((j) => String(j.userId)));
+    for (const row of active) {
+      if (!joined.has(String(row.userId))) {
+        throw new RepoError('NOT_JOINED', `${row.username || row.userId} did not join this match.`, 400);
+      }
+    }
+    const ids = active.map((r) => String(r.userId));
+    if (new Set(ids).size !== ids.length) {
+      throw new RepoError('DUPLICATE_PLAYER', 'A player can appear only once.', 409);
+    }
+    const now = new Date();
+    const draft = all.map((r) => ({
+      userId: String(r.userId || ''),
+      username: r.username || 'Player',
+      inGameName: r.inGameName || '',
+      position: r.position === '' || r.position === null || r.position === undefined ? null : asCoin(r.position, 'Position', { min: 1 }),
+      kills: r.kills === '' || r.kills === null || r.kills === undefined ? null : asCoin(r.kills, 'Kills', { min: 0 }),
+      removed: !!r.removed,
+      removedReason: r.removedReason || '',
+      savedAt: !r.removed ? now : (r.savedAt || null),
+    }));
+    await this.db.update(COLL.tournaments, id, {
+      resultDraft: draft,
+      resultDraftAt: now,
+      resultDraftBy: adminUsername || 'admin',
+    });
+    await this.audit(adminUsername, 'save_result_draft', 'tournament', id, {
+      players: active.length, removed: all.length - active.length,
+    });
+    return { success: true, draft };
+  }
+
   async publishResult(id, results, adminUsername) {
     const published = await this.db.runTransaction(async (tx) => {
       const cur = await tx.get(COLL.tournaments, id);
@@ -3546,6 +3642,8 @@ class Repo {
       else tx.create(indexCol, newKey, { uid });
 
       const patch = { [field]: value };
+      if (field === 'username') patch.usernameLower = value.toLowerCase();
+      if (field === 'email') patch.emailLower = value.toLowerCase();
       if (field === 'phone') patch.tokenVersion = Number(user.tokenVersion || 0) + 1;
       // A support-side email edit is not proof that the player owns the inbox.
       if (field === 'email') patch.emailVerifiedAt = null;

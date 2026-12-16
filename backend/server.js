@@ -85,6 +85,11 @@ async function start() {
     console.log('[BOOT] Refund scheduler started.');
   }
 
+  if (loaded.repo && typeof loaded.repo.backfillUserSearchFields === 'function') {
+    const result = await loaded.repo.backfillUserSearchFields();
+    console.log(`[BOOT] User search fields backfilled (${result.updated} of ${result.scanned}).`);
+  }
+
   const app = loaded.app;
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Real Play backend listening on http://localhost:${PORT} | data backend: ${BACKEND}`);
