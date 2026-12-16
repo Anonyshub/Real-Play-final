@@ -396,6 +396,18 @@
     localStorage.setItem('rp_user', JSON.stringify(user));
     syncPushAuth();
   }
+  // Identity edits are made in the admin app. Always take the authoritative
+  // profile before showing account details so a changed name/email is visible
+  // immediately instead of the stale localStorage copy.
+  async function refreshUserProfile() {
+    if (!token) return user;
+    try {
+      const p = await request('/api/my/profile');
+      if (!p || !p.id) return user;
+      setSession(token, { ...user, ...p, wallet_balance: p.wallet_balance });
+      return user;
+    } catch (_) { return user; }
+  }
   function clearSession() {
     token = '';
     user = null;
@@ -2183,6 +2195,7 @@
 
 
   async function renderProfile(root, seq) {
+    await refreshUserProfile();
     const contests = await getContests(false).catch(() => S.contests || []);
     if (seq !== renderSeq) return;
     const stats = userStats();
@@ -2439,10 +2452,10 @@
     localStorage.setItem('rp_last_notif', String(Date.now()));
     S.notifs = list;
     root.innerHTML = `<div class="view view--menu">${lightTop('Notifications', 'Match updates and announcements')}<div class="content">
-      ${list.length ? list.map((n) => `<div class="profile-card" style="padding:12px;gap:4px">
+      ${list.length ? list.map((n) => `<button class="profile-card notif-card" style="padding:12px;gap:4px;text-align:left" data-action="open-notif" data-screen="${esc(n.screen || '')}" data-match="${esc(n.target_match_id || '')}">
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline"><strong style="font-size:13px">${esc(n.title || 'Notification')}</strong><span class="subtle" style="color:var(--ink-3);white-space:nowrap">${esc(fmtDateShort(n.created_at))}</span></div>
         <p style="font-size:12px;color:var(--ink-2)">${esc(n.message || '')}</p>
-      </div>`).join('') : `<div class="empty"><div class="empty__icon">${icon('bell')}</div><h3>No notifications yet</h3><p>Room releases, match results and admin announcements arrive here.</p></div>`}
+      </button>`).join('') : `<div class="empty"><div class="empty__icon">${icon('bell')}</div><h3>No notifications yet</h3><p>Room releases, match results and admin announcements arrive here.</p></div>`}
     </div></div>`;
   }
 
@@ -2916,6 +2929,12 @@
     if (action === 'open-match-detail') { navigate('match/' + el.dataset.id); return; }
     if (action === 'view-joinings') { await openJoiningsSheet(el.dataset.id); return; }
     if (action === 'open-join') { await openJoinSheet(el.dataset.id); return; }
+    if (action === 'open-notif') {
+      const to = notificationRoute(el.dataset.screen, { match_id: el.dataset.match });
+      closeSheet({ fromPop: true });
+      navigate(to);
+      return;
+    }
     if (action === 'confirm-join') { await confirmJoin(el.dataset.id); return; }
     if (action === 'join-pick-slot') { pickJoinSlot(Number(el.dataset.slot)); return; }
     if (action === 'join-pick-free') { pickFreeSlots(); return; }
@@ -3081,18 +3100,36 @@
     return 'exit';
   };
 
+  // Map a notification's screen tag to a concrete in-app route. Match and result
+  // notifications carry an id so the tap lands on that match's full detail page
+  // instead of a generic list.
+  function notificationRoute(raw, extra) {
+    const value = String(raw || '').trim();
+    const [base, id] = value.split(/[:/]/, 2);
+    const matchId = String((extra && extra.match_id) || (extra && extra.matchId) || id || '').trim();
+    if (base === 'match' || base === 'matches') {
+      return matchId ? `match/${encodeURIComponent(matchId)}` : 'matches/ongoing';
+    }
+    if (base === 'result' || base === 'results' || base === 'completed') {
+      return matchId ? `results/${encodeURIComponent(matchId)}` : 'matches/completed';
+    }
+    if (base === 'lobby') return matchId ? `lobby/${encodeURIComponent(matchId)}` : 'matches/ongoing';
+    if (base === 'wallet' || base === 'payment' || base === 'payments' || base === 'coins') return 'page/wallet';
+    if (base === 'profile' || base === 'account') return 'page/profile';
+    if (base === 'notification' || base === 'notifications') return 'page/notifications';
+    if (base === 'stats' || base === 'statistics') return 'page/stats';
+    if (base === 'leaderboard') return 'leaderboard';
+    if (base === 'earn' || base === 'referral') return 'earn';
+    if (base === 'menu') return 'menu';
+    if (base === 'home') return 'home';
+    return value.indexOf('/') >= 0 ? value : 'page/notifications';
+  }
+
   // FCM tap routing. The native shell calls this with a screen name; it never
   // sees or forwards the device token.
   window.RPOpenPush = function (screen, extra) {
     const raw = String(screen || '').toLowerCase();
-    const base = raw.split(':')[0];
-    const map = {
-      notifications: 'page/notifications', notification: 'page/notifications',
-      wallet: 'page/wallet', matches: 'matches/ongoing', match: 'matches/ongoing',
-      results: 'matches/completed', completed: 'matches/completed',
-      earn: 'earn', home: 'home', profile: 'page/profile', stats: 'page/stats',
-    };
-    const to = map[base] || (raw.indexOf('/') >= 0 ? raw : 'page/notifications');
+    const to = notificationRoute(raw, extra);
     if (!token || !user) { pendingPushScreen = to; return 'login'; }
     closeSheet({ fromPop: true });
     navigate(to);
@@ -3107,13 +3144,11 @@
     if (!location.hash) location.hash = '#home'; else route();
     restorePendingPayment();
     (async () => {
-      try {
-        const p = await request('/api/my/profile');
-        const merged = { ...user, ...p, wallet_balance: p.wallet_balance };
-        setSession(token, merged);
-        if (p.must_change_password) navigate('page/change-password');
-        else if (p.must_add_email && !p.allow_email_skip) navigate('page/add-email');
-      } catch { /* session problems are handled by request() */ }
+      const p = await refreshUserProfile();
+      if (!p) return;
+      if (p.must_change_password) navigate('page/change-password');
+      else if (p.must_add_email && !p.allow_email_skip) navigate('page/add-email');
+      else if (location.hash === '#page/profile' || location.hash === '#menu') route();
     })();
   } else {
     renderAuth();

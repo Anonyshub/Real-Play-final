@@ -8,7 +8,7 @@
     "start:firestore": "node backend/start-firestore.js",
     "dev": "node backend/server.js",
     "init-db": "node backend/init-db.js",
-    "test": "node test/ping.js && node test/html-syntax.js && node test/regression.js && node test/register_integration.js && node test/deposit-flag.js && node test/phase1.js && node test/phase2.js && node test/email.js && node test/improvements.js && node test/push-notifications.js && node test/admin-results-ui.js && node test/tranzupi-payments.js && node test/match-detail.js && node test/player-result-search.js && node test/player-topups.js && node test/final-fixes.js && node test/team-joins.js && node test/payment-resilience.js",
+    "test": "node test/ping.js && node test/html-syntax.js && node test/regression.js && node test/register_integration.js && node test/deposit-flag.js && node test/phase1.js && node test/phase2.js && node test/email.js && node test/improvements.js && node test/push-notifications.js && node test/admin-results-ui.js && node test/tranzupi-payments.js && node test/match-detail.js && node test/player-result-search.js && node test/player-topups.js && node test/final-fixes.js && node test/team-joins.js && node test/payment-resilience.js && node test/identity-notifications.js",
     "test:html": "node test/html-syntax.js",
     "test:firestore": "node test/phase1.js",
     "deploy:firestore": "npx --yes firebase-tools deploy --only firestore:rules,firestore:indexes"

@@ -439,6 +439,8 @@ textarea.input { min-height: 92px; padding: var(--s3); resize: vertical; }
   background: rgba(245,185,61,.1); color: #F2D79A;
   font-size: 12px; font-weight: 600;
 }
+.notif-card { display: grid; width: 100%; cursor: pointer; background: var(--card); color: inherit; border: 1px solid var(--line); font: inherit; }
+.notif-card:active { transform: scale(.995); opacity: .85; }
 .pay-notice {
   display: flex; align-items: flex-start; gap: 9px;
   margin: 0 0 12px; padding: 12px;

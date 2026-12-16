@@ -262,6 +262,11 @@ textarea.input{min-height:84px;resize:vertical}
 .player-section{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
 .player-section h4{font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin-bottom:10px}
 .topups-card{margin-top:12px}
+.push-player-list{max-height:180px;overflow:auto;border:1px solid var(--line-2);border-radius:8px}
+.push-player-row{display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:12px;cursor:pointer}
+.push-player-row+.push-player-row{border-top:1px solid var(--line-2)}
+.push-player-row input{flex:none}
+.push-player-row small{color:var(--muted);margin-left:auto;font-size:10px}
 .adjust-player{padding:10px 12px;border:1px solid var(--line-2);border-radius:8px;margin-bottom:12px;font-size:12px}
 .adjust-player b{color:var(--lime)}
 .adjust-after{padding:10px 12px;border-radius:8px;background:rgba(200,241,53,.08);color:var(--lime);font-size:12px;margin-bottom:12px;font-variant-numeric:tabular-nums}

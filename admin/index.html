@@ -257,7 +257,19 @@
               <div id="pushSelectedPlayer" class="player-selected" style="display:none"></div>
               <input type="hidden" id="pushUserId">
             </div>
-            <div class="form-group" id="pushMatchGroup" style="display:none"><label for="pushMatchSelect">Match</label><select id="pushMatchSelect" class="input"></select></div>
+            <div class="form-group" id="pushMatchGroup" style="display:none">
+              <label for="pushGameSelect">Game</label>
+              <select id="pushGameSelect" class="input" onchange="populatePushMatches()"><option value="">All games</option></select>
+              <label for="pushMatchSelect" style="margin-top:8px">Match</label>
+              <select id="pushMatchSelect" class="input" onchange="loadPushMatchPlayers()"></select>
+              <div class="push-picker" style="margin-top:8px">
+                <div class="row" style="justify-content:space-between;gap:8px;margin-bottom:6px">
+                  <span class="form-hint" style="margin:0">Players who joined this match</span>
+                  <div class="btn-group"><button type="button" class="btn btn-ghost btn-sm" onclick="selectAllPushMatchPlayers()">Select all</button><button type="button" class="btn btn-ghost btn-sm" onclick="clearPushMatchPlayers()">Clear</button></div>
+                </div>
+                <div id="pushMatchPlayers" class="push-player-list"></div>
+              </div>
+            </div>
             <div class="form-group"><label for="pushTitle">Title</label><input id="pushTitle" class="input" maxlength="80" placeholder="Room details released"></div>
             <div class="form-group"><label for="pushMsg">Message</label><textarea id="pushMsg" class="input" rows="4" maxlength="500" placeholder="Room ID and password are now visible in My Matches."></textarea></div>
             <button onclick="sendPush()" class="btn btn-block">Send notification</button>
@@ -3050,15 +3062,50 @@ function togglePushTarget() {
   if (mode === 'match') populatePushMatches();
 }
 function populatePushLists() {
+  const g = document.getElementById('pushGameSelect');
+  if (g) {
+    const games = (S.games || []).slice().sort(function (a, b) { return Number(a.order || 0) - Number(b.order || 0); });
+    g.innerHTML = '<option value="">All games</option>' + games.map(function (x) {
+      return '<option value="' + esc(x.id) + '">' + esc(x.title) + '</option>';
+    }).join('');
+  }
   populatePushMatches();
   togglePushTarget();
 }
 function populatePushMatches() {
   const s = document.getElementById('pushMatchSelect');
   if (!s) return;
-  s.innerHTML = tours.length ? tours.map(function (t) {
+  const gid = (document.getElementById('pushGameSelect') || {}).value || '';
+  const list = (tours || []).filter(function (t) { return !gid || String(t.game_id || '') === String(gid); });
+  s.innerHTML = list.length ? list.map(function (t) {
     return '<option value="' + esc(t.id) + '">' + esc(t.title) + ' — ' + esc(t.status) + '</option>';
   }).join('') : '<option value="">No matches</option>';
+  loadPushMatchPlayers();
+}
+async function loadPushMatchPlayers() {
+  const box = document.getElementById('pushMatchPlayers');
+  if (!box) return;
+  const tid = (document.getElementById('pushMatchSelect') || {}).value || '';
+  box.innerHTML = '<div class="player-empty">Loading players…</div>';
+  if (!tid) { box.innerHTML = '<div class="player-empty">Choose a match to see joined players.</div>'; return; }
+  try {
+    const rows = await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(tid) + '/joins');
+    const list = Array.isArray(rows) ? rows : [];
+    if (!list.length) { box.innerHTML = '<div class="player-empty">No players joined this match yet.</div>'; return; }
+    box.innerHTML = list.map(function (r) {
+      return '<label class="push-player-row"><input type="checkbox" value="' + esc(r.user_id) + '" checked>' +
+        '<span>' + esc(r.username || 'Player') + '</span><small>' + esc(r.in_game_name || r.short_id || '') + '</small></label>';
+    }).join('');
+  } catch (e) { box.innerHTML = '<div class="player-empty">Could not load players: ' + esc(e.message) + '</div>'; }
+}
+function selectAllPushMatchPlayers() {
+  document.querySelectorAll('#pushMatchPlayers input').forEach(function (i) { i.checked = true; });
+}
+function clearPushMatchPlayers() {
+  document.querySelectorAll('#pushMatchPlayers input').forEach(function (i) { i.checked = false; });
+}
+function selectedPushMatchPlayers() {
+  return [...document.querySelectorAll('#pushMatchPlayers input:checked')].map(function (i) { return i.value; });
 }
 async function sendPush() {
   const title = document.getElementById('pushTitle').value.trim();
@@ -3067,12 +3114,14 @@ async function sendPush() {
   const mode = document.getElementById('pushTarget').value;
   const targetUserId = mode === 'specific' ? document.getElementById('pushUserId').value : null;
   const targetMatchId = mode === 'match' ? document.getElementById('pushMatchSelect').value : null;
+  const targetUserIds = mode === 'match' ? selectedPushMatchPlayers() : null;
   if (mode === 'specific' && !targetUserId) return toast('Please select a player.', 'error');
   if (mode === 'match' && !targetMatchId) return toast('Choose a match.', 'error');
+  if (mode === 'match' && !targetUserIds.length) return toast('Select at least one player from this match.', 'error');
   try {
     const r = await apiFetchAdmin(API + '/api/admin/notifications', {
       method: 'POST',
-      body: JSON.stringify({ title: title, message: message, target: mode, target_user_id: targetUserId, target_match_id: targetMatchId }),
+      body: JSON.stringify({ title: title, message: message, target: mode, target_user_id: targetUserId, target_match_id: targetMatchId, target_user_ids: targetUserIds, screen: targetMatchId ? 'match:' + targetMatchId : undefined }),
     });
     const who = r.recipient ? ' to ' + r.recipient.username : '';
     const push = r.push || {};
