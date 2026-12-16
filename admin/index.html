@@ -1969,7 +1969,7 @@ async function deleteBanner(id) {
 async function uploadAsset(fileId, urlId, previewId) {
   const file = (document.getElementById(fileId).files || [])[0];
   if (!file) return;
-  if (file.size > 3 * 1024 * 1024) return toast('Image must be 3 MB or smaller.', 'error');
+  if (file.size > 15 * 1024 * 1024) return toast('Image must be 15 MB or smaller.', 'error');
   const fd = new FormData();
   fd.append('image', file);
   toast('Uploading image…');

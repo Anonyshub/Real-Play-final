@@ -31,6 +31,8 @@ const ADMIN_TOKEN_TTL = process.env.ADMIN_TOKEN_TTL || '12h';
 const MANUAL_DEPOSITS = /^(1|true|yes|on)$/i.test(String(process.env.MANUAL_DEPOSITS || ''));
 const ALLOW_EMAIL_SKIP = /^(1|true|yes|on)$/i.test(String(process.env.ALLOW_EMAIL_SKIP || ''));
 const OTP_RESEND_SECONDS = Math.max(0, Number(process.env.OTP_RESEND_SECONDS == null ? 60 : process.env.OTP_RESEND_SECONDS));
+const MAX_IMAGE_UPLOAD_MB = 15;
+const MAX_IMAGE_UPLOAD_BYTES = MAX_IMAGE_UPLOAD_MB * 1024 * 1024;
 
 const rootDir = path.join(__dirname, '..');
 const downloadDir = releases.DOWNLOAD_DIR;
@@ -85,7 +87,7 @@ app.use('/user', appOnly, express.static(path.join(rootDir, 'user-app')));
 
 const imageUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 3 * 1024 * 1024 },
+  limits: { fileSize: MAX_IMAGE_UPLOAD_BYTES },
   fileFilter: (req, file, cb) => {
     if (!/^image\/(jpeg|png|webp)$/.test(file.mimetype)) {
       return cb(new Error('Use a JPEG, PNG or WebP image.'));
@@ -2095,10 +2097,10 @@ app.get('/api/downloads/:filename', h(async (req, res) => {
 // Readable JSON for upload-size/type failures instead of Express' HTML page.
 app.use((err, req, res, next) => {
   if (err && err.code === 'LIMIT_FILE_SIZE') {
-    return res.status(413).json({ error: 'Image must be 3 MB or smaller.' });
+    return res.status(413).json({ error: `Image must be ${MAX_IMAGE_UPLOAD_MB} MB or smaller.` });
   }
   if (err instanceof multer.MulterError) {
-    return res.status(400).json({ error: 'Upload failed. Choose one image up to 3 MB.' });
+    return res.status(400).json({ error: `Upload failed. Choose one image up to ${MAX_IMAGE_UPLOAD_MB} MB.` });
   }
   if (err && /JPEG, PNG or WebP/.test(String(err.message || ''))) {
     return res.status(400).json({ error: err.message });

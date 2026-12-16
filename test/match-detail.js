@@ -155,6 +155,16 @@ const adminSrc = () => fs.readFileSync(path.resolve(__dirname, '..', 'admin', 'i
       assert.ok(!admin.includes('socials: !can('), 'socials tab is visible to admins');
     }),
 
+    t('image uploads allow files up to 15 MB', () => {
+      const server = fs.readFileSync(path.resolve(__dirname, '..', 'backend', 'app-firestore.js'), 'utf8');
+      const admin = adminSrc();
+      assert.ok(server.includes('MAX_IMAGE_UPLOAD_MB = 15'), 'backend upload limit is 15 MB');
+      assert.ok(server.includes('MAX_IMAGE_UPLOAD_BYTES'), 'backend uses shared limit constant');
+      assert.ok(!/Image must be 3 MB/.test(server), 'old backend message removed');
+      assert.ok(admin.includes('file.size > 15 * 1024 * 1024'), 'admin client limit is 15 MB');
+      assert.ok(admin.includes('Image must be 15 MB or smaller.'), 'admin client message updated');
+    }),
+
     t('phone layout avoids horizontal overflow at 360 and 390', () => {
       const css = cssSrc();
       const src = appSrc();
