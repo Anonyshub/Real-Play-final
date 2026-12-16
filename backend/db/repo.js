@@ -30,6 +30,7 @@ const COLL = {
   auditLog: 'auditLog',
   refunds: 'refunds',
   resultCorrections: 'resultCorrections',
+  payments: 'payments',
 };
 
 // Kept as an exported legacy constant for old imports only. Result rewards are
@@ -497,6 +498,7 @@ class Repo {
       new_balance: t.newBalance == null ? null : Number(t.newBalance),
       initiator: t.initiator || null,
       idempotency_key: t.idempotencyKey || null,
+      reference: t.reference || null,
       created_at: fmtDate(t.createdAt),
     };
   }
@@ -1525,6 +1527,130 @@ class Repo {
       id: r.id, utr: r.id, amount: Number(r.amount || 0),
       raw_sms: r.rawSms || '', received_at: fmtDate(r.receivedAt),
     }));
+  }
+
+  // ---------------------------------------------------------------- payments
+  paymentDto(p) {
+    if (!p) return null;
+    return {
+      id: p.id,
+      order_id: p.id,
+      user_id: p.userId,
+      amount: Number(p.amount || 0),
+      status: p.status || 'created',
+      provider_order_id: p.providerOrderId || null,
+      provider_reference: p.providerReference || null,
+      payment_url: p.paymentUrl || null,
+      mode: p.mode || null,
+      created_at: fmtDate(p.createdAt),
+      updated_at: fmtDate(p.updatedAt || p.createdAt),
+      expires_at: fmtDate(p.expiresAt),
+      credited_at: fmtDate(p.creditedAt),
+      failure_reason: p.failureReason || null,
+      review_reason: p.reviewReason || null,
+    };
+  }
+
+  async createPaymentOrder(order) {
+    const id = String(order.id || '').trim();
+    if (!id || !order.userId) throw new RepoError('INVALID_ORDER', 'Invalid payment order.', 400);
+    if (await this.db.get(COLL.payments, id)) throw new RepoError('ORDER_EXISTS', 'Order already exists.', 409);
+    const now = new Date();
+    const doc = {
+      userId: String(order.userId),
+      amount: asCoin(order.amount, 'Top-up amount', { min: 1, required: true }),
+      status: 'created',
+      providerOrderId: order.providerOrderId || null,
+      providerReference: null,
+      paymentUrl: order.paymentUrl || null,
+      mode: order.mode || null,
+      requestId: order.requestId || null,
+      createdAt: now,
+      updatedAt: now,
+      expiresAt: order.expiresAt ? new Date(order.expiresAt) : null,
+    };
+    await this.db.create(COLL.payments, id, doc);
+    return this.paymentDto(Object.assign({ id }, doc));
+  }
+
+  async getPayment(id) {
+    const p = await this.db.get(COLL.payments, id);
+    return p ? this.paymentDto(p) : null;
+  }
+
+  async getPaymentDoc(id) {
+    return this.db.get(COLL.payments, id);
+  }
+
+  async findPaymentByRequest(userId, requestId) {
+    if (!requestId) return null;
+    const rows = await this.db.query(COLL.payments, {
+      where: [
+        { field: 'userId', op: '==', value: String(userId) },
+        { field: 'requestId', op: '==', value: String(requestId) },
+      ],
+      limit: 1,
+    });
+    return rows[0] || null;
+  }
+
+  async updatePaymentProvider(id, patch) {
+    const clean = {};
+    for (const key of ['providerOrderId', 'providerReference', 'paymentUrl', 'mode', 'status', 'failureReason', 'reviewReason']) {
+      if (patch && patch[key] !== undefined) clean[key] = patch[key];
+    }
+    clean.updatedAt = new Date();
+    await this.db.update(COLL.payments, id, clean);
+    return this.getPayment(id);
+  }
+
+  async listPayments({ status, userId, limit = 100 } = {}) {
+    const where = [];
+    if (status) where.push({ field: 'status', op: '==', value: String(status) });
+    if (userId) where.push({ field: 'userId', op: '==', value: String(userId) });
+    const rows = await this.db.query(COLL.payments, {
+      where, orderBy: [{ field: 'createdAt', dir: 'desc' }],
+      limit: Math.min(Math.max(Number(limit) || 100, 1), 100),
+    });
+    return rows.map((p) => this.paymentDto(p));
+  }
+
+  // Single transaction: repeated webhooks, status checks and parallel calls
+  // can never credit the same order twice.
+  async creditPayment(id, { providerReference, source } = {}) {
+    return this.db.runTransaction(async (tx) => {
+      const payment = await tx.get(COLL.payments, id);
+      if (!payment) throw new RepoError('ORDER_NOT_FOUND', 'Payment order not found.', 404);
+      if (payment.status === 'credited') {
+        return { already: true, amount: Number(payment.amount || 0), balance: (await tx.get(COLL.users, payment.userId)) ? Number((await tx.get(COLL.users, payment.userId)).walletBalance || 0) : 0 };
+      }
+      if (!['created', 'pending', 'verified'].includes(payment.status)) {
+        throw new RepoError('ORDER_NOT_CREDITABLE', 'This order cannot be credited.', 409);
+      }
+      const user = await tx.get(COLL.users, payment.userId);
+      if (!user) throw new RepoError('USER_NOT_FOUND', 'Player not found.', 404);
+      const amount = asCoin(payment.amount, 'Top-up amount', { min: 1, required: true });
+      const before = Number(user.walletBalance || 0);
+      if (!Number.isInteger(before)) throw new RepoError('INVALID_BALANCE', 'Wallet balance is invalid.', 500);
+      const after = before + amount;
+      const now = new Date();
+      tx.update(COLL.users, payment.userId, { walletBalance: after });
+      tx.create(COLL.walletTx, `deposit_${id}`, walletTxFields({
+        id: `deposit_${id}`, userId: payment.userId, amount, type: 'credit', status: 'success',
+        method: 'deposit', tournamentId: undefined, now,
+        previousBalance: before, newBalance: after,
+        initiator: `system:${source || 'payment_verification'}`,
+        idempotencyKey: `deposit_${id}`,
+        extra: { reference: id, paymentId: id },
+      }));
+      tx.update(COLL.payments, id, {
+        status: 'credited',
+        creditedAt: now,
+        updatedAt: now,
+        providerReference: providerReference || payment.providerReference || null,
+      });
+      return { already: false, amount, balance: after };
+    });
   }
 
   // ------------------------------------------------------------- withdrawals

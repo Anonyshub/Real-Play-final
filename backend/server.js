@@ -40,6 +40,7 @@ async function start() {
   const PORT = process.env.PORT || 3000;
 
   assertProductionConfig();
+  require('./payments').assertBootConfig();
 
   // Fail at boot with a clear message instead of serving 500s on every API
   // call when the service-account key was pasted incorrectly.

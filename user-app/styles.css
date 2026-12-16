@@ -419,6 +419,24 @@ textarea.input { min-height: 92px; padding: var(--s3); resize: vertical; }
 .is-forced .bottom-nav { display: none; }
 .is-forced #viewRoot { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 
+/* Add Money / Tranz UPI top-ups */
+.pay-test {
+  display: flex; align-items: center; gap: 8px;
+  margin-bottom: 12px; padding: 10px 12px;
+  border: 1px solid rgba(245,185,61,.4); border-radius: 10px;
+  background: rgba(245,185,61,.1); color: #F2D79A;
+  font-size: 12px; font-weight: 600;
+}
+.pay-amounts { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin: 4px 0 12px; }
+.pay-amount { width: 100%; min-height: 46px; }
+.pay-summary {
+  display: grid; gap: 8px; padding: 12px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--card);
+}
+.pay-summary > div { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.pay-summary span { color: var(--ink-3); font-size: 11px; }
+.pay-summary b { font-size: 13px; font-weight: 700; overflow-wrap: anywhere; }
+
 /* Pull to refresh */
 .ptr { height: 0; overflow: hidden; display: grid; place-items: center; color: var(--muted); font-size: 10px; transition: height .18s var(--ease); }
 .ptr.is-pulling { height: 38px; }

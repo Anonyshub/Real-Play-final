@@ -33,6 +33,10 @@
   let lobbyState = null;
   let updateMandatory = false;
   let lastUpdateInfo = null;
+  let paySelectedAmount = 100;
+  let payActiveOrder = null;
+  let payBusy = false;
+  let payLastCheck = 0;
 
   class ApiError extends Error {
     constructor(message, status = 0, data = null) {
@@ -140,6 +144,31 @@
   }
   function depositsEnabled() {
     return !!(S.settings && S.settings.features && S.settings.features.manualDeposits === true);
+  }
+  function paymentsEnabled() {
+    return !!(S.settings && S.settings.features && S.settings.features.paymentsEnabled === true);
+  }
+  function paymentsAvailable() {
+    return !!(S.settings && S.settings.features && S.settings.features.paymentsAvailable === true);
+  }
+  function paymentsTestMode() {
+    return !!(S.settings && S.settings.features && S.settings.features.paymentsTestMode === true);
+  }
+  function paymentAmounts() {
+    const list = S.settings && S.settings.features && S.settings.features.paymentAmounts;
+    return Array.isArray(list) && list.length ? list.filter((n) => Number.isInteger(n) && n > 0) : [50, 100, 200, 500];
+  }
+  function payTestBanner() {
+    return paymentsTestMode() ? '<div class="pay-test" role="status">Test mode: no real money</div>' : '';
+  }
+  function paySummary(amount) {
+    const bal = Number((S.wallet && S.wallet.balance) || (user && user.wallet_balance) || 0);
+    const fee = Number((S.settings && S.settings.features && S.settings.features.paymentFee) || 0);
+    return `<div class="pay-summary">
+      <div><span>Top-up</span><b class="num">${money(amount)}</b></div>
+      <div><span>Convenience fee</span><b class="num">${money(fee)}</b></div>
+      <div><span>Balance after</span><b class="num">${money(bal + amount)}</b></div>
+    </div>`;
   }
   async function getBanners(force) {
     if (!force && S.banners) return S.banners;
@@ -2051,26 +2080,26 @@
       if (s) S.settings = s;
     } catch (e) { if (seq === renderSeq) showFatal(root, e.message); return; }
     if (seq !== renderSeq) return;
-    const depositsOn = depositsEnabled();
+    const addOn = paymentsEnabled() && paymentsAvailable();
     const txs = wallet.tx || [];
     const methodLabel = {
       referral_bonus: 'Referral bonus', entry_fee: 'Match entry fee', match_winnings: 'Match winnings',
       match_cancelled_refund: 'Match cancelled refund', withdraw_refund: 'Withdrawal refund', upi: 'UPI deposit',
-      test_seed: 'Wallet credit', ocr_screenshot: 'UPI deposit', bank_sms: 'UPI deposit', manual_admin: 'Admin verified deposit',
-      manual_adjustment: 'Admin wallet adjustment',
+      deposit: 'UPI top-up', test_seed: 'Wallet credit', ocr_screenshot: 'UPI deposit', bank_sms: 'UPI deposit',
+      manual_admin: 'Admin verified deposit', manual_adjustment: 'Admin wallet adjustment',
     };
     root.innerHTML = `<div class="view">
       ${ptrHtml()}
-      <div class="top"><button class="top__back" data-action="go" data-to="menu" aria-label="Back">${icon('back')}</button><div><h1>My Wallet</h1><p>${depositsOn ? 'Balance, deposits and withdrawals' : 'Balance and withdrawals'}</p></div></div>
+      <div class="top"><button class="top__back" data-action="go" data-to="menu" aria-label="Back">${icon('back')}</button><div><h1>My Wallet</h1><p>${addOn ? 'Balance, top-ups and withdrawals' : 'Balance and withdrawals'}</p></div></div>
       <div class="wallet-card">
         <small>Available balance</small>
         <h2 class="num">${money(wallet.balance)}</h2>
-        <div class="wallet-card__actions"${depositsOn ? '' : ' style="grid-template-columns:1fr"'}>
-          ${depositsOn ? `<button class="btn btn--gold" data-action="wallet-add">${icon('plus')}Add Money</button>` : ''}
+        <div class="wallet-card__actions"${addOn ? '' : ' style="grid-template-columns:1fr"'}>
+          ${addOn ? `<button class="btn btn--gold" data-action="wallet-add">${icon('plus')}Add Money</button>` : ''}
           <button class="btn btn--dark" data-action="wallet-withdraw">${icon('arrow-down')}Withdraw</button>
         </div>
       </div>
-      ${depositsOn ? '' : `<div class="soon-note" role="status">${icon('clock')}<div><strong>Add money is coming soon</strong><span>Online top-ups are being set up. Withdrawals and match winnings work as usual.</span></div></div>`}
+      ${addOn ? '' : `<div class="soon-note" role="status">${icon('clock')}<div><strong>Add money is coming soon</strong><span>Online top-ups are being set up. Withdrawals and match winnings work as usual.</span></div></div>`}
       <h2 class="section-title page-pad">Transactions</h2>
       ${txs.length ? `<div class="tx-list">${txs.map((t) => `<div class="tx ${t.type === 'debit' ? 'tx--debit' : ''}">
         <div class="tx__icon">${icon(t.method === 'manual_adjustment' ? 'wallet' : (t.type === 'debit' ? 'arrow-down' : 'plus'))}</div>
@@ -2083,23 +2112,116 @@
   }
 
   function openAddMoney() {
-    if (!depositsEnabled()) {
+    payActiveOrder = null;
+    payBusy = false;
+    if (!paymentsEnabled() || !paymentsAvailable()) {
       openSheet(`
+        ${payTestBanner()}
         <h2>Add money is coming soon</h2>
         <p style="font-size:13px;color:var(--ink-2)">Online top-ups are being set up. You can still withdraw your winnings from the wallet.</p>
         <div class="sheet__actions"><button class="btn btn--ghost btn--full" data-close>Close</button></div>`, { center: true });
       return;
     }
+    const amounts = paymentAmounts();
+    if (!amounts.includes(paySelectedAmount)) paySelectedAmount = amounts[0];
     openSheet(`
+      ${payTestBanner()}
       <h2>Add Money</h2>
-      <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">Pay via any UPI app, then verify with the 12-digit UTR from your payment receipt.</p>
-      <div style="display:grid;gap:10px">
-        <div class="field"><label for="addAmt">Amount (₹)</label><input class="input" id="addAmt" type="number" min="10" step="1" inputmode="numeric" placeholder="Minimum ₹10"></div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">${[50, 100, 200, 500].map((a) => `<button class="btn btn--ghost btn--sm" data-action="add-amt" data-amt="${a}">₹${a}</button>`).join('')}</div>
-        <button class="btn btn--primary btn--full" data-action="create-order">Create payment request</button>
+      <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">Choose a top-up amount. You will confirm the payment on the secure payment page.</p>
+      <div class="pay-amounts">${amounts.map((a) => `<button class="btn ${a === paySelectedAmount ? 'btn--primary' : 'btn--ghost'} pay-amount" data-action="select-pay-amount" data-amt="${a}">₹${a}</button>`).join('')}</div>
+      <div id="paySummaryBox">${paySummary(paySelectedAmount)}</div>
+      <div class="sheet__actions">
+        <button class="btn btn--primary btn--full" data-action="create-payment">Continue to payment</button>
         <button class="btn btn--ghost btn--full" data-close>Cancel</button>
+      </div>`);
+  }
+
+  function selectPayAmount(amount) {
+    const a = Number(amount);
+    if (!paymentAmounts().includes(a)) return;
+    paySelectedAmount = a;
+    $$('.pay-amount').forEach((b) => b.className = 'btn pay-amount ' + (Number(b.dataset.amt) === a ? 'btn--primary' : 'btn--ghost'));
+    const box = $('#paySummaryBox');
+    if (box) box.innerHTML = paySummary(a);
+  }
+
+  function openPaymentPage(url) {
+    try {
+      if (window.RPAndroid && window.RPAndroid.openExternal) { window.RPAndroid.openExternal(url); return; }
+    } catch (_) { /* browser fallback */ }
+    try { window.open(url, '_blank', 'noopener'); }
+    catch (_) { toast('Open the payment link from your browser.', 'error'); }
+  }
+
+  function showPaymentPending(r) {
+    payActiveOrder = r;
+    payBusy = false;
+    payLastCheck = Date.now();
+    openSheet(`
+      ${payTestBanner()}
+      <h2>Payment opened</h2>
+      <p style="font-size:13px;color:var(--ink-2)">Complete the payment on the page that opened. Come back here and check the status; we also check automatically.</p>
+      <div class="pay-summary">
+        <div><span>Order</span><b class="mono">${esc(String(r.order_id || '').slice(-10))}</b></div>
+        <div><span>Amount</span><b class="num">${money(r.amount)}</b></div>
+        <div><span>Status</span><b>Pending confirmation</b></div>
       </div>
-      <div id="orderBox"></div>`);
+      <div class="sheet__actions">
+        <button class="btn btn--primary btn--full" data-action="open-payment-page">Open payment page again</button>
+        <button class="btn btn--ghost btn--full" data-action="check-payment">Check status</button>
+        <button class="btn btn--ghost btn--full" data-close>Back to wallet</button>
+      </div>`);
+  }
+
+  async function createPaymentOrder() {
+    if (payBusy) return;
+    payBusy = true;
+    const btn = overlayRoot.querySelector('[data-action="create-payment"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Opening payment…'; }
+    try {
+      const requestId = 'rp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      const r = await request('/api/payments/create-order', {
+        method: 'POST', body: { amount: paySelectedAmount, request_id: requestId },
+      });
+      showPaymentPending(r);
+      if (r.payment_url) openPaymentPage(r.payment_url);
+    } catch (e) {
+      toast('We could not start the payment. Please try again.', 'error');
+      payBusy = false;
+      if (btn) { btn.disabled = false; btn.textContent = 'Continue to payment'; }
+    }
+  }
+
+  async function checkPaymentStatus({ silent = false } = {}) {
+    if (!payActiveOrder || payBusy || Date.now() - payLastCheck < 3000) return;
+    const orderId = payActiveOrder.order_id;
+    payBusy = true;
+    payLastCheck = Date.now();
+    const btn = overlayRoot.querySelector('[data-action="check-payment"]');
+    if (btn && !silent) { btn.disabled = true; btn.textContent = 'Checking…'; }
+    try {
+      const r = await request('/api/payments/' + encodeURIComponent(orderId) + '/check', { method: 'POST', body: {} });
+      if (r.status === 'credited') {
+        payActiveOrder = null;
+        S.wallet = null; cacheDel('wallet');
+        closeSheet();
+        toast('Payment received. Your wallet has been credited.', 'success');
+        await getWallet(true);
+        await route();
+      } else if (!silent) {
+        const messages = {
+          pending: 'Payment is still being confirmed. Check again in a moment.',
+          flagged: 'Your payment is under review. No coins were added yet.',
+          failed: 'This payment was not completed. No coins were added.',
+        };
+        toast(messages[r.status] || 'We could not confirm this payment yet.', r.status === 'failed' ? 'error' : 'info');
+      }
+    } catch (_) {
+      if (!silent) toast('We could not check the payment right now. Try again shortly.', 'error');
+    } finally {
+      payBusy = false;
+      if (btn && !silent) { btn.disabled = false; btn.textContent = 'Check status'; }
+    }
   }
 
   function openWithdraw() {
@@ -2365,6 +2487,13 @@
     if (action === 'lb-more') { lbLimit += 10; route(); return; }
     if (action === 'wallet-add') { openAddMoney(); return; }
     if (action === 'wallet-withdraw') { openWithdraw(); return; }
+    if (action === 'select-pay-amount') { selectPayAmount(el.dataset.amt); return; }
+    if (action === 'create-payment') { await createPaymentOrder(); return; }
+    if (action === 'open-payment-page') {
+      if (payActiveOrder && payActiveOrder.payment_url) openPaymentPage(payActiveOrder.payment_url);
+      return;
+    }
+    if (action === 'check-payment') { await checkPaymentStatus(); return; }
     if (action === 'add-amt') { const inp = $('#addAmt'); if (inp) inp.value = el.dataset.amt; return; }
     if (action === 'create-order') { await createWalletOrder(); return; }
     if (action === 'verify-utr') { await verifyUtr(el.dataset.order); return; }
@@ -2411,6 +2540,13 @@
   });
 
   window.addEventListener('hashchange', route);
+
+  // When the player returns from the payment page, silently re-check once.
+  const maybeRecheckPayment = () => {
+    if (payActiveOrder && sheetOpen && !document.hidden) checkPaymentStatus({ silent: true });
+  };
+  document.addEventListener('visibilitychange', maybeRecheckPayment);
+  window.addEventListener('focus', maybeRecheckPayment);
 
   // Android hardware back: sheets first, then the screen stack, then exit.
   window.RPBack = function () {

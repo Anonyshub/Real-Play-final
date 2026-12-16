@@ -85,3 +85,17 @@ To distribute without Play Store (as researched):
 - Any color tweak?
 
 Legacy data lives at `E:\Real-Play-main\backend\database.db` (empty of users/matches).
+
+## Tranz UPI top-ups (sandbox-first, hard-gated)
+Set these env var NAMES in Render (never commit values):
+- `TRANZUPI_API_KEY` — the credential already configured in Render; treated as LIVE unless the provider confirms a sandbox key.
+- `OGAI_REGISTRATION_NO` and `PAYMENTS_LIVE=true` — BOTH required before any live credential may be used.
+- `TRANZUPI_SANDBOX_BASE_URL`, `TRANZUPI_SANDBOX_API_KEY` — sandbox-only base URL and test key.
+- `TRANZUPI_LIVE_BASE_URL` — live base URL, used only when the gate is open.
+- `TRANZUPI_CREATE_PATH` — optional, defaults to `/api/create-order`.
+- `TRANZUPI_STATUS_PATH` — server-to-server order-status path (must be supplied by the provider).
+- `TRANZUPI_WEBHOOK_SECRET` — webhook HMAC secret (must be supplied by the provider).
+- `PAYMENTS_ENABLED` — default false; when false the app shows "Add money is coming soon".
+
+Webhook URL to register: `https://realplay-5cui.onrender.com/api/payments/webhook`.
+Event names, signature header/format and the status path are not documented publicly; ask Tranz UPI support before enabling webhooks. The app uses status-API verification as the authoritative check. `MANUAL_DEPOSITS` remains false; screenshot/UTR/bank-SMS deposits stay off.

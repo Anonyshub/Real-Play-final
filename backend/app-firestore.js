@@ -14,6 +14,7 @@ const crypto = require('crypto');
 const { createRepo, RepoError } = require('./db');
 const { can, isOwner, ADMIN_EDITABLE_SETTINGS } = require('./permissions');
 const releases = require('./app-release');
+const payments = require('./payments');
 const push = require('./push');
 const email = require('./email');
 
@@ -41,6 +42,9 @@ const repo = createRepo();
 // ---------------------------------------------------------------- middleware
 app.set('trust proxy', 1);
 app.use(cors());
+// Raw body is required for HMAC verification. This path is parsed before the
+// global JSON parser so the exact bytes remain available.
+app.use('/api/payments/webhook', express.raw({ type: '*/*', limit: '1mb' }));
 app.use(express.json({ limit: '1mb' }));
 
 // Request log: method, path, status, duration and a short UA only.
@@ -414,7 +418,17 @@ function requireManualDeposits(req, res, next) {
 
 async function settingsPayload() {
   const settings = await repo.getSettings();
-  return Object.assign({}, settings, { features: { manualDeposits: MANUAL_DEPOSITS } });
+  const pay = payments.publicConfig();
+  return Object.assign({}, settings, {
+    features: {
+      manualDeposits: MANUAL_DEPOSITS,
+      paymentsEnabled: pay.enabled,
+      paymentsAvailable: pay.available,
+      paymentsTestMode: pay.testMode,
+      paymentAmounts: pay.amounts,
+      paymentFee: pay.fee,
+    },
+  });
 }
 
 // -------------------------------------------------------------------- health
@@ -1015,6 +1029,174 @@ app.post('/api/tournaments/:id/join', auth, h(async (req, res) => {
 
 app.get('/api/my/contests', auth, h(async (req, res) => {
   res.json(await repo.myContests(req.user.id));
+}));
+
+// ------------------------------------------------------------------ payments
+function paymentsOffline(res) {
+  return res.status(503).json({ error: 'Payments are not available yet', code: 'PAYMENTS_UNAVAILABLE' });
+}
+
+async function statusFromProvider(orderId, cfg) {
+  const statusPath = process.env.TRANZUPI_STATUS_PATH;
+  if (!statusPath) return null;
+  const response = await payments.providerRequest(cfg, statusPath, { order_id: orderId });
+  if (!response.ok || !response.body) return null;
+  return payments.parseStatusResponse(response.body);
+}
+
+async function settlePayment(orderId, providerStatus, source) {
+  const payment = await repo.getPaymentDoc(orderId);
+  if (!payment) throw new RepoError('ORDER_NOT_FOUND', 'Payment order not found.', 404);
+  if (payment.status === 'credited') return { status: 'credited', already: true, amount: Number(payment.amount || 0) };
+  const meaning = payments.statusMeaning(providerStatus && providerStatus.status);
+  console.log('[PAYMENTS]', orderId, meaning, source);
+  if (meaning === 'failed') {
+    await repo.updatePaymentProvider(orderId, { status: 'failed', failureReason: 'provider_failed' });
+    return { status: 'failed' };
+  }
+  if (meaning !== 'paid') return { status: 'pending' };
+  const paidAmount = Number(providerStatus && providerStatus.amount);
+  if (!Number.isFinite(paidAmount) || paidAmount !== Number(payment.amount || 0)) {
+    await repo.updatePaymentProvider(orderId, {
+      status: 'flagged',
+      reviewReason: 'amount_mismatch',
+      providerReference: providerStatus.reference || null,
+    });
+    return { status: 'flagged', reason: 'amount_mismatch' };
+  }
+  const r = await repo.creditPayment(orderId, {
+    providerReference: providerStatus.reference || null,
+    source: source || 'status_check',
+  });
+  return { status: 'credited', already: r.already, amount: r.amount, balance: r.balance };
+}
+
+app.get('/api/payments/config', h(async (req, res) => {
+  res.json(payments.publicConfig());
+}));
+
+app.post('/api/payments/create-order', auth, h(async (req, res) => {
+  const cfg = payments.providerConfig();
+  if (!cfg.available) return paymentsOffline(res);
+  const amount = payments.cleanAmount((req.body || {}).amount);
+  if (!amount) return res.status(400).json({ error: 'Choose one of the available top-up amounts.' });
+  await enforceRateLimit('pay_order:' + req.user.id, 5, 60 * 1000);
+  const requestId = String((req.body || {}).request_id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) ||
+    crypto.randomBytes(8).toString('hex');
+  const existing = await repo.findPaymentByRequest(req.user.id, requestId);
+  if (existing) {
+    return res.json({
+      order_id: existing.id,
+      payment_url: existing.paymentUrl,
+      amount: Number(existing.amount || 0),
+      fee: 0,
+      status: existing.status,
+      test_mode: cfg.mode === 'sandbox',
+      expires_at: existing.expiresAt,
+    });
+  }
+  const orderId = 'RPPAY' + Date.now().toString(36).toUpperCase() + crypto.randomBytes(4).toString('hex').toUpperCase();
+  await repo.createPaymentOrder({
+    id: orderId,
+    userId: req.user.id,
+    amount,
+    requestId,
+    mode: cfg.mode,
+    expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+  });
+  const origin = requestOrigin(req);
+  const body = {
+    amount,
+    order_id: orderId,
+    customer_mobile: String((req.userDoc && req.userDoc.phone) || req.user.phone || ''),
+    redirect_url: origin + '/#page/wallet',
+  };
+  if (process.env.TRANZUPI_WEBHOOK_SECRET) body.server_url = origin + '/api/payments/webhook';
+  try {
+    const response = await payments.providerRequest(cfg, process.env.TRANZUPI_CREATE_PATH || payments.DEFAULT_CREATE_PATH, body);
+    if (!response.ok || !response.body || response.body.status === false) throw new Error('provider_rejected');
+    const parsed = payments.parseCreateResponse(response.body);
+    if (!parsed.paymentUrl) throw new Error('missing_payment_url');
+    const record = await repo.updatePaymentProvider(orderId, {
+      providerOrderId: parsed.providerOrderId,
+      paymentUrl: parsed.paymentUrl,
+      status: 'pending',
+    });
+    return res.json({
+      order_id: orderId,
+      payment_url: record.payment_url,
+      amount,
+      fee: 0,
+      status: 'pending',
+      test_mode: cfg.mode === 'sandbox',
+      expires_at: record.expires_at,
+    });
+  } catch (_) {
+    await repo.updatePaymentProvider(orderId, { status: 'failed', failureReason: 'provider_unavailable' });
+    return res.status(502).json({ error: 'Could not start the payment. Please try again.' });
+  }
+}));
+
+// No auth: authenticity is proved by the HMAC over the exact raw bytes.
+app.post('/api/payments/webhook', h(async (req, res) => {
+  const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.from('');
+  if (!payments.verifyWebhookSignature(raw, req.headers['x-tranzupi-signature'])) {
+    return res.status(403).json({ error: 'Invalid signature' });
+  }
+  let payload;
+  try { payload = JSON.parse(raw.toString('utf8')); }
+  catch (_) { return res.status(400).json({ error: 'Invalid payload' }); }
+  if (!payments.webhookTimestampValid(payload)) return res.status(400).json({ error: 'Stale event' });
+  const orderId = payments.webhookOrderId(payload);
+  if (!orderId) return res.status(400).json({ error: 'Order id missing' });
+  const payment = await repo.getPaymentDoc(orderId);
+  if (!payment) return res.status(404).json({ error: 'Order not found' });
+  const cfg = payments.providerConfig();
+  if (!cfg.available) return paymentsOffline(res);
+  const signed = payments.parseStatusResponse(payload);
+  const meaning = payments.statusMeaning(signed.status);
+  if (meaning === 'failed') {
+    await repo.updatePaymentProvider(orderId, { status: 'failed', failureReason: 'provider_failed' });
+    return res.json({ received: true, status: 'failed' });
+  }
+  if (meaning !== 'paid') return res.json({ received: true, status: 'pending' });
+  const confirmed = await statusFromProvider(orderId, cfg);
+  if (!confirmed) {
+    await repo.updatePaymentProvider(orderId, { status: 'flagged', reviewReason: 'status_unconfirmed' });
+    return res.json({ received: true, status: 'flagged' });
+  }
+  const result = await settlePayment(orderId, confirmed, 'webhook');
+  return res.json({ received: true, status: result.status });
+}));
+
+app.post('/api/payments/:id/check', auth, h(async (req, res) => {
+  const orderId = String(req.params.id || '');
+  const payment = await repo.getPaymentDoc(orderId);
+  if (!payment || String(payment.userId) !== String(req.user.id)) {
+    return res.status(404).json({ error: 'Payment not found.' });
+  }
+  if (payment.status === 'credited') return res.json({ status: 'credited', amount: Number(payment.amount || 0) });
+  const cfg = payments.providerConfig();
+  if (!cfg.available) return paymentsOffline(res);
+  const confirmed = await statusFromProvider(orderId, cfg);
+  if (!confirmed) return res.status(502).json({ error: 'Could not check this payment right now.' });
+  const result = await settlePayment(orderId, confirmed, 'user_check');
+  return res.json({ status: result.status, amount: result.amount || Number(payment.amount || 0), balance: result.balance });
+}));
+
+app.get('/api/admin/payments', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
+  res.json(await repo.listPayments({ status: req.query.status || null, limit: Number(req.query.limit) || 100 }));
+}));
+
+app.post('/api/admin/payments/:id/reconcile', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
+  const orderId = String(req.params.id || '');
+  const cfg = payments.providerConfig();
+  if (!cfg.available) return paymentsOffline(res);
+  const confirmed = await statusFromProvider(orderId, cfg);
+  if (!confirmed) return res.status(502).json({ error: 'Provider status unavailable.' });
+  const result = await settlePayment(orderId, confirmed, 'admin_reconcile');
+  await repo.audit(req.admin.username, 'reconcile_payment', 'payment', orderId, { status: result.status });
+  res.json({ success: true, status: result.status, amount: result.amount || 0 });
 }));
 
 // -------------------------------------------------------------------- wallet
