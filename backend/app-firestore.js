@@ -1114,7 +1114,12 @@ app.post('/api/payments/create-order', auth, h(async (req, res) => {
   if (process.env.TRANZUPI_WEBHOOK_SECRET) body.server_url = origin + '/api/payments/webhook';
   try {
     const response = await payments.providerRequest(cfg, process.env.TRANZUPI_CREATE_PATH || payments.DEFAULT_CREATE_PATH, body);
-    if (!response.ok || !response.body || response.body.status === false) throw new Error('provider_rejected');
+    const providerStatus = response.body ? String(response.body.status) : 'no_body';
+    const providerMessage = response.body && response.body.message ? String(response.body.message).replace(/[^\w.\- ]/g, '').slice(0, 80) : '';
+    // Log only order id and HTTP/provider status — never keys, signatures or personal fields.
+    console.log('[PAYMENTS] create', orderId, 'http', response.status, 'provider', providerStatus, providerMessage);
+    const providerOk = response.ok && response.body && (response.body.status === true || providerStatus.toLowerCase() === 'true');
+    if (!providerOk) throw new Error('provider_rejected');
     const parsed = payments.parseCreateResponse(response.body);
     if (!parsed.paymentUrl) throw new Error('missing_payment_url');
     const record = await repo.updatePaymentProvider(orderId, {

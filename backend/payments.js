@@ -8,7 +8,7 @@
 
 const crypto = require('crypto');
 
-const ALLOWED_AMOUNTS = Object.freeze([50, 100, 200, 500]);
+const ALLOWED_AMOUNTS = Object.freeze([10, 50, 100, 200, 500]);
 const FEE = 0;
 const DEFAULT_CREATE_PATH = '/api/create-order';
 const WEBHOOK_TTL_MS = 5 * 60 * 1000;
@@ -96,7 +96,10 @@ function parseCreateResponse(body) {
   const result = (body && (body.result || body.data)) || body || {};
   return {
     providerOrderId: sanitize(result.orderId || result.order_id || result.provider_order_id || null, 80),
-    paymentUrl: sanitizeUrl(result.payment_url || result.paymentUrl || null),
+    paymentUrl: sanitizeUrl(
+      result.payment_url || result.paymentUrl || result.url || result.order_url ||
+      (body && (body.payment_url || body.paymentUrl)) || null
+    ),
   };
 }
 

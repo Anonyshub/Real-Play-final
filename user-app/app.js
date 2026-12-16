@@ -59,7 +59,7 @@
   }
   function money(n) {
     const v = Number(n || 0);
-    return '₹' + v.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    return v.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' coins';
   }
   function initials(name) {
     const s = String(name || 'RP').trim().split(/\s+/).map((x) => x[0]).join('').slice(0, 2).toUpperCase();
@@ -156,7 +156,7 @@
   }
   function paymentAmounts() {
     const list = S.settings && S.settings.features && S.settings.features.paymentAmounts;
-    return Array.isArray(list) && list.length ? list.filter((n) => Number.isInteger(n) && n > 0) : [50, 100, 200, 500];
+    return Array.isArray(list) && list.length ? list.filter((n) => Number.isInteger(n) && n > 0) : [10, 50, 100, 200, 500];
   }
   function payTestBanner() {
     return paymentsTestMode() ? '<div class="pay-test" role="status">Test mode: no real money</div>' : '';
@@ -1169,9 +1169,9 @@
         <h3 class="match__title">${title}</h3>
         <div class="match__time">${icon('clock')}<span>Time : ${esc(fmtDateTime(t.match_time))}</span></div>
         <div class="stat-row">
-          <div class="stat stat--coin"><small>PRIZE POOL</small><strong><span class="coin">${icon('rupee')}</span>${Number(t.prize_pool || 0).toLocaleString('en-IN')}</strong></div>
-          <div class="stat stat--coin"><small>PER KILL</small><strong><span class="coin">${icon('rupee')}</span>${Number(t.per_kill || 0).toLocaleString('en-IN')}</strong></div>
-          <div class="stat stat--coin"><small>ENTRY FEE</small><strong><span class="coin">${icon('rupee')}</span>${Number(t.entry_fee || 0).toLocaleString('en-IN')}</strong></div>
+          <div class="stat stat--coin"><small>PRIZE POOL</small><strong><span class="coin">${icon('coin')}</span>${Number(t.prize_pool || 0).toLocaleString('en-IN')}</strong></div>
+          <div class="stat stat--coin"><small>PER KILL</small><strong><span class="coin">${icon('coin')}</span>${Number(t.per_kill || 0).toLocaleString('en-IN')}</strong></div>
+          <div class="stat stat--coin"><small>ENTRY FEE</small><strong><span class="coin">${icon('coin')}</span>${Number(t.entry_fee || 0).toLocaleString('en-IN')}</strong></div>
         </div>
         <div class="stat-row stat-row--meta">
           <div class="stat"><small>TYPE</small><strong>${esc(t.match_type || 'Solo')}</strong></div>
@@ -1221,7 +1221,7 @@
     const enough = hasBal && (free || bal >= fee);
     const short = fee - bal;
     return `<div class="join-sum">
-      ${joinBalanceRowHtml('<span class="join-sum__coin">' + icon('rupee') + '</span>Wallet balance', hasBal ? money(bal) : 'Unavailable', 'join-sum__row--balance')}
+      ${joinBalanceRowHtml('<span class="join-sum__coin">' + icon('coin') + '</span>Wallet balance', hasBal ? money(bal) : 'Unavailable', 'join-sum__row--balance')}
       ${joinBalanceRowHtml('Entry fee', free ? 'Free entry' : '− ' + money(fee), 'join-sum__row--fee')}
       ${joinBalanceRowHtml('Balance after joining', !hasBal ? 'Unavailable' : (free ? money(bal) : (enough ? money(bal - fee) : 'Not enough balance')), 'join-sum__row--after')}
       ${hasBal && !enough ? `<p class="join-sum__short">You need ${money(short)} more</p>` : ''}
@@ -1230,8 +1230,8 @@
 
   function joinMoneyActionHtml() {
     return depositsEnabled()
-      ? `<button class="btn btn--gold btn--full" data-action="add-money-from-join">${icon('plus')}Add money</button>`
-      : `<button class="btn btn--ghost btn--full" disabled>Add money coming soon</button>`;
+      ? `<button class="btn btn--gold btn--full" data-action="add-money-from-join">${icon('plus')}Add coins</button>`
+      : `<button class="btn btn--ghost btn--full" disabled>Coins coming soon</button>`;
   }
 
   function joinBlockReason(st) {
@@ -1256,7 +1256,7 @@
     const enough = hasBal && (fee <= 0 || bal >= fee);
     const block = joinBlockReason(st);
     const pending = !!st.pending;
-    let label = fee > 0 ? `Confirm and pay ${money(fee)}` : 'Confirm free entry';
+    let label = fee > 0 ? `Confirm and spend ${money(fee)}` : 'Confirm free entry';
     if (!hasBal) label = 'Balance unavailable';
     else if (pending) label = 'Joining…';
     else if (block) label = 'Joining closed';
@@ -1648,7 +1648,7 @@
       <div class="earn-hero">
         ${icon('gift')}
         <h2>Invite. Play. Earn.</h2>
-        <p>Share your code. When a friend signs up with it, both wallets get ₹10.</p>
+        <p>Share your code. When a friend signs up with it, both wallets get 10 coins.</p>
         <div class="code-box"><strong>${esc(code)}</strong><button class="btn btn--gold btn--sm" data-action="copy" data-copy="${esc(code)}">${icon('copy')}Copy</button></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px">
           <button class="btn btn--primary" data-action="share-referral">${icon('share')}Share code</button>
@@ -1660,7 +1660,7 @@
       <div class="steps">
         <div class="step"><span class="step__n">1</span><div><strong>Share your code</strong><p>Send your referral code to a friend who plays Free Fire or BGMI.</p></div></div>
         <div class="step"><span class="step__n">2</span><div><strong>They create an account</strong><p>Your friend enters the code on the sign-up screen.</p></div></div>
-        <div class="step"><span class="step__n">3</span><div><strong>Both wallets get ₹10</strong><p>The bonus is credited once per referred account, in a single transaction.</p></div></div>
+        <div class="step"><span class="step__n">3</span><div><strong>Both wallets get 10 coins</strong><p>The bonus is credited once per referred account, in a single transaction.</p></div></div>
       </div>
       <div style="height:12px"></div>
     </div>`;
@@ -2085,7 +2085,7 @@
     const methodLabel = {
       referral_bonus: 'Referral bonus', entry_fee: 'Match entry fee', match_winnings: 'Match winnings',
       match_cancelled_refund: 'Match cancelled refund', withdraw_refund: 'Withdrawal refund', upi: 'UPI deposit',
-      deposit: 'UPI top-up', test_seed: 'Wallet credit', ocr_screenshot: 'UPI deposit', bank_sms: 'UPI deposit',
+      deposit: 'Coin top-up', test_seed: 'Wallet credit', ocr_screenshot: 'UPI deposit', bank_sms: 'UPI deposit',
       manual_admin: 'Admin verified deposit', manual_adjustment: 'Admin wallet adjustment',
     };
     root.innerHTML = `<div class="view">
@@ -2095,11 +2095,11 @@
         <small>Available balance</small>
         <h2 class="num">${money(wallet.balance)}</h2>
         <div class="wallet-card__actions"${addOn ? '' : ' style="grid-template-columns:1fr"'}>
-          ${addOn ? `<button class="btn btn--gold" data-action="wallet-add">${icon('plus')}Add Money</button>` : ''}
+          ${addOn ? `<button class="btn btn--gold" data-action="wallet-add">${icon('plus')}Add coins</button>` : ''}
           <button class="btn btn--dark" data-action="wallet-withdraw">${icon('arrow-down')}Withdraw</button>
         </div>
       </div>
-      ${addOn ? '' : `<div class="soon-note" role="status">${icon('clock')}<div><strong>Add money is coming soon</strong><span>Online top-ups are being set up. Withdrawals and match winnings work as usual.</span></div></div>`}
+      ${addOn ? '' : `<div class="soon-note" role="status">${icon('clock')}<div><strong>Adding coins is coming soon</strong><span>Online top-ups are being set up. Withdrawals and match winnings work as usual.</span></div></div>`}
       <h2 class="section-title page-pad">Transactions</h2>
       ${txs.length ? `<div class="tx-list">${txs.map((t) => `<div class="tx ${t.type === 'debit' ? 'tx--debit' : ''}">
         <div class="tx__icon">${icon(t.method === 'manual_adjustment' ? 'wallet' : (t.type === 'debit' ? 'arrow-down' : 'plus'))}</div>
@@ -2117,7 +2117,7 @@
     if (!paymentsEnabled() || !paymentsAvailable()) {
       openSheet(`
         ${payTestBanner()}
-        <h2>Add money is coming soon</h2>
+        <h2>Adding coins is coming soon</h2>
         <p style="font-size:13px;color:var(--ink-2)">Online top-ups are being set up. You can still withdraw your winnings from the wallet.</p>
         <div class="sheet__actions"><button class="btn btn--ghost btn--full" data-close>Close</button></div>`, { center: true });
       return;
@@ -2126,9 +2126,9 @@
     if (!amounts.includes(paySelectedAmount)) paySelectedAmount = amounts[0];
     openSheet(`
       ${payTestBanner()}
-      <h2>Add Money</h2>
+      <h2>Add coins</h2>
       <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">Choose a top-up amount. You will confirm the payment on the secure payment page.</p>
-      <div class="pay-amounts">${amounts.map((a) => `<button class="btn ${a === paySelectedAmount ? 'btn--primary' : 'btn--ghost'} pay-amount" data-action="select-pay-amount" data-amt="${a}">₹${a}</button>`).join('')}</div>
+      <div class="pay-amounts">${amounts.map((a) => `<button class="btn ${a === paySelectedAmount ? 'btn--primary' : 'btn--ghost'} pay-amount" data-action="select-pay-amount" data-amt="${a}">${a} coins</button>`).join('')}</div>
       <div id="paySummaryBox">${paySummary(paySelectedAmount)}</div>
       <div class="sheet__actions">
         <button class="btn btn--primary btn--full" data-action="create-payment">Continue to payment</button>
@@ -2228,9 +2228,9 @@
     const bal = Number((S.wallet && S.wallet.balance) || 0);
     openSheet(`
       <h2>Withdraw</h2>
-      <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">Minimum withdrawal ₹50. The admin transfers to your UPI ID and marks the request paid.</p>
+      <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">Minimum withdrawal 50 coins. The admin transfers to your UPI ID and marks the request paid.</p>
       <div style="display:grid;gap:10px">
-        <div class="field"><label for="wdAmt">Amount (₹)</label><input class="input" id="wdAmt" type="number" min="50" inputmode="numeric" placeholder="Available: ${money(bal)}"></div>
+        <div class="field"><label for="wdAmt">Amount (coins)</label><input class="input" id="wdAmt" type="number" min="50" inputmode="numeric" placeholder="Available: ${money(bal)}"></div>
         <div class="field"><label for="wdUpi">UPI ID</label><input class="input" id="wdUpi" autocapitalize="off" placeholder="yourname@bank"></div>
         <button class="btn btn--primary btn--full" data-action="submit-withdraw">Request withdrawal</button>
         <button class="btn btn--ghost btn--full" data-close>Cancel</button>
@@ -2239,7 +2239,7 @@
 
   async function createWalletOrder() {
     const amt = Number(($('#addAmt') || {}).value || 0);
-    if (!amt || amt < 10) { toast('Enter an amount of at least ₹10.', 'error'); return; }
+    if (!amt || amt < 10) { toast('Enter an amount of at least 10 coins.', 'error'); return; }
     const btn = overlayRoot.querySelector('[data-action="create-order"]');
     if (btn) { btn.disabled = true; btn.textContent = 'Creating…'; }
     try {
@@ -2286,7 +2286,7 @@
   async function submitWithdraw() {
     const amount = Number(($('#wdAmt') || {}).value || 0);
     const upi = String(($('#wdUpi') || {}).value || '').trim();
-    if (!(amount >= 50)) { toast('Minimum withdrawal is ₹50.', 'error'); return; }
+    if (!(amount >= 50)) { toast('Minimum withdrawal is 50 coins.', 'error'); return; }
     if (!upi) { toast('Enter your UPI ID.', 'error'); return; }
     const btn = overlayRoot.querySelector('[data-action="submit-withdraw"]');
     if (btn) { btn.disabled = true; btn.textContent = 'Submitting…'; }
@@ -2466,7 +2466,7 @@
       return;
     }
     if (action === 'share-referral') {
-      const text = `Join REAL PLAY with my referral code ${user.referral_code || ''} and we both get ₹10 in our wallet.`;
+      const text = `Join REAL PLAY with my referral code ${user.referral_code || ''} and we both get 10 coins in our wallet.`;
       if (navigator.share) { try { await navigator.share({ title: 'REAL PLAY', text }); } catch {} }
       else { try { await navigator.clipboard.writeText(text); toast('Invite message copied.'); } catch { toast('Sharing is not available here.', 'error'); } }
       return;
