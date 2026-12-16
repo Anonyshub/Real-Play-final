@@ -1457,9 +1457,30 @@
     const short = fee - bal;
     return `<div class="join-sum">
       ${joinBalanceRowHtml('<span class="join-sum__coin">' + icon('coin') + '</span>Wallet balance', hasBal ? money(bal) : 'Unavailable', 'join-sum__row--balance')}
+      ${Number(st.teamSize || 1) > 1 ? joinBalanceRowHtml('Slots chosen', (st.picks || []).length ? (st.picks || []).map((n) => '#' + n).join(', ') : 'Select ' + st.teamSize + ' slots', 'join-sum__row--slots') : ''}
       ${joinBalanceRowHtml('Entry fee', free ? 'Free entry' : '− ' + money(fee), 'join-sum__row--fee')}
       ${joinBalanceRowHtml('Balance after joining', !hasBal ? 'Unavailable' : (free ? money(bal) : (enough ? money(bal - fee) : 'Not enough balance')), 'join-sum__row--after')}
       ${hasBal && !enough ? `<p class="join-sum__short">You need ${money(short)} more</p>` : ''}
+    </div>`;
+  }
+
+  function joinSlotsHtml(st) {
+    const slots = Array.isArray(st.slots) ? st.slots : [];
+    const team = Number(st.teamSize || 1);
+    if (!slots.length) return '<div class="join-slots-empty">Loading slots…</div>';
+    return `<div class="join-slots-head"><span>Slots · ${team === 1 ? 'Solo' : team === 2 ? 'Duo' : 'Squad'} (${team} per team)</span><button type="button" class="btn btn--mini" data-action="join-pick-free">Pick for me</button></div>
+      <div class="join-slots">${slots.map(function (s) {
+        const taken = !!s.taken;
+        const n = Number(s.slot);
+        const picked = (st.picks || []).indexOf(n) >= 0;
+        return `<button type="button" class="slot${taken ? ' is-taken' : ''}${picked ? ' is-picked' : ''}" ${taken ? 'disabled' : `data-action="join-pick-slot" data-slot="${n}"`} title="${esc(s.in_game_name || '')}"><b>${n}</b><small>${picked ? 'Selected' : (taken ? esc(s.in_game_name || 'Taken') : 'Free')}</small></button>`;
+      }).join('')}</div>`;
+  }
+
+  function joinNamesHtml(st) {
+    const team = Number(st.teamSize || 1);
+    return `<div class="field" style="margin-top:14px"><label for="joinIgn">${team === 1 ? 'In-game name' : `In-game names (${team} players)`}</label>
+      ${Array.from({ length: team }, (_, i) => `<input class="input join-ign" id="${i === 0 ? 'joinIgn' : 'joinIgn' + i}" data-join-ign="${i}" maxlength="24" autocomplete="off" placeholder="Slot ${(st.picks || [])[i] || i + 1} in-game name" value="${esc((st.names || [])[i] || '')}">`).join('')}
     </div>`;
   }
 
@@ -1495,7 +1516,12 @@
     if (!hasBal) label = 'Balance unavailable';
     else if (pending) label = 'Joining…';
     else if (block) label = 'Joining closed';
-    const disabled = !enough || !!block || pending;
+    const team = Number(st.teamSize || 1);
+    const picksOk = (st.picks || []).length === team;
+    const namesOk = Array.from({ length: team }, (_, i) => String((st.names || [])[i] || '').trim().length >= 3).every(Boolean);
+    const disabled = !enough || !!block || pending || !picksOk || !namesOk;
+    if (picksOk && !namesOk) label = `Enter ${team} in-game name${team > 1 ? 's' : ''}`;
+    else if (!picksOk) label = `Select ${team} slot${team > 1 ? 's' : ''}`;
     return `${st.note ? `<div class="join-note">${icon('alert')}<span>${esc(st.note)}</span></div>` : ''}
       <button class="btn btn--primary btn--full" data-action="confirm-join" data-id="${esc(st.id)}" ${disabled ? 'disabled' : ''}>${esc(label)}</button>
       ${!enough && !block ? joinMoneyActionHtml() : ''}
@@ -1505,9 +1531,41 @@
   function paintJoinSheet() {
     if (!joinState) return;
     const sum = document.getElementById('joinSummary');
+    const slots = document.getElementById('joinSlots');
+    const names = document.getElementById('joinNames');
     const actions = document.getElementById('joinActions');
     if (sum) sum.innerHTML = joinSummaryHtml(joinState);
+    if (slots) slots.innerHTML = joinSlotsHtml(joinState);
+    if (names) names.innerHTML = joinNamesHtml(joinState);
     if (actions) actions.innerHTML = joinActionsHtml(joinState);
+  }
+
+  function paintJoinActions() {
+    if (!joinState) return;
+    const actions = document.getElementById('joinActions');
+    if (actions) actions.innerHTML = joinActionsHtml(joinState);
+  }
+
+  function pickJoinSlot(n) {
+    const st = joinState;
+    if (!st || st.loading || st.pending || st.joined) return;
+    const team = Number(st.teamSize || 1);
+    const picked = st.picks || [];
+    const idx = picked.indexOf(n);
+    if (idx >= 0) picked.splice(idx, 1);
+    else if (picked.length < team) picked.push(n);
+    else { toast(`Unselect a slot first — you can pick ${team}.`, 'error'); return; }
+    paintJoinSheet();
+  }
+
+  function pickFreeSlots() {
+    const st = joinState;
+    if (!st || st.loading || st.pending || st.joined) return;
+    const team = Number(st.teamSize || 1);
+    const free = (st.slots || []).filter((s) => !s.taken).map((s) => Number(s.slot));
+    if (free.length < team) { toast('Not enough free slots for your team.', 'error'); return; }
+    st.picks = free.slice(0, team);
+    paintJoinSheet();
   }
 
   function paintWalletBalance(bal) {
@@ -1518,11 +1576,16 @@
   async function openJoinSheet(id) {
     const g = gState && gState.pages[gState.tab] && gState.pages[gState.tab].items.find((x) => String(x.id) === String(id));
     if (!g) return;
+    const team = Number(g.team_size || 1);
     joinState = {
       id: g.id,
       match: { ...g, status: g.status, slots_total: g.slots_total, slots_joined: g.slots_joined, entry_fee: g.entry_fee },
+      teamSize: team,
       fee: Number(g.entry_fee || 0),
       balance: null,
+      slots: [],
+      picks: [],
+      names: [],
       loading: true,
       pending: false,
       joined: false,
@@ -1536,7 +1599,8 @@
         <div class="join-head__meta">${esc(fmtDateTime(g.match_time))} · ${esc(g.match_type || 'Solo')} · ${esc(g.map || 'TBA')}</div>
       </div>
       <div id="joinSummary">${joinSummaryHtml(joinState)}</div>
-      <div class="field" style="margin-top:14px"><label for="joinIgn">In-game name</label><input class="input" id="joinIgn" maxlength="24" autocomplete="off" placeholder="Exact name you use in the lobby"></div>
+      <div id="joinSlots" style="margin-top:14px">${joinSlotsHtml(joinState)}</div>
+      <div id="joinNames">${joinNamesHtml(joinState)}</div>
       <div id="joinActions" class="sheet__actions">${joinActionsHtml(joinState)}</div>`);
     await refreshJoinNumbers(joinState, true);
   }
@@ -1547,16 +1611,22 @@
     if (!st || st !== joinState) return;
     if (firstLoad) { st.loading = true; paintJoinSheet(); }
     try {
-      const [wallet, fresh, settings] = await Promise.all([
+      const [wallet, fresh, settings, slotData] = await Promise.all([
         getWallet(true),
         request(`/api/tournaments/${encodeURIComponent(st.id)}`).catch(() => null),
         getSettings(false).catch(() => null),
+        request(`/api/tournaments/${encodeURIComponent(st.id)}/slots`).catch(() => null),
       ]);
       if (joinState !== st) return;
       if (settings) S.settings = settings;
       if (wallet) st.balance = Number(wallet.balance || 0);
       if (fresh && fresh.id) Object.assign(st.match, fresh);
-      st.fee = Number(st.match.entry_fee || 0);
+      if (slotData && Array.isArray(slotData.slots)) {
+        st.slots = slotData.slots;
+        st.teamSize = Number(slotData.team_size || st.teamSize || 1);
+        st.picks = (st.picks || []).filter((n) => st.slots.some((s) => Number(s.slot) === n && !s.taken));
+      }
+      st.fee = Number(st.match.entry_fee || 0) * Number(st.teamSize || 1);
       st.loading = false;
       paintJoinSheet();
     } catch (e) {
@@ -1584,19 +1654,28 @@
     st.pending = false;
     if (code === 'ALREADY_JOINED') st.blockedReason = 'You have already joined this match.';
     try {
-      const [wallet, fresh] = await Promise.all([
+      const [wallet, fresh, slotData] = await Promise.all([
         getWallet(true).catch(() => null),
         request(`/api/tournaments/${encodeURIComponent(st.id)}`).catch(() => null),
+        request(`/api/tournaments/${encodeURIComponent(st.id)}/slots`).catch(() => null),
       ]);
       if (joinState !== st) return;
       if (wallet) st.balance = Number(wallet.balance || 0);
       if (fresh && fresh.id) Object.assign(st.match, fresh);
-      st.fee = Number(st.match.entry_fee || 0);
+      let lost = [];
+      if (slotData && Array.isArray(slotData.slots)) {
+        st.slots = slotData.slots;
+        lost = (st.picks || []).filter((n) => st.slots.some((s) => Number(s.slot) === n && s.taken));
+        st.picks = (st.picks || []).filter((n) => !lost.includes(n));
+      }
+      st.fee = Number(st.match.entry_fee || 0) * Number(st.teamSize || 1);
+      const slotReason = code === 'SLOT_TAKEN' && lost.length
+        ? `Slots ${lost.map((n) => '#' + n).join(', ')} were just taken. Pick again.` : '';
       const changes = [];
       if (Number(st.balance) !== before.balance) changes.push(`Wallet balance is now ${money(st.balance)}.`);
       if (Number(st.fee) !== before.fee) changes.push(`Entry fee is now ${money(st.fee)}.`);
       if (!wasFull && joinBlockReason(st)) changes.push(joinBlockReason(st));
-      const reason = joinRaceNote(st, err);
+      const reason = slotReason || joinRaceNote(st, err);
       const short = Number(st.fee) - Number(st.balance);
       const extra = (!code || code === 'INSUFFICIENT') && short > 0 ? ` You need ${money(short)} more.` : '';
       st.note = [reason, extra, changes.join(' ')].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
@@ -1609,17 +1688,29 @@
   async function confirmJoin(id) {
     const st = joinState;
     if (!st || String(st.id) !== String(id) || st.loading || st.pending || st.joined) return;
-    const ign = String((($('#joinIgn') || {}).value) || '').trim();
-    if (ign.length < 3) { toast('Enter your in-game name (at least 3 characters).', 'error'); return; }
+    const team = Number(st.teamSize || 1);
+    const names = Array.from(document.querySelectorAll('[data-join-ign]')).map((el) => String(el.value || '').trim());
+    if ((st.picks || []).length !== team) { toast(`Select exactly ${team} slot${team > 1 ? 's' : ''}.`, 'error'); return; }
+    if (names.length < team || names.slice(0, team).some((n) => n.length < 3)) {
+      toast(`Enter an in-game name for all ${team} player${team > 1 ? 's' : ''} (at least 3 characters).`, 'error'); return;
+    }
+    st.names = names;
     const fee = Number(st.fee || 0);
     const bal = Number(st.balance || 0);
     if (fee > 0 && bal < fee) { toast('Your balance is too low for this entry fee.', 'error'); return; }
     const block = joinBlockReason(st);
     if (block) { toast(block, 'error'); return; }
     st.pending = true;
-    paintJoinSheet();
+    paintJoinActions();
     try {
-      const r = await request(`/api/tournaments/${encodeURIComponent(id)}/join`, { method: 'POST', body: { game_id: ign } });
+      const r = await request(`/api/tournaments/${encodeURIComponent(id)}/join`, {
+        method: 'POST',
+        body: {
+          game_id: names[0],
+          team_size: team,
+          slots: st.picks.map((slot, i) => ({ slot, inGameName: names[i] })),
+        },
+      });
       await applyJoinSuccess(st, r);
     } catch (e) {
       await handleJoinRejected(st, e);
@@ -2778,6 +2869,8 @@
     if (action === 'view-joinings') { await openJoiningsSheet(el.dataset.id); return; }
     if (action === 'open-join') { await openJoinSheet(el.dataset.id); return; }
     if (action === 'confirm-join') { await confirmJoin(el.dataset.id); return; }
+    if (action === 'join-pick-slot') { pickJoinSlot(Number(el.dataset.slot)); return; }
+    if (action === 'join-pick-free') { pickFreeSlots(); return; }
     if (action === 'view-joined-match') {
       const id = el.dataset.id;
       closeSheet();
@@ -2848,6 +2941,14 @@
   });
 
   document.addEventListener('input', (e) => {
+    const ign = e.target.closest('[data-join-ign]');
+    if (ign && joinState) {
+      const i = Number(ign.dataset.joinIgn || 0);
+      joinState.names = joinState.names || [];
+      joinState.names[i] = ign.value;
+      paintJoinActions();
+      return;
+    }
     const box = e.target.closest('.otp-box');
     if (!box) return;
     const row = box.closest('.otp-row');

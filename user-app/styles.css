@@ -367,6 +367,16 @@ textarea.input { min-height: 92px; padding: var(--s3); resize: vertical; }
 .join-sum__row--after { background: #EDF3FA; }
 .join-sum__row--after b { font-size: var(--fs-16); }
 .join-sum__short { margin: 0; padding: 0 14px 12px; color: #B42318; font-size: var(--fs-12); font-weight: 600; background: #EDF3FA; }
+.join-slots-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: var(--fs-13); font-weight: 600; color: var(--ink-2); margin-bottom: 8px; }
+.join-slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.join-slots .slot { min-width: 0; padding: 7px 2px; border: 1px solid var(--line); border-radius: var(--r-sm); background: #F7FAFD; color: var(--ink); display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.join-slots .slot b { font-size: var(--fs-14); font-variant-numeric: tabular-nums; }
+.join-slots .slot small { font-size: 10px; color: var(--ink-3); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.join-slots .slot.is-picked { border-color: var(--primary, #16A34A); background: #E9F8EF; color: #0E7A39; }
+.join-slots .slot.is-taken { background: #ECEFF2; color: #9AA4B2; border-color: #E2E7ED; cursor: not-allowed; }
+.join-slots .slot.is-taken small { color: #9AA4B2; }
+.join-slots-empty { padding: 14px; text-align: center; color: var(--ink-3); font-size: var(--fs-12); }
+.join-ign + .join-ign { margin-top: 8px; }
 .join-note { display: flex; gap: 8px; align-items: flex-start; background: #FFF4E5; border: 1px solid #F3D19B; color: #7A4A05; border-radius: var(--r-sm); padding: 10px 12px; font-size: var(--fs-12); line-height: 1.4; }
 .join-note .icon { width: 16px; height: 16px; margin-top: 1px; flex: none; }
 .join-success { text-align: center; padding: var(--s2) 0 var(--s1); }

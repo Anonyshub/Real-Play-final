@@ -526,7 +526,8 @@
     <div class="form-grid">
       <div class="form-group span-2"><label for="fTitle">Match title</label><input id="fTitle" class="input" maxlength="80" placeholder="BR Full Map — Night Scrim"></div>
       <div class="form-group"><label for="fGame">Game</label><select id="fGame" class="input"></select><p class="form-hint" id="fGameHint"></p></div>
-      <div class="form-group"><label for="fType">Format</label><select id="fType" class="input"><option>Solo</option><option>Duo</option><option>Squad</option><option>1v1</option><option>2v2</option></select></div>
+      <div class="form-group"><label for="fType">Format</label><select id="fType" class="input" onchange="syncTeamFormat()"><option>Solo</option><option>Duo</option><option>Squad</option><option>1v1</option><option>2v2</option></select></div>
+      <div class="form-group"><label for="fTeamSize">Team size</label><select id="fTeamSize" class="input" onchange="syncTeamFormat()"><option value="1">1 · Solo</option><option value="2">2 · Duo</option><option value="4">4 · Squad</option></select><p class="form-hint">Total slots must be a multiple of team size. Existing matches keep their format.</p></div>
       <div class="form-group"><label for="fEntry">Entry fee (₹)</label><input id="fEntry" type="number" min="0" class="input" value="30"></div>
       <div class="form-group"><label for="fPrize">Prize pool (₹)</label><input id="fPrize" type="number" min="0" class="input" value="2500"></div>
       <div class="form-group"><label for="fKill">Per kill (₹)</label><input id="fKill" type="number" min="0" class="input" value="20"></div>
@@ -1241,6 +1242,7 @@ function editTour(id) {
   document.getElementById('fPrize').value = t.prize_pool || 0;
   document.getElementById('fKill').value = t.per_kill || 0;
   document.getElementById('fType').value = t.match_type || 'Squad';
+  document.getElementById('fTeamSize').value = String(t.team_size || 1);
   document.getElementById('fMap').value = t.map || 'Bermuda';
   document.getElementById('fSlots').value = t.slots_total || 0;
   document.getElementById('fMin').value = Number(t.min_players || 0);
@@ -1260,6 +1262,16 @@ function editTour(id) {
   fillGameSelect(t.game_id);
   rpOpenModal('tourModal');
 }
+function syncTeamFormat() {
+  const fmt = (document.getElementById('fType') || {}).value;
+  const size = (document.getElementById('fTeamSize') || {}).value;
+  const byFormat = { Solo: '1', Duo: '2', Squad: '4' };
+  if (byFormat[fmt] && byFormat[fmt] !== size) document.getElementById('fTeamSize').value = byFormat[fmt];
+  else if (!byFormat[fmt] && size) {
+    const bySize = { '1': 'Solo', '2': 'Duo', '4': 'Squad' };
+    document.getElementById('fType').value = bySize[size] || fmt;
+  }
+}
 function toggleMatchRules() {
   const useDefault = !!(document.getElementById('fUseDefaultRules') || {}).checked;
   const box = document.getElementById('fRules');
@@ -1276,6 +1288,7 @@ async function saveTournament() {
     prize_pool: +document.getElementById('fPrize').value,
     per_kill: +document.getElementById('fKill').value,
     match_type: document.getElementById('fType').value,
+    team_size: +document.getElementById('fTeamSize').value,
     map: document.getElementById('fMap').value,
     slots_total: +document.getElementById('fSlots').value,
     min_players: +document.getElementById('fMin').value,
