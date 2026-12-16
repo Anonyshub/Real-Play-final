@@ -49,6 +49,16 @@ app.use(cors());
 app.use('/api/payments/webhook', express.raw({ type: '*/*', limit: '1mb' }));
 app.use(express.json({ limit: '1mb' }));
 
+// Balances, payments and live match state must never be served from a stale
+// browser/WebView cache — a resumed payment reads the authoritative status.
+app.use((req, res, next) => {
+  if (/^\/api\/(my\/|payments|admin\/payments|admin\/pending-orders|tournaments\/[^/]+\/(joined|slots)|server-time)/.test(req.path)) {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.set('Pragma', 'no-cache');
+  }
+  next();
+});
+
 // Request log: method, path, status, duration and a short UA only.
 app.use((req, res, next) => {
   const start = process.hrtime.bigint();
@@ -436,7 +446,10 @@ async function settingsPayload() {
 }
 
 // -------------------------------------------------------------------- health
-app.get('/api/ping', (req, res) => res.json({ ok: true, ping: true, time: new Date().toISOString() }));
+app.get('/api/ping', (req, res) => {
+  sweepPendingPayments().catch(() => {}); // throttled, never blocks readiness
+  res.json({ ok: true, ping: true, time: new Date().toISOString() });
+});
 app.get('/api/health', (req, res) => res.json({ ok: true, backend: repo.backendName, manualDeposits: MANUAL_DEPOSITS, time: new Date().toISOString() }));
 
 // Public server clock used only to offset countdown timers; no user data.
@@ -1098,6 +1111,35 @@ async function settlePayment(orderId, providerStatus, source) {
   return { status: 'credited', already: r.already, amount: r.amount, balance: r.balance };
 }
 
+// The webhook is not the only settlement path. Pending orders are also checked
+// server-to-server on app open and by a throttled sweep, always through the same
+// idempotent settlePayment() transaction. Nothing here throws to the caller.
+let lastPaymentSweep = 0;
+const PAYMENT_SWEEP_MS = 30 * 1000;
+async function sweepPendingPayments(userId = null, force = false) {
+  const now = Date.now();
+  // Only the global ping sweep is throttled. A per-user check on app open is
+  // cheap and must always run so a missed webhook settles promptly.
+  if (!userId && !force && now - lastPaymentSweep < PAYMENT_SWEEP_MS) return { skipped: true, checked: 0 };
+  if (!userId) lastPaymentSweep = now;
+  const cfg = payments.providerConfig();
+  if (!cfg.available || !process.env.TRANZUPI_STATUS_PATH) return { checked: 0, reason: 'unavailable' };
+  let orders = [];
+  try { orders = await repo.pendingPaymentOrders(userId); } catch (_) { return { checked: 0 }; }
+  const out = { checked: 0, credited: 0, failed: 0 };
+  for (const o of orders) {
+    try {
+      const confirmed = await statusFromProvider(o.order_id, cfg);
+      if (!confirmed) continue;
+      out.checked++;
+      const r = await settlePayment(o.order_id, confirmed, 'sweep');
+      if (r.status === 'credited') out.credited++;
+      else if (r.status === 'failed') out.failed++;
+    } catch (_) { /* one bad order must not stop the sweep */ }
+  }
+  return out;
+}
+
 app.get('/api/payments/config', h(async (req, res) => {
   res.json(payments.publicConfig());
 }));
@@ -1260,6 +1302,9 @@ app.post('/api/admin/payments/:id/reconcile', adminAuth, requirePerm('manageWith
 
 // -------------------------------------------------------------------- wallet
 app.get('/api/my/wallet', auth, h(async (req, res) => {
+  // Lazy reconciliation on app open: settle any of this user's pending orders
+  // that the webhook missed, without delaying the balance response.
+  sweepPendingPayments(req.user.id).catch(() => {});
   res.json(await repo.getWallet(req.user.id));
 }));
 
@@ -1424,6 +1469,14 @@ app.get('/api/admin/bank-sms', adminAuth, requirePerm('manageWithdrawals'), h(as
 
 app.get('/api/admin/pending-orders', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
   res.json(await repo.pendingOrders());
+}));
+
+app.post('/api/admin/payments/recheck-pending', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
+  const cfg = payments.providerConfig();
+  if (!cfg.available) return paymentsOffline(res);
+  const result = await sweepPendingPayments(null, true);
+  await repo.audit(req.admin.username, 'recheck_pending_payments', 'payments', null, result);
+  res.json({ success: true, ...result });
 }));
 
 app.post('/api/admin/verify-order-manual/:id', requireManualDeposits, adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {

@@ -37,6 +37,10 @@
   let payActiveOrder = null;
   let payBusy = false;
   let payLastCheck = 0;
+  let payPollTimer = null;
+  let payPollDelay = 1500;
+  let payPollUntil = 0;
+  const PAY_POLL_WINDOW_MS = 3 * 60 * 1000;
   let matchDetail = null;
   let matchDetailJoined = false;
   let matchDetailOffset = 0;
@@ -2551,30 +2555,66 @@
     try { return String(url).split('/').pop().split('?')[0]; } catch (_) { return ''; }
   }
 
-  function showPaymentPending(r) {
+  function showPaymentPending(r, resuming = false) {
     payActiveOrder = r;
     try { localStorage.setItem('rp_pay_order', JSON.stringify(r)); } catch (_) { /* ignore */ }
     payBusy = false;
     payLastCheck = Date.now();
     openSheet(`
       ${payTestBanner()}
-      <h2>Payment opened</h2>
-      <p style="font-size:13px;color:var(--ink-2)">Complete the payment on the page that opened. Come back here and check the status; we also check automatically.</p>
+      <h2>Processing payment, do not close</h2>
+      <p style="font-size:13px;color:var(--ink-2)">${resuming
+        ? 'We are checking your payment in the background. Keep this app open — your coins are added automatically.'
+        : 'Complete the payment on the page that opened. We check the status automatically every few seconds, even if you switch apps.'}</p>
       <div class="pay-summary">
         <div><span>Order</span><b class="mono">${esc(String(r.order_id || '').slice(-10))}</b></div>
         <div><span>Amount</span><b class="num">${money(r.amount)}</b></div>
-        <div><span>Status</span><b>Pending confirmation</b></div>
+        <div><span>Status</span><b id="payPollStatus">Pending confirmation</b></div>
       </div>
       <div class="sheet__actions">
         <button class="btn btn--primary btn--full" data-action="open-payment-page">Open payment page again</button>
-        <button class="btn btn--ghost btn--full" data-action="check-payment">Check status</button>
+        <button class="btn btn--ghost btn--full" data-action="check-payment">Check status now</button>
         <button class="btn btn--ghost btn--full" data-action="cancel-payment">Cancel payment</button>
         <button class="btn btn--ghost btn--full" data-close>Back to wallet</button>
       </div>`);
+    startPaymentPolling();
+  }
+
+  // Resume with backoff: 1.5s, then growing to at most 5s, for up to 3 minutes.
+  // One pending order is never replaced by a second order during this window.
+  function startPaymentPolling() {
+    stopPaymentPolling();
+    payPollDelay = 1500;
+    payPollUntil = Date.now() + PAY_POLL_WINDOW_MS;
+    scheduleNextPoll();
+  }
+  function scheduleNextPoll() {
+    if (payPollTimer) { clearTimeout(payPollTimer); payPollTimer = null; }
+    if (!payActiveOrder || Date.now() >= payPollUntil) return;
+    payPollTimer = setTimeout(async () => {
+      payPollTimer = null;
+      if (!payActiveOrder) return;
+      await checkPaymentStatus({ silent: true, fromPoll: true });
+      scheduleNextPoll();
+    }, payPollDelay);
+    payPollDelay = Math.min(5000, Math.round(payPollDelay * 1.5));
+  }
+  function stopPaymentPolling() {
+    if (payPollTimer) { clearTimeout(payPollTimer); payPollTimer = null; }
+  }
+  function notePaymentStatus(text) {
+    const el = document.getElementById('payPollStatus');
+    if (el) el.textContent = text;
   }
 
   async function createPaymentOrder() {
     if (payBusy) return;
+    // One pending order is reused across resumes and retries — no second order.
+    if (payActiveOrder && payActiveOrder.order_id) {
+      if (payActiveOrder.payment_url) openPaymentPage(payActiveOrder.payment_url);
+      else showPaymentPending(payActiveOrder, true);
+      return;
+    }
     if (!Number.isInteger(paySelectedAmount) || paySelectedAmount < paymentMin() || paySelectedAmount > paymentMax()) {
       toast('Choose an amount between ' + paymentMin() + ' and ' + paymentMax() + ' coins.', 'error');
       return;
@@ -2596,8 +2636,8 @@
     }
   }
 
-  async function checkPaymentStatus({ silent = false, force = false } = {}) {
-    if (!payActiveOrder || payBusy || (!force && Date.now() - payLastCheck < 3000)) return;
+  async function checkPaymentStatus({ silent = false, force = false, fromPoll = false } = {}) {
+    if (!payActiveOrder || (payBusy && !fromPoll) || (!force && !fromPoll && Date.now() - payLastCheck < 3000)) return;
     const orderId = payActiveOrder.order_id;
     payBusy = true;
     payLastCheck = Date.now();
@@ -2606,38 +2646,41 @@
     try {
       const r = await request('/api/payments/' + encodeURIComponent(orderId) + '/check', { method: 'POST', body: {} });
       if (r.status === 'credited') {
+        stopPaymentPolling();
         payActiveOrder = null;
         localStorage.removeItem('rp_pay_order');
         S.wallet = null; cacheDel('wallet');
         closeSheet();
         toast('Payment received. Your wallet has been credited.', 'success');
         await getWallet(true);
+        paintWalletBalance(Number((S.wallet && S.wallet.balance) || 0));
         await route();
-      } else if (r.status === 'cancelled') {
+      } else if (r.status === 'cancelled' || r.status === 'failed') {
+        stopPaymentPolling();
         payActiveOrder = null;
         localStorage.removeItem('rp_pay_order');
         closeSheet();
-        if (!silent) toast('This payment was cancelled. No coins were added.');
-      } else if (!silent) {
-        const messages = {
-          pending: 'Payment is still being confirmed. Check again in a moment.',
-          flagged: 'Your payment is under review. No coins were added yet.',
-          failed: 'This payment was not completed. No coins were added.',
-          cancelled: 'This payment was cancelled. No coins were added.',
-        };
-        toast(messages[r.status] || 'We could not confirm this payment yet.', r.status === 'failed' ? 'error' : 'info');
+        if (!silent) toast('This payment was not completed. No coins were added.', 'error');
+      } else if (r.status === 'flagged') {
+        notePaymentStatus('Under review');
+        if (!silent) toast('Your payment is under review. No coins were added yet.', 'info');
+      } else {
+        notePaymentStatus('Still confirming…');
+        if (!silent) toast('Payment is still being confirmed. We will keep checking.', 'info');
       }
     } catch (_) {
-      if (!silent) toast('We could not check the payment right now. Try again shortly.', 'error');
+      notePaymentStatus('Retrying…');
+      if (!silent) toast('We could not check the payment right now. Retrying shortly.', 'error');
     } finally {
       payBusy = false;
-      if (btn && !silent) { btn.disabled = false; btn.textContent = 'Check status'; }
+      if (btn && !silent) { btn.disabled = false; btn.textContent = 'Check status now'; }
     }
   }
 
   async function cancelPayment() {
     if (!payActiveOrder || payBusy) return;
     if (!(await confirmSheet('Cancel this payment? No coins will be added. If you already paid, contact support.', 'Cancel payment', 'Cancel payment'))) return;
+    stopPaymentPolling();
     payBusy = true;
     try {
       await request('/api/payments/' + encodeURIComponent(payActiveOrder.order_id) + '/cancel', { method: 'POST', body: {} });
@@ -2996,10 +3039,18 @@
       try { if (localStorage.getItem('rp_pay_order')) restorePendingPayment(); } catch (_) { /* ignore */ }
       return;
     }
+    // Do not reload the page on resume — keep the current screen state and
+    // simply check the one pending order again.
     checkPaymentStatus({ silent: true, force: true });
   };
   document.addEventListener('visibilitychange', maybeRecheckPayment);
   window.addEventListener('focus', maybeRecheckPayment);
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) maybeRecheckPayment();
+  });
+  // Native resume hook. The current WebView does not reload on resume, so no
+  // APK change is needed; older shells may call this to trigger a re-check.
+  window.RPPaymentResume = function () { maybeRecheckPayment(); };
 
   function restorePendingPayment() {
     if (user && (user.must_change_password || (user.must_add_email && !user.allow_email_skip))) return;
@@ -3008,8 +3059,8 @@
       if (!raw) return;
       const order = JSON.parse(raw);
       if (!order || !order.order_id) return;
-      showPaymentPending(order);
-      checkPaymentStatus({ silent: true });
+      // Reuse the stored order id. Never create a second order for it.
+      showPaymentPending(order, true);
     } catch (_) { /* ignore malformed saved state */ }
   }
 

@@ -416,7 +416,7 @@
 
       <!-- PAYMENTS -->
       <div id="tab-payments" style="display:none">
-        <div class="section-head"><div><h3>Payments</h3><p>UPI top-up orders and verification state. Provider credentials and webhook secrets are never shown here.</p></div><button onclick="loadPayments()" class="btn btn-ghost">Reload</button></div>
+        <div class="section-head"><div><h3>Payments</h3><p>UPI top-up orders and verification state. Provider credentials and webhook secrets are never shown here.</p></div><div class="btn-group"><button onclick="recheckPendingPayments()" class="btn btn-ghost" id="payRecheckBtn">Recheck pending</button><button onclick="loadPayments()" class="btn btn-ghost">Reload</button></div></div>
         <div class="card stack" style="margin-bottom:10px">
           <div class="row" style="gap:8px;flex-wrap:wrap">
             <input id="paySearch" class="input" style="max-width:220px" placeholder="Starts with username, mobile or email" oninput="paySearchDebounced()">
@@ -1894,6 +1894,19 @@ function renderPayments() {
     '<button class="btn btn-ghost btn-sm" onclick="paymentPageGo(1)"' + (current >= pages ? ' disabled' : '') + '>Next</button></div></div>';
   const sum = document.getElementById('paySummary');
   if (sum) sum.textContent = total + ' matching orders';
+}
+async function recheckPendingPayments() {
+  const btn = document.getElementById('payRecheckBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Checking…'; }
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/payments/recheck-pending', { method: 'POST', body: '{}' });
+    toast('Checked ' + (r.checked || 0) + ' pending orders · ' + (r.credited || 0) + ' credited.', 'success');
+    await loadPayments();
+  } catch (e) {
+    toast('Recheck failed: ' + e.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Recheck pending'; }
+  }
 }
 async function openPaymentDetail(id) {
   document.getElementById('paymentBody').innerHTML = '<div class="empty-cell">Loading…</div>';

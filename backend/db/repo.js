@@ -1717,6 +1717,21 @@ class Repo {
     return { loggedOnly: true, amount: Number(amount) };
   }
 
+  async pendingPaymentOrders(userId = null) {
+    const where = [{ field: 'status', op: '==', value: 'pending' }];
+    if (userId) where.push({ field: 'userId', op: '==', value: String(userId) });
+    const rows = await this.db.query(COLL.payments, {
+      where, orderBy: [{ field: 'createdAt', dir: 'desc' }], limit: 50,
+    });
+    return rows.map((p) => ({
+      order_id: p.id,
+      user_id: p.userId,
+      amount: Number(p.amount || 0),
+      status: p.status,
+      created_at: fmtDate(p.createdAt),
+    }));
+  }
+
   async pendingOrders() {
     const rows = await this.db.query(COLL.walletTx, {
       where: [{ field: 'status', op: '==', value: 'pending' }],
