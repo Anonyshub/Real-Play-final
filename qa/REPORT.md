@@ -32,6 +32,11 @@
   increments joinedCount by team; unique IGN; one team per user; SLOT_TAKEN
   refreshes the grid and charges nothing. Refund frees slots and credits payer.
   Verified by `test/team-joins.js` (9) and `qa/test_duo_join.py` (10).
+- FAIL -> FIXED (6): the Add coins screen gave no warning that credit can lag.
+  Cause: only a short "choose an amount" line existed. Fix: a bold amber notice
+  on both the top-up and processing screens — "Coins may take some time to appear
+  after payment. Do not panic and do not press back — we add them automatically."
+  Verified by `test/payment-resilience.js` and `qa/test_topup_notice.py`.
 - FAIL -> FIXED (5, Feature B): coins could be credited late and resume broke the
   flow; cached wallet and webhook-only settlement. Fix: no-store on balance/
   payment endpoints; every status check asks the provider server-to-server and

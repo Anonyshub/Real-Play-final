@@ -147,6 +147,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       assert.ok(u.includes("localStorage.setItem('rp_pay_order'"), 'order persisted');
       assert.ok(u.includes("localStorage.getItem('rp_pay_order')"), 'order restored');
       assert.ok(u.includes('Processing payment, do not close'), 'persistent processing message');
+      assert.ok(u.includes('Coins may take some time to appear') && u.includes('do not press back'), 'top-up screen warning');
+      assert.ok(fs.readFileSync(path.resolve(__dirname, '..', 'user-app', 'styles.css'), 'utf8').includes('.pay-notice'), 'bold notice style');
       assert.ok(u.includes('visibilitychange') && u.includes('pageshow') && u.includes('focus'), 'all resume events');
       assert.ok(u.includes('RPPaymentResume'), 'native resume hook');
       assert.ok(u.includes('payPollDelay') && u.includes('payPollUntil'), 'backoff state');

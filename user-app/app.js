@@ -224,6 +224,9 @@
   function payTestBanner() {
     return paymentsTestMode() ? '<div class="pay-test" role="status">Test mode: no real money</div>' : '';
   }
+  function payWaitNotice() {
+    return `<div class="pay-notice" role="status">${icon('alert')}<span><b>Coins may take some time to appear after payment.</b> Do not panic and do not press back — we add them to your wallet automatically. Keep this app open.</span></div>`;
+  }
   function paySummary(amount) {
     const bal = Number((S.wallet && S.wallet.balance) || (user && user.wallet_balance) || 0);
     const fee = Number((S.settings && S.settings.features && S.settings.features.paymentFee) || 0);
@@ -2504,6 +2507,7 @@
       ${payTestBanner()}
       <h2>Add coins</h2>
       <p style="font-size:12px;color:var(--ink-3);margin-bottom:10px">Choose a top-up amount. You will confirm the payment on the secure payment page.</p>
+      ${payWaitNotice()}
       <div class="pay-amounts">${amounts.map((a) => `<button class="btn ${a === paySelectedAmount ? 'btn--primary' : 'btn--ghost'} pay-amount" data-action="select-pay-amount" data-amt="${a}">${a} coins</button>`).join('')}</div>
       <div class="field"><label for="payCustom">Other amount (${paymentMin()}–${paymentMax()} coins)</label><input class="input" id="payCustom" type="number" min="${paymentMin()}" max="${paymentMax()}" step="1" inputmode="numeric" placeholder="Enter coin amount"></div>
       <button class="btn btn--ghost btn--full" data-action="apply-custom-amount">Use this amount</button>
@@ -2563,6 +2567,7 @@
     openSheet(`
       ${payTestBanner()}
       <h2>Processing payment, do not close</h2>
+      ${payWaitNotice()}
       <p style="font-size:13px;color:var(--ink-2)">${resuming
         ? 'We are checking your payment in the background. Keep this app open — your coins are added automatically.'
         : 'Complete the payment on the page that opened. We check the status automatically every few seconds, even if you switch apps.'}</p>

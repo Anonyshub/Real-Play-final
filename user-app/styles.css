@@ -439,6 +439,15 @@ textarea.input { min-height: 92px; padding: var(--s3); resize: vertical; }
   background: rgba(245,185,61,.1); color: #F2D79A;
   font-size: 12px; font-weight: 600;
 }
+.pay-notice {
+  display: flex; align-items: flex-start; gap: 9px;
+  margin: 0 0 12px; padding: 12px;
+  border: 1px solid rgba(245,185,61,.6); border-radius: 10px;
+  background: rgba(245,185,61,.16); color: #FFE6AE;
+  font-size: 13px; font-weight: 700; line-height: 1.45;
+}
+.pay-notice .icon { width: 17px; height: 17px; flex: none; margin-top: 1px; }
+.pay-notice b { font-weight: 800; color: #FFF6DC; }
 .pay-amounts { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin: 4px 0 12px; }
 .pay-amount { width: 100%; min-height: 46px; }
 .pay-summary {

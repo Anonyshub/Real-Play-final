@@ -10,7 +10,11 @@ Object.assign(process.env, { JWT_SECRET: qaJwtSecret });
 process.env.EMAIL_TRANSPORT = 'test';
 process.env.PUSH_ENABLED = 'false';
 process.env.MANUAL_DEPOSITS = 'false';
-process.env.PAYMENTS_ENABLED = 'false';
+process.env.PAYMENTS_ENABLED = process.env.QA_PAYMENTS_ENABLED || 'false';
+if (process.env.QA_PAYMENTS_ENABLED === 'true') {
+  process.env.TRANZUPI_SANDBOX_BASE_URL = 'https://provider.invalid';
+  process.env.TRANZUPI_SANDBOX_API_KEY = 'qa-sandbox-only';
+}
 process.env.OTP_RESEND_SECONDS = '1';
 
 const bcrypt = require(path.join(root, 'node_modules', 'bcryptjs'));
