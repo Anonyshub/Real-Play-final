@@ -126,10 +126,10 @@
         <div class="card finance-card">
           <div class="card-head"><h3>Payouts in total</h3><span class="muted">Entry, outgoing, refunds and net result</span></div>
           <div class="finance-grid">
-            <div class="finance-cell"><small>Total entry</small><strong class="num" id="sEntryTotal">—</strong><span>Entry fees collected</span></div>
-            <div class="finance-cell"><small>Payouts / withdrawals</small><strong class="num" id="sPayoutsTotal">—</strong><span>Winnings + paid withdrawals</span></div>
-            <div class="finance-cell"><small>Profit</small><strong class="num" id="sProfit">—</strong><span>Entry − payouts − refunds</span></div>
-            <div class="finance-cell"><small>Refunds</small><strong class="num" id="sRefundsTotal">—</strong><span>Manual + automatic</span></div>
+            <div class="finance-cell" role="button" tabindex="0" onclick="openFinance('entry')"><small>Total entry</small><strong class="num" id="sEntryTotal">—</strong><span>Entry fees collected</span><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openFinanceOverride('entry')">Change amount</button></div>
+            <div class="finance-cell" role="button" tabindex="0" onclick="openFinance('payouts')"><small>Payouts / withdrawals</small><strong class="num" id="sPayoutsTotal">—</strong><span>Winnings + paid withdrawals</span><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openFinanceOverride('payouts')">Change amount</button></div>
+            <div class="finance-cell" role="button" tabindex="0" onclick="openFinance('profit')"><small>Profit</small><strong class="num" id="sProfit">—</strong><span>Entry − payouts − refunds</span><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openFinanceOverride('profit')">Change amount</button></div>
+            <div class="finance-cell" role="button" tabindex="0" onclick="openFinance('refunds')"><small>Refunds</small><strong class="num" id="sRefundsTotal">—</strong><span>Manual + automatic</span><button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openFinanceOverride('refunds')">Change amount</button></div>
           </div>
         </div>
 
@@ -584,6 +584,26 @@
   </div>
 </div>
 
+<!-- FINANCE DETAIL MODAL -->
+<div id="financeModal" class="modal">
+  <div class="modal-box modal-box--wide">
+    <div class="modal-head"><h3 id="financeTitle">Finance details</h3><button class="modal-x" onclick="rpCloseModal('financeModal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
+    <div id="financeBody"><div class="empty-cell">Loading…</div></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="rpCloseModal('financeModal')">Close</button></div>
+  </div>
+</div>
+
+<!-- FINANCE OVERRIDE MODAL -->
+<div id="financeOverrideModal" class="modal">
+  <div class="modal-box">
+    <div class="modal-head"><h3>Change amount manually</h3><button class="modal-x" onclick="rpCloseModal('financeOverrideModal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
+    <p class="form-hint">This changes the dashboard figure only. Wallet balances and real payment records stay untouched.</p>
+    <div class="form-group"><label for="finAmount">Amount (coins)</label><input id="finAmount" class="input" type="number" step="1" inputmode="numeric"></div>
+    <div class="form-group"><label for="finReason">Reason</label><input id="finReason" class="input" maxlength="200" placeholder="Why this figure is being adjusted"></div>
+    <div class="modal-actions"><button id="finSaveBtn" class="btn" onclick="saveFinanceOverride()">Save amount</button><button class="btn btn-ghost" onclick="rpCloseModal('financeOverrideModal')">Cancel</button></div>
+  </div>
+</div>
+
 <!-- WALLET ADJUSTMENT MODAL -->
 <div id="walletModal" class="modal">
   <div class="modal-box">
@@ -657,6 +677,7 @@ let refundSearchTimer = null;
 let activeRefund = null;
 let pushSearchTimer = null;
 let pushSearchSeq = 0;
+let financeKey = null;
 
 function esc(v) {
   return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -2810,6 +2831,51 @@ async function saveSocials() {
     toast('Social links saved.', 'success');
     renderSocialPreview();
   } catch (e) { toast('Could not save social links: ' + e.message, 'error'); }
+}
+
+/* finance boxes */
+const FINANCE_LABELS = { entry: 'Total entry', payouts: 'Payouts / withdrawals', refunds: 'Refunds', profit: 'Profit' };
+async function openFinance(key) {
+  financeKey = key;
+  document.getElementById('financeTitle').textContent = FINANCE_LABELS[key] || 'Finance details';
+  document.getElementById('financeBody').innerHTML = '<div class="empty-cell">Loading…</div>';
+  rpOpenModal('financeModal');
+  try {
+    const r = await apiFetchAdmin(API + '/api/admin/finance/' + encodeURIComponent(key));
+    const rows = Array.isArray(r.items) ? r.items : [];
+    const shown = r.override ? r.override.amount : r.total;
+    document.getElementById('financeBody').innerHTML =
+      (r.override ? '<div class="note">Manually set to <b>' + money(r.override.amount) + '</b> by ' + esc(r.override.admin) + ' on ' + esc(r.override.updatedAt) + '. Reason: ' + esc(r.override.reason) + '.</div>' : '') +
+      '<div class="sheet__meta"><div><span>Actual total</span><b class="num">' + money(r.total) + '</b></div><div><span>Displayed</span><b class="num">' + money(shown) + '</b></div><div><span>Records</span><b>' + rows.length + '</b></div></div>' +
+      (rows.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>Player / item</th><th>Type</th><th>Amount</th><th>Date</th><th>Reference</th></tr></thead><tbody>' +
+        rows.map(function (x) { return '<tr><td>' + esc(x.user) + (x.note ? '<div class="sub">' + esc(x.note) + '</div>' : '') + '</td><td>' + esc(x.type) + '</td><td class="money mono">' + money(x.amount) + '</td><td class="muted">' + esc(x.date || '—') + '</td><td class="mono">' + esc(x.reference || '—') + '</td></tr>'; }).join('') +
+        '</tbody></table></div>' : '<div class="empty-cell">No records in this group.</div>');
+  } catch (e) {
+    document.getElementById('financeBody').innerHTML = '<div class="note note--warn">' + esc(e.message) + '</div>';
+  }
+}
+function openFinanceOverride(key) {
+  financeKey = key;
+  document.getElementById('finAmount').value = '';
+  document.getElementById('finReason').value = '';
+  rpOpenModal('financeOverrideModal');
+}
+async function saveFinanceOverride() {
+  if (!financeKey) return;
+  const amount = Number(document.getElementById('finAmount').value);
+  const reason = document.getElementById('finReason').value.trim();
+  if (!Number.isInteger(amount)) return toast('Enter a whole coin amount.', 'error');
+  const btn = document.getElementById('finSaveBtn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+  try {
+    await apiFetchAdmin(API + '/api/admin/finance/' + encodeURIComponent(financeKey) + '/override', {
+      method: 'POST', body: JSON.stringify({ amount: amount, reason: reason }),
+    });
+    rpCloseModal('financeOverrideModal');
+    toast('Dashboard amount updated.', 'success');
+    await loadData();
+  } catch (e) { toast('Could not save amount: ' + e.message, 'error'); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = 'Save amount'; } }
 }
 
 /* release helpers */

@@ -171,6 +171,28 @@ const adminSrc = () => fs.readFileSync(path.resolve(__dirname, '..', 'admin', 'i
       assert.ok(admin.includes('async function refreshCurrentTab()'), 'refresh helper exists');
       assert.ok(admin.includes('await switchTab(tab, { fromPop: true })'), 'refresh reloads active tab');
       assert.ok(admin.includes('await loadData()'), 'refresh reloads dashboard data');
+      for (const key of ['entry', 'payouts', 'refunds', 'profit']) {
+        assert.ok(admin.includes(`openFinance('${key}')`), 'finance box not clickable: ' + key);
+        assert.ok(admin.includes(`openFinanceOverride('${key}')`), 'finance edit button missing: ' + key);
+      }
+      assert.ok(admin.includes('async function openFinance('), 'finance detail loader exists');
+      assert.ok(admin.includes('saveFinanceOverride()'), 'manual amount saver exists');
+    }),
+
+    t('finance detail and manual override endpoints work', async () => {
+      repo._statsCache = null;
+      const detail = await repo.financeDetail('entry');
+      assert.ok(Array.isArray(detail.items));
+      assert.ok(Number.isFinite(Number(detail.total)));
+      const override = await repo.setFinanceOverride('entry', 1234, 'Manual reconciliation test', 'owner');
+      assert.strictEqual(Number(override.amount), 1234);
+      repo._statsCache = null;
+      const stats = await repo.adminStats();
+      assert.strictEqual(stats.totalEntry, 1234, 'dashboard uses manual amount');
+      const after = await repo.financeDetail('entry');
+      assert.ok(after.override && Number(after.override.amount) === 1234);
+      await repo.db.delete('financeOverrides', 'entry');
+      repo._statsCache = null;
     }),
 
     t('image uploads allow files up to 15 MB', () => {

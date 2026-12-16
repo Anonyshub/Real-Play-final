@@ -31,6 +31,7 @@ const COLL = {
   refunds: 'refunds',
   resultCorrections: 'resultCorrections',
   payments: 'payments',
+  financeOverrides: 'financeOverrides',
 };
 
 // Kept as an exported legacy constant for old imports only. Result rewards are
@@ -1934,6 +1935,116 @@ class Repo {
   }
 
   // Aggregates, cached 60s. No counter document is used.
+  async getFinanceOverrides() {
+    const rows = await this.db.query(COLL.financeOverrides, { limit: 20 });
+    const map = {};
+    for (const row of rows) map[String(row.key)] = row;
+    return map;
+  }
+
+  async setFinanceOverride(key, amount, reason, adminUsername) {
+    const allowed = ['entry', 'payouts', 'refunds', 'profit'];
+    const k = String(key || '');
+    if (!allowed.includes(k)) throw new RepoError('INVALID_KEY', 'Unknown finance box.', 400);
+    if (!Number.isInteger(Number(amount))) throw new RepoError('INVALID_AMOUNT', 'Enter a whole coin amount.', 400);
+    const value = Number(amount);
+    const text = String(reason || '').trim();
+    if (text.length < 3) throw new RepoError('REASON_REQUIRED', 'A reason is required.', 400);
+    const doc = {
+      key: k,
+      amount: value,
+      reason: text,
+      adminUsername: adminUsername || 'admin',
+      updatedAt: new Date(),
+    };
+    await this.db.set(COLL.financeOverrides, k, doc);
+    await this.audit(adminUsername, 'finance_override', 'finance', k, { amount: value, reason: text });
+    this._statsCache = null;
+    return doc;
+  }
+
+  async financeDetail(key) {
+    const allowed = ['entry', 'payouts', 'refunds', 'profit'];
+    const k = String(key || '');
+    if (!allowed.includes(k)) throw new RepoError('INVALID_KEY', 'Unknown finance box.', 400);
+    const [tx, withdraws, refunds, overrides] = await Promise.all([
+      this.db.query(COLL.walletTx, { orderBy: [{ field: 'createdAt', dir: 'desc' }], limit: 500 }),
+      this.db.query(COLL.withdraws, { orderBy: [{ field: 'createdAt', dir: 'desc' }], limit: 500 }),
+      this.db.query(COLL.refunds, { orderBy: [{ field: 'createdAt', dir: 'desc' }], limit: 500 }),
+      this.getFinanceOverrides(),
+    ]);
+    const ids = [...new Set([
+      ...tx.map((r) => r.userId), ...withdraws.map((w) => w.userId), ...refunds.map((r) => r.userId),
+    ].filter(Boolean))];
+    const users = await this.db.getMany(COLL.users, ids);
+    const name = new Map(users.map((u) => [String(u.id), u.username || 'Player']));
+    let items = [];
+    if (k === 'entry') {
+      items = tx.filter((r) => r.type === 'debit' && r.method === 'entry_fee').map((r) => ({
+        user: name.get(String(r.userId)) || 'Player',
+        amount: Math.abs(Number(r.amount || 0)),
+        type: 'Entry fee', date: fmtDate(r.createdAt), reference: r.transactionId || r.id,
+      }));
+    } else if (k === 'payouts') {
+      items = [
+        ...tx.filter((r) => r.type === 'credit' && r.method === 'match_winnings').map((r) => ({
+          user: name.get(String(r.userId)) || 'Player',
+          amount: Number(r.amount || 0), type: 'Match winnings',
+          date: fmtDate(r.createdAt), reference: r.transactionId || r.id,
+        })),
+        ...withdraws.filter((w) => String(w.status || '') === 'approved').map((w) => ({
+          user: name.get(String(w.userId)) || 'Player',
+          amount: Number(w.amount || 0), type: 'Withdrawal',
+          date: fmtDate(w.processedAt || w.createdAt), reference: w.adminTxnId || w.id,
+        })),
+      ];
+    } else if (k === 'refunds') {
+      items = [
+        ...tx.filter((r) => r.type === 'credit' && ['match_cancelled_refund', 'manual_refund'].includes(r.method)).map((r) => ({
+          user: name.get(String(r.userId)) || 'Player',
+          amount: Number(r.amount || 0),
+          type: r.method === 'manual_refund' ? 'Manual refund' : 'Automatic refund',
+          date: fmtDate(r.createdAt), reference: r.transactionId || r.id,
+        })),
+        ...refunds.map((r) => ({
+          user: name.get(String(r.userId)) || 'Player',
+          amount: Number(r.amount || 0),
+          type: String(r.type || 'manual') === 'automatic' ? 'Automatic refund' : 'Manual refund',
+          date: fmtDate(r.createdAt), reference: r.id,
+          note: r.reason || '',
+        })),
+      ];
+    } else {
+      const entry = tx.filter((r) => r.type === 'debit' && r.method === 'entry_fee')
+        .reduce((a, r) => a + Math.abs(Number(r.amount || 0)), 0);
+      const payouts = tx.filter((r) => r.type === 'credit' && r.method === 'match_winnings')
+        .reduce((a, r) => a + Number(r.amount || 0), 0) +
+        withdraws.filter((w) => String(w.status || '') === 'approved').reduce((a, w) => a + Number(w.amount || 0), 0);
+      const refundsTotal = tx.filter((r) => r.type === 'credit' && ['match_cancelled_refund', 'manual_refund'].includes(r.method))
+        .reduce((a, r) => a + Number(r.amount || 0), 0);
+      items = [
+        { user: 'Total entry', amount: entry, type: 'Income', date: '', reference: '' },
+        { user: 'Payouts / withdrawals', amount: payouts, type: 'Outgoing', date: '', reference: '' },
+        { user: 'Refunds', amount: refundsTotal, type: 'Outgoing', date: '', reference: '' },
+        { user: 'Profit', amount: entry - payouts - refundsTotal, type: 'Net', date: '', reference: '' },
+      ];
+    }
+    items.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+    const total = items.reduce((sum, item) => sum + (k === 'profit' ? (item.type === 'Net' ? Number(item.amount || 0) : 0) : Number(item.amount || 0)), 0);
+    const override = overrides[k] || null;
+    return {
+      key: k,
+      items,
+      total,
+      override: override ? {
+        amount: Number(override.amount || 0),
+        reason: override.reason || '',
+        admin: override.adminUsername || '',
+        updatedAt: fmtDate(override.updatedAt),
+      } : null,
+    };
+  }
+
   async adminStats() {
     if (this._statsCache && Date.now() - this._statsCache.at < 60000) {
       return this._statsCache.value;
@@ -1943,7 +2054,7 @@ class Repo {
     });
     const [
       users, tournaments, joins, entryTotal, winningPayouts, approvedWithdrawals,
-      entryRefunds, pendingWithdrawals,
+      entryRefunds, pendingWithdrawals, overrides,
     ] = await Promise.all([
       this.db.count(COLL.users),
       this.db.count(COLL.tournaments),
@@ -1962,18 +2073,29 @@ class Repo {
         { field: 'method', op: 'in', value: ['match_cancelled_refund', 'manual_refund'] },
       ]),
       this.db.count(COLL.withdraws, [{ field: 'status', op: '==', value: 'pending' }]),
+      this.getFinanceOverrides(),
     ]);
     const liveMatches = liveRows.filter((t) => effectiveStatus(t) === 'ongoing').length;
-    const totalEntry = Math.abs(Number(entryTotal || 0));
-    const totalPayouts = Math.abs(Number(winningPayouts || 0)) + Math.abs(Number(approvedWithdrawals || 0));
-    const totalRefunds = Math.abs(Number(entryRefunds || 0));
+    const override = (key, fallback) => {
+      const row = overrides[key];
+      return row && Number.isFinite(Number(row.amount)) ? Number(row.amount) : fallback;
+    };
+    const rawEntry = Math.abs(Number(entryTotal || 0));
+    const rawPayouts = Math.abs(Number(winningPayouts || 0)) + Math.abs(Number(approvedWithdrawals || 0));
+    const rawRefunds = Math.abs(Number(entryRefunds || 0));
+    const totalEntry = override('entry', rawEntry);
+    const totalPayouts = override('payouts', rawPayouts);
+    const totalRefunds = override('refunds', rawRefunds);
     const value = {
       users, tournaments, joins, liveMatches, pendingWithdrawals,
       revenue: totalEntry,
       totalEntry,
       totalPayouts,
       totalRefunds,
-      profit: totalEntry - totalPayouts - totalRefunds,
+      profit: override('profit', totalEntry - totalPayouts - totalRefunds),
+      rawEntry,
+      rawPayouts,
+      rawRefunds,
     };
     this._statsCache = { at: Date.now(), value };
     return value;

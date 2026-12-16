@@ -1767,6 +1767,18 @@ app.post('/api/admin/refunds/manual', adminAuth, requirePerm('manageRefunds'), h
   res.json({ success: true, already: !!r.already, refund: r.refund });
 }));
 
+app.get('/api/admin/finance/:key', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
+  res.json(await repo.financeDetail(req.params.key));
+}));
+
+app.post('/api/admin/finance/:key/override', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
+  const body = req.body || {};
+  const record = await repo.setFinanceOverride(
+    req.params.key, body.amount, body.reason, req.admin.username
+  );
+  res.json({ success: true, override: record });
+}));
+
 app.get('/api/admin/withdraws', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
   res.json(await repo.adminWithdraws(req.query.status));
 }));
