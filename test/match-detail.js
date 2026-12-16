@@ -167,6 +167,10 @@ const adminSrc = () => fs.readFileSync(path.resolve(__dirname, '..', 'admin', 'i
         assert.ok(admin.includes('id="' + id + '"'), 'missing dashboard field: ' + id);
       }
       assert.ok(admin.includes('Payouts in total'), 'dashboard box heading');
+      assert.ok(admin.includes('onclick="refreshCurrentTab()"'), 'top refresh button uses current-tab refresh');
+      assert.ok(admin.includes('async function refreshCurrentTab()'), 'refresh helper exists');
+      assert.ok(admin.includes('await switchTab(tab, { fromPop: true })'), 'refresh reloads active tab');
+      assert.ok(admin.includes('await loadData()'), 'refresh reloads dashboard data');
     }),
 
     t('image uploads allow files up to 15 MB', () => {

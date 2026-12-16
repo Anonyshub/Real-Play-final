@@ -105,7 +105,7 @@
       </div>
       <div class="top-actions">
         <a href="/user/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm hide-sm">Open user app<svg class="icon"><use href="#i-external"/></svg></a>
-        <button onclick="loadData()" class="btn btn-ghost btn-sm">Refresh</button>
+        <button onclick="refreshCurrentTab()" class="btn btn-ghost btn-sm">Refresh</button>
       </div>
     </div>
 
@@ -2813,6 +2813,23 @@ async function saveSocials() {
 }
 
 /* release helpers */
+async function refreshCurrentTab() {
+  const tab = RP.tab || 'dash';
+  const btn = document.querySelector('.top-actions [onclick="refreshCurrentTab()"]');
+  if (btn) { btn.disabled = true; btn.textContent = 'Refreshing…'; }
+  try {
+    if (tab === 'dash') await loadData();
+    else {
+      await loadData().catch(function () {});
+      await switchTab(tab, { fromPop: true });
+    }
+    toast('Refreshed.', 'success');
+  } catch (e) {
+    toast('Refresh failed: ' + e.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Refresh'; }
+  }
+}
 function refreshWebsite() {
   toast('Reloading the console with fresh assets…');
   location.href = location.origin + location.pathname + '?v=' + Date.now();
