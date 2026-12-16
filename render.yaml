@@ -16,6 +16,16 @@ services:
         value: firestore
       - key: OTP_DEBUG
         value: "false"
+      - key: PAYMENTS_ENABLED
+        value: "true"
+      - key: PAYMENTS_LIVE
+        value: "true"
+      - key: TRANZUPI_LIVE_BASE_URL
+        value: https://tranzupi.com
+      - key: TRANZUPI_CREATE_PATH
+        value: /api/create-order
+      - key: TRANZUPI_STATUS_PATH
+        value: /api/check-order-status
       - key: JWT_SECRET
         generateValue: true
       # Set these in the Render dashboard (never commit them).
