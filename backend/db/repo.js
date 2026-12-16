@@ -55,6 +55,11 @@ const REFUND_STATUS = {
   FAILED: 'failed',
 };
 
+// Read-only reporting groups for player top-ups. Winnings, refunds, referral
+// bonuses and debits are deliberately excluded.
+const TOPUP_METHODS = Object.freeze(['deposit', 'upi', 'ocr_screenshot', 'bank_sms']);
+const ADMIN_CREDIT_METHODS = Object.freeze(['manual_adjustment', 'manual_admin']);
+
 // Original placeholder art. No third-party game art is bundled.
 const GAME_SEED = [
   { title: 'BR Full Map', subtitle: 'Full-map battle royale', image: 'br-full-map' },
@@ -1945,6 +1950,41 @@ class Repo {
       this.db.count(COLL.joins, [{ field: 'userId', op: '==', value: String(uid) }]),
       this.db.count(COLL.withdraws, [{ field: 'userId', op: '==', value: String(uid) }]),
     ]);
+    let topups = {
+      total: 0,
+      count: 0,
+      last: null,
+      adminCredited: { total: 0, count: 0 },
+      error: null,
+    };
+    try {
+      const base = [
+        { field: 'userId', op: '==', value: String(uid) },
+        { field: 'type', op: '==', value: 'credit' },
+        { field: 'status', op: '==', value: 'success' },
+      ];
+      const topupWhere = base.concat([{ field: 'method', op: 'in', value: [...TOPUP_METHODS] }]);
+      const adminWhere = base.concat([{ field: 'method', op: 'in', value: [...ADMIN_CREDIT_METHODS] }]);
+      const [total, count, lastRows, adminTotal, adminCount] = await Promise.all([
+        this.db.sum(COLL.walletTx, 'amount', topupWhere),
+        this.db.count(COLL.walletTx, topupWhere),
+        this.db.query(COLL.walletTx, {
+          where: topupWhere, orderBy: [{ field: 'createdAt', dir: 'desc' }], limit: 1,
+        }),
+        this.db.sum(COLL.walletTx, 'amount', adminWhere),
+        this.db.count(COLL.walletTx, adminWhere),
+      ]);
+      const last = lastRows[0];
+      topups = {
+        total: Number(total || 0),
+        count: Number(count || 0),
+        last: last ? { date: fmtDate(last.createdAt), amount: Number(last.amount || 0), reference: last.reference || last.id } : null,
+        adminCredited: { total: Number(adminTotal || 0), count: Number(adminCount || 0) },
+        error: null,
+      };
+    } catch (_) {
+      topups.error = 'Could not load top-up totals. Try again.';
+    }
     let referrer = null;
     if (user.referredBy) {
       const r = await this.db.get(COLL.users, user.referredBy);
@@ -1956,6 +1996,7 @@ class Repo {
       tx: tx.map((t) => this.walletTxDto(t)),
       withdraws: withdraws.map((w) => this.withdrawDto(w)),
       totals: { transactions: txTotal, matches: joinTotal, withdrawals: withdrawTotal },
+      topups,
     };
   }
 
@@ -1963,17 +2004,23 @@ class Repo {
     const per = Math.min(Math.max(Number(limit) || 20, 1), 100);
     const p = Math.max(Number(page) || 0, 0);
     const where = [{ field: 'userId', op: '==', value: String(uid) }];
+    const topupWhere = where.concat([
+      { field: 'type', op: '==', value: 'credit' },
+      { field: 'status', op: '==', value: 'success' },
+      { field: 'method', op: 'in', value: [...TOPUP_METHODS] },
+    ]);
     const spec = {
-      tx: { col: COLL.walletTx, order: 'createdAt', map: (r) => this.walletTxDto(r) },
-      matches: { col: COLL.joins, order: 'joinedAt', map: (r) => this.joinDto(r) },
-      withdraws: { col: COLL.withdraws, order: 'createdAt', map: (r) => this.withdrawDto(r) },
+      tx: { col: COLL.walletTx, where, order: 'createdAt', map: (r) => this.walletTxDto(r) },
+      topups: { col: COLL.walletTx, where: topupWhere, order: 'createdAt', map: (r) => this.walletTxDto(r) },
+      matches: { col: COLL.joins, where, order: 'joinedAt', map: (r) => this.joinDto(r) },
+      withdraws: { col: COLL.withdraws, where, order: 'createdAt', map: (r) => this.withdrawDto(r) },
     }[kind];
     if (!spec) throw new RepoError('INVALID_KIND', 'Unknown history type', 400);
     const [rows, total] = await Promise.all([
       this.db.query(spec.col, {
-        where, orderBy: [{ field: spec.order, dir: 'desc' }], offset: p * per, limit: per,
+        where: spec.where, orderBy: [{ field: spec.order, dir: 'desc' }], offset: p * per, limit: per,
       }),
-      this.db.count(spec.col, where),
+      this.db.count(spec.col, spec.where),
     ]);
     return { items: rows.map(spec.map), page: p, limit: per, total };
   }
@@ -3755,6 +3802,6 @@ class Repo {
 }
 
 module.exports = {
-  Repo, RepoError, COLL, RANK_PRIZE_SHARE, PAYOUT_STATUS, REFUND_STATUS,
+  Repo, RepoError, COLL, RANK_PRIZE_SHARE, PAYOUT_STATUS, REFUND_STATUS, TOPUP_METHODS, ADMIN_CREDIT_METHODS,
   effectiveStatus, INDIAN_MOBILE, EMAIL_RE,
 };

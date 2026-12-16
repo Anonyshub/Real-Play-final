@@ -2260,7 +2260,7 @@ function renderUsers() {
 }
 let playerState = null;
 async function viewUser(id) {
-  playerState = { id: String(id), data: null, pages: { tx: 0, matches: 0, withdraws: 0 }, hist: {} };
+  playerState = { id: String(id), data: null, pages: { topups: 0, tx: 0, matches: 0, withdraws: 0 }, hist: {} };
   rpOpenModal('playerModal');
   document.getElementById('playerBody').innerHTML = '<div class="empty-cell">Loading…</div>';
   await loadPlayer();
@@ -2271,6 +2271,7 @@ async function loadPlayer() {
     const d = await apiFetchAdmin(API + '/api/admin/users/' + encodeURIComponent(playerState.id) + '/details');
     playerState.data = d;
     renderPlayer();
+    loadPlayerHistory('topups', playerState.pages.topups);
     loadPlayerHistory('tx', playerState.pages.tx);
     loadPlayerHistory('matches', playerState.pages.matches);
     loadPlayerHistory('withdraws', playerState.pages.withdraws);
@@ -2283,6 +2284,7 @@ function renderPlayer() {
   const d = playerState.data;
   if (!d) return;
   const u = d.user;
+  const tops = d.topups || { total: 0, count: 0, last: null, adminCredited: { total: 0, count: 0 }, error: null };
   const locked = u.status === 'locked';
   const statusBadge = locked
     ? '<span class="badge b-cancelled">locked: compromised</span>'
@@ -2335,6 +2337,16 @@ function renderPlayer() {
         '</div>' +
       '</div>' +
     '</div>' +
+    '<div class="card topups-card"><div class="card-head" style="padding:0 0 10px;border:0"><h3>Top-ups</h3></div>' +
+      (tops.error ? '<div class="note note--warn">' + esc(tops.error) + '</div>' :
+        '<dl class="player-kv">' +
+          '<dt>Total coins topped up</dt><dd class="money">' + money(Number(tops.total || 0)) + '</dd>' +
+          '<dt>Number of top-ups</dt><dd>' + Number(tops.count || 0) + '</dd>' +
+          '<dt>Last top-up</dt><dd>' + (tops.last ? esc(fmt(tops.last.date)) + ' · ' + money(Number(tops.last.amount || 0)) + ' <span class="mono">' + esc(tops.last.reference || '') + '</span>' : '—') + '</dd>' +
+          '<dt>Credited by admin</dt><dd class="money">' + money(Number((tops.adminCredited && tops.adminCredited.total) || 0)) + ' <span class="muted">' + Number((tops.adminCredited && tops.adminCredited.count) || 0) + ' credit(s)</span></dd>' +
+        '</dl>') +
+    '</div>' +
+    '<div class="player-section"><h4>Top-up history</h4><div id="ph-topups" class="player-list"><div class="empty-cell">Loading…</div></div></div>' +
     '<div class="player-section"><h4>Transactions</h4><div id="ph-tx" class="player-list"><div class="empty-cell">Loading…</div></div></div>' +
     '<div class="player-section"><h4>Match history</h4><div id="ph-matches" class="player-list"><div class="empty-cell">Loading…</div></div></div>' +
     '<div class="player-section"><h4>Withdrawals</h4><div id="ph-withdraws" class="player-list"><div class="empty-cell">Loading…</div></div></div>';
@@ -2370,6 +2382,14 @@ function renderPlayerHistory(kind) {
     body = rows.map(function (t) {
       return '<tr><td class="money mono">' + (Number(t.amount) < 0 ? '−' : '+') + money(Math.abs(Number(t.amount))) + '</td>' +
         '<td>' + esc(t.type) + '</td><td>' + esc(t.method || '—') + '</td><td>' + esc(fmt(t.created_at)) + '</td></tr>';
+    }).join('');
+  } else if (kind === 'topups') {
+    head = '<th>Date</th><th>Amount</th><th>Status</th><th>Reference</th>';
+    body = rows.map(function (t) {
+      return '<tr><td class="muted">' + esc(fmt(t.created_at)) + '</td>' +
+        '<td class="money mono">' + money(Number(t.amount || 0)) + '</td>' +
+        '<td>' + esc(t.status || '—') + '</td>' +
+        '<td class="mono">' + esc(t.reference || t.id || '—') + '</td></tr>';
     }).join('');
   } else if (kind === 'matches') {
     head = '<th>Match</th><th>Kills</th><th>Rank</th><th>Won</th>';

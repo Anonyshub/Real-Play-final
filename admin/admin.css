@@ -261,6 +261,8 @@ textarea.input{min-height:84px;resize:vertical}
 .player-kv dd{margin:0;word-break:break-word}
 .player-section{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
 .player-section h4{font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin-bottom:10px}
+.topups-card{margin-top:12px}
+.topups-card .player-kv dd .muted{font-size:10px;margin-left:6px}
 .player-list{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px}
 .player-list table{min-width:100%}
 .pw-once{font-family:var(--font-mono);font-size:16px;letter-spacing:.5px;background:#0D1520;border:1px dashed var(--line);border-radius:6px;padding:10px;word-break:break-all}
