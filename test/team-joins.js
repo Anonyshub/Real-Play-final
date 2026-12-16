@@ -161,6 +161,23 @@ async function match(opts) {
     assert.strictEqual(lobby.slots.joined, 1);
   });
 
+  await t('cancelling a duo match refunds the payer and frees both slots', async () => {
+    const tid = await match({ slots_total: 8, team_size: 2, entry_fee: 25 });
+    const uid = await user('9111100011', 100);
+    await repo.joinTournamentSlots(tid, uid, [
+      { slot: 1, inGameName: 'R1' }, { slot: 2, inGameName: 'R2' },
+    ], 2);
+    const r = await repo.cancelTournament(tid, { reason: 'QA cancel', initiatedBy: 'admin:qa' });
+    assert.strictEqual(r.refunded, 1);
+    assert.strictEqual(r.credited, 1); // one payer credited, for the full 50
+    assert.strictEqual(Number((await repo.db.get('users', uid)).walletBalance), 100);
+    const refund = await repo.db.get('refunds', `refund_${tid}_${uid}`);
+    assert.strictEqual(refund.amount, 50);
+    const map = await repo.slotMap(tid);
+    assert.strictEqual(map.slots[0].taken, false);
+    assert.strictEqual(map.slots[1].taken, false);
+  });
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error('SUITE ERROR:', e.message); process.exit(1); });

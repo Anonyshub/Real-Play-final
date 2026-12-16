@@ -2997,6 +2997,10 @@ class Repo {
             refundedAmount: amount,
             status: 'refunded',
           });
+          // A refunded team releases its slots so the grid reflects reality.
+          if (Array.isArray(join.slotNumbers)) {
+            for (const n of join.slotNumbers) tx.delete(COLL.slots, `${String(id)}_slot_${n}`);
+          }
         }
         return credited;
       });
