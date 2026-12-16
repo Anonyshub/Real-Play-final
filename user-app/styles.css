@@ -420,6 +420,8 @@ textarea.input { min-height: 92px; padding: var(--s3); resize: vertical; }
 .is-forced #viewRoot { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 
 /* Add Money / Tranz UPI top-ups */
+.menu-row.is-unavailable{opacity:.62;cursor:default;color:var(--ink-3)}
+.menu-row.is-unavailable small{font-size:10px;color:var(--muted);margin-left:auto}
 .pay-test {
   display: flex; align-items: center; gap: 8px;
   margin-bottom: 12px; padding: 10px 12px;
@@ -569,7 +571,7 @@ textarea.input { min-height: 92px; padding: var(--s3); resize: vertical; }
 .lobby__socials { background:#FFFFFF; color:#0B101B; border-radius:12px; padding:12px; }
 .lobby__socials small { display:block; color:#6B7280; font-size:10px; text-transform:uppercase; letter-spacing:.7px; margin-bottom:6px; }
 .lobby__social-links { display:flex; flex-wrap:wrap; gap:8px; }
-.lobby__social-links a { min-height:36px; display:inline-flex; align-items:center; padding:0 10px; border:1px solid #D8E1EA; border-radius:999px; color:#0B4A7D; font-size:12px; font-weight:600; }
+.lobby__social-links a,.lobby__social-links button { min-height:44px; display:inline-flex; align-items:center; padding:0 12px; border:1px solid #D8E1EA; border-radius:999px; color:#0B4A7D; background:#fff; font-size:12px; font-weight:700; }
 .lobby__refresh { text-align: center; font-size: 10px; color: #A7B0C0; letter-spacing: .3px; }
 .lobby__panel--error { border: 1px solid rgba(255,138,141,.4); background: #1B1420; color: #fff; }
 .lobby__panel--error h2 { color: #FF8A8D; }

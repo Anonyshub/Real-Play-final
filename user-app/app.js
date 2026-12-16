@@ -170,18 +170,37 @@
     const v = S.settings && S.settings.features && S.settings.features.paymentMaxAmount;
     return Number.isInteger(v) && v > 0 ? v : 10000;
   }
+  const SOCIAL_TYPES = [
+    { key: 'youtube', label: 'YouTube', icon: 'share' },
+    { key: 'instagram', label: 'Instagram', icon: 'share' },
+    { key: 'facebook', label: 'Facebook', icon: 'share' },
+    { key: 'x', label: 'X', icon: 'share' },
+    { key: 'telegram', label: 'Telegram', icon: 'send' },
+    { key: 'whatsapp', label: 'WhatsApp', icon: 'phone' },
+    { key: 'discord', label: 'Discord', icon: 'share' },
+    { key: 'website', label: 'Website', icon: 'share' },
+  ];
   function socialRows() {
     const links = (S.settings && S.settings.socials) || {};
-    const names = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook', x: 'X', telegram: 'Telegram', whatsapp: 'WhatsApp', website: 'Website', discord: 'Discord' };
-    const icons = { whatsapp: 'phone', telegram: 'send', youtube: 'share', instagram: 'share', facebook: 'share', x: 'share', website: 'share', discord: 'share' };
-    return Object.keys(links)
-      .filter((k) => names[k] && /^https?:\/\//i.test(String(links[k] || '')))
-      .map((k) => [names[k], String(links[k]), icons[k] || 'share']);
+    return SOCIAL_TYPES.map((s) => {
+      const raw = String(links[s.key] || '').trim();
+      const available = /^https?:\/\//i.test(raw);
+      return { key: s.key, label: s.label, icon: s.icon, href: available ? raw : '', available };
+    });
   }
   function socialStripHtml() {
-    const rows = socialRows();
+    const rows = socialRows().filter((r) => r.available);
     if (!rows.length) return '';
-    return `<div class="lobby__socials"><small>Follow us</small><div class="lobby__social-links">${rows.map(([label, href]) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(label)}</a>`).join('')}</div></div>`;
+    return `<div class="lobby__socials"><small>Follow us</small><div class="lobby__social-links">${rows.map((r) => `<button class="btn btn--ghost btn--sm" data-action="open-social" data-url="${esc(r.href)}">${esc(r.label)}</button>`).join('')}</div></div>`;
+  }
+  function openSocial(url) {
+    const target = String(url || '').trim();
+    if (!/^(https?:\/\/|mailto:)/i.test(target)) return;
+    try {
+      if (window.RPAndroid && window.RPAndroid.openExternal) { window.RPAndroid.openExternal(target); return; }
+    } catch (_) { /* browser fallback */ }
+    try { window.open(target, '_blank', 'noopener'); }
+    catch (_) { toast('Open this link from your browser.', 'error'); }
   }
   function payTestBanner() {
     return paymentsTestMode() ? '<div class="pay-test" role="status">Test mode: no real money</div>' : '';
@@ -1993,13 +2012,26 @@
     if (seq !== renderSeq) return;
     const c = settings.contact || {};
     const rows = [];
-    if (c.whatsapp) rows.push(['WhatsApp', String(c.whatsapp).startsWith('http') ? c.whatsapp : `https://wa.me/${String(c.whatsapp).replace(/\D/g, '')}`, 'phone']);
-    if (c.email) rows.push(['Email', `mailto:${c.email}`, 'send']);
-    if (c.telegram) rows.push(['Telegram', String(c.telegram).startsWith('http') ? c.telegram : `https://t.me/${String(c.telegram).replace(/^@/, '')}`, 'send']);
+    if (c.email) rows.push({ key: 'email', label: 'Email', icon: 'send', href: `mailto:${c.email}`, available: true });
     socialRows().forEach((row) => rows.push(row));
+    if (c.whatsapp && !rows.some((r) => r.key === 'whatsapp')) {
+      rows.push({
+        key: 'whatsapp', label: 'WhatsApp', icon: 'phone',
+        href: String(c.whatsapp).startsWith('http') ? c.whatsapp : `https://wa.me/${String(c.whatsapp).replace(/\D/g, '')}`,
+        available: true,
+      });
+    }
+    if (c.telegram && !rows.some((r) => r.key === 'telegram')) {
+      rows.push({
+        key: 'telegram', label: 'Telegram', icon: 'send',
+        href: String(c.telegram).startsWith('http') ? c.telegram : `https://t.me/${String(c.telegram).replace(/^@/, '')}`,
+        available: true,
+      });
+    }
     root.innerHTML = `<div class="view view--menu">${lightTop('Contact Us', 'Reach the REAL PLAY team')}<div class="content">
-      ${rows.length ? `<div class="menu-list" style="margin:0">${rows.map(([label, href, ic]) => `<a class="menu-row" href="${esc(href)}" target="_blank" rel="noopener">${icon(ic)}<span>${label}</span>${icon('chev', 'chev')}</a>`).join('')}</div>`
-        : `<div class="empty"><div class="empty__icon">${icon('phone')}</div><h3>Contact details coming soon</h3><p>The admin has not published support channels yet.</p></div>`}
+      <div class="menu-list" style="margin:0">${rows.map((r) => r.available
+        ? `<button class="menu-row" data-action="open-social" data-url="${esc(r.href)}">${icon(r.icon)}<span>${esc(r.label)}</span>${icon('chev', 'chev')}</button>`
+        : `<div class="menu-row is-unavailable">${icon(r.icon)}<span>${esc(r.label)}</span><small>Not available</small></div>`).join('')}</div>
       <p>For match issues include your in-game name, match number and a screenshot of the lobby.</p>
     </div></div>`;
   }
@@ -2671,6 +2703,7 @@
     if (action === 'go') { closeSheet(); navigate(el.dataset.to); return; }
     if (action === 'back') { if (history.length > 1) history.back(); else navigate('home'); return; }
     if (action === 'retry' || action === 'lobby-retry') { route(); return; }
+    if (action === 'open-social') { openSocial(el.dataset.url); return; }
     if (action === 'check-updates') { checkUpdates(true); return; }
     if (action === 'update-now') {
       updateMandatory = false;

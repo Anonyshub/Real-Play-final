@@ -142,9 +142,15 @@ const adminSrc = () => fs.readFileSync(path.resolve(__dirname, '..', 'admin', 'i
       assert.strictEqual(saved.socials.telegram, 'https://t.me/realplay');
       assert.ok(!saved.socials.bad, 'invalid link rejected');
       const src = appSrc();
+      const admin = adminSrc();
       assert.ok(src.includes('socialRows()'), 'user app reads social links');
       assert.ok(src.includes('socialStripHtml()'), 'lobby shows social links');
-      const admin = adminSrc();
+      for (const name of ['YouTube', 'Instagram', 'Facebook', 'X', 'Telegram', 'WhatsApp', 'Discord', 'Website']) {
+        assert.ok(src.includes(`label: '${name}'`), 'missing social: ' + name);
+      }
+      assert.ok(src.includes('Not available'), 'unconfigured socials shown as unavailable');
+      assert.ok(src.includes('open-social') && src.includes('window.RPAndroid.openExternal'), 'social links open in dedicated external app');
+      assert.ok(admin.includes('id="i-share"'), 'socials nav icon exists');
       assert.ok(admin.includes('tab-socials') && admin.includes('saveSocials()'), 'admin socials tab and save');
       assert.ok(!admin.includes('socials: !can('), 'socials tab is visible to admins');
     }),
