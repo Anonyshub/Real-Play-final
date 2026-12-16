@@ -2173,7 +2173,7 @@
     if (!url) return;
     // Keep the payment page inside the same Android WebView. A full navigation
     // returns to /user/ where the saved pending order is restored.
-    try { sessionStorage.setItem('rp_pay_order', JSON.stringify(payActiveOrder || { order_id: currentOrderFromUrl(url) })); }
+    try { localStorage.setItem('rp_pay_order', JSON.stringify(payActiveOrder || { order_id: currentOrderFromUrl(url) })); }
     catch (_) { /* storage unavailable */ }
     try {
       if (window.RPAndroid && window.RPAndroid.openInApp) {
@@ -2189,7 +2189,7 @@
 
   function showPaymentPending(r) {
     payActiveOrder = r;
-    try { sessionStorage.setItem('rp_pay_order', JSON.stringify(r)); } catch (_) { /* ignore */ }
+    try { localStorage.setItem('rp_pay_order', JSON.stringify(r)); } catch (_) { /* ignore */ }
     payBusy = false;
     payLastCheck = Date.now();
     openSheet(`
@@ -2232,8 +2232,8 @@
     }
   }
 
-  async function checkPaymentStatus({ silent = false } = {}) {
-    if (!payActiveOrder || payBusy || Date.now() - payLastCheck < 3000) return;
+  async function checkPaymentStatus({ silent = false, force = false } = {}) {
+    if (!payActiveOrder || payBusy || (!force && Date.now() - payLastCheck < 3000)) return;
     const orderId = payActiveOrder.order_id;
     payBusy = true;
     payLastCheck = Date.now();
@@ -2243,7 +2243,7 @@
       const r = await request('/api/payments/' + encodeURIComponent(orderId) + '/check', { method: 'POST', body: {} });
       if (r.status === 'credited') {
         payActiveOrder = null;
-        sessionStorage.removeItem('rp_pay_order');
+        localStorage.removeItem('rp_pay_order');
         S.wallet = null; cacheDel('wallet');
         closeSheet();
         toast('Payment received. Your wallet has been credited.', 'success');
@@ -2251,7 +2251,7 @@
         await route();
       } else if (r.status === 'cancelled') {
         payActiveOrder = null;
-        sessionStorage.removeItem('rp_pay_order');
+        localStorage.removeItem('rp_pay_order');
         closeSheet();
         if (!silent) toast('This payment was cancelled. No coins were added.');
       } else if (!silent) {
@@ -2277,7 +2277,7 @@
     payBusy = true;
     try {
       await request('/api/payments/' + encodeURIComponent(payActiveOrder.order_id) + '/cancel', { method: 'POST', body: {} });
-      sessionStorage.removeItem('rp_pay_order');
+      localStorage.removeItem('rp_pay_order');
       payActiveOrder = null;
       S.wallet = null; cacheDel('wallet');
       closeSheet();
@@ -2610,9 +2610,15 @@
 
   window.addEventListener('hashchange', route);
 
-  // When the player returns from the payment page, silently re-check once.
+  // When the app is minimized/resumed (or the payment page returns here),
+  // re-check the durable pending order even if Android recreated the WebView.
   const maybeRecheckPayment = () => {
-    if (payActiveOrder && sheetOpen && !document.hidden) checkPaymentStatus({ silent: true });
+    if (document.hidden) return;
+    if (!payActiveOrder) {
+      try { if (localStorage.getItem('rp_pay_order')) restorePendingPayment(); } catch (_) { /* ignore */ }
+      return;
+    }
+    checkPaymentStatus({ silent: true, force: true });
   };
   document.addEventListener('visibilitychange', maybeRecheckPayment);
   window.addEventListener('focus', maybeRecheckPayment);
@@ -2620,7 +2626,7 @@
   function restorePendingPayment() {
     if (user && (user.must_change_password || (user.must_add_email && !user.allow_email_skip))) return;
     try {
-      const raw = sessionStorage.getItem('rp_pay_order');
+      const raw = localStorage.getItem('rp_pay_order');
       if (!raw) return;
       const order = JSON.parse(raw);
       if (!order || !order.order_id) return;

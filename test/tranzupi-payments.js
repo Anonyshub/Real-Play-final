@@ -5,6 +5,7 @@
 const http = require('http');
 const assert = require('assert');
 const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
 
 process.env.DATA_BACKEND = 'memory';
@@ -122,6 +123,14 @@ async function webhook(payload, signature) {
   ownerToken = (await post('/api/admin/login', { username: 'owner', password: 'OwnerPass!2026' })).body.token;
 
   const tests = [
+    t('pending payment survives Android WebView recreation', () => {
+      const src = fs.readFileSync(path.resolve(__dirname, '..', 'user-app', 'app.js'), 'utf8');
+      assert.ok(src.includes("localStorage.getItem('rp_pay_order')"), 'durable pending order');
+      assert.ok(!src.includes('sessionStorage'), 'sessionStorage is not durable enough');
+      assert.ok(src.includes('visibilitychange') && src.includes('restorePendingPayment()'), 'resume restores and rechecks');
+      assert.ok(src.includes('force: true'), 'resume bypasses the short throttle');
+    }),
+
     t('payments disabled returns 503 with no credit path', async () => {
       process.env.PAYMENTS_ENABLED = 'false';
       const u = await newUser('9500000001');
