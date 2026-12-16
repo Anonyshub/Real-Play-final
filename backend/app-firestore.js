@@ -1219,7 +1219,18 @@ app.post('/api/payments/:id/cancel', auth, h(async (req, res) => {
 }));
 
 app.get('/api/admin/payments', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
-  res.json(await repo.listPayments({ status: req.query.status || null, limit: Number(req.query.limit) || 100 }));
+  res.json(await repo.listPayments({
+    status: req.query.status || null,
+    search: req.query.q || req.query.search || '',
+    from: req.query.from || null,
+    to: req.query.to || null,
+    page: Number(req.query.page) || 0,
+    limit: Number(req.query.limit) || 20,
+  }));
+}));
+
+app.get('/api/admin/payments/:id', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {
+  res.json(await repo.getPaymentDetails(req.params.id));
 }));
 
 app.post('/api/admin/payments/:id/reconcile', adminAuth, requirePerm('manageWithdrawals'), h(async (req, res) => {

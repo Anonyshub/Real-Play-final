@@ -69,27 +69,42 @@
     const s = String(name || 'RP').trim().split(/\s+/).map((x) => x[0]).join('').slice(0, 2).toUpperCase();
     return s || 'RP';
   }
+  const IST_FORMAT = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hour12: true,
+  });
+  const IST_SHORT = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short',
+  });
+  function istParts(d) {
+    return Object.fromEntries(IST_FORMAT.formatToParts(d).map((p) => [p.type, p.value]));
+  }
   function toDate(value) {
     if (!value) return null;
     if (value instanceof Date) return value;
-    const d = new Date(String(value).replace(' ', 'T'));
+    const raw = String(value).trim();
+    // Backend DTO strings are already rendered in India time.
+    const local = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(raw);
+    if (local) {
+      return new Date(Date.UTC(
+        Number(local[1]), Number(local[2]) - 1, Number(local[3]),
+        Number(local[4]), Number(local[5]), Number(local[6] || 0)
+      ) - (5 * 60 + 30) * 60 * 1000);
+    }
+    const d = new Date(raw);
     return isNaN(d.getTime()) ? null : d;
   }
   function fmtDateTime(value) {
     const d = toDate(value);
     if (!d) return 'Time to be announced';
-    const dd = String(d.getDate()).padStart(2, '0');
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const yyyy = d.getFullYear();
-    let h = d.getHours();
-    const ampm = h >= 12 ? 'PM' : 'AM';
-    h = h % 12 || 12;
-    return `${dd}/${mm}/${yyyy} at ${String(h).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} ${ampm}`;
+    const p = istParts(d);
+    return `${p.day}/${p.month}/${p.year} at ${p.hour}:${p.minute} ${p.dayPeriod}`;
   }
   function fmtDateShort(value) {
     const d = toDate(value);
     if (!d) return '';
-    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+    return Object.fromEntries(IST_SHORT.formatToParts(d).map((p) => [p.type, p.value])).day + ' ' +
+      Object.fromEntries(IST_SHORT.formatToParts(d).map((p) => [p.type, p.value])).month;
   }
 
   async function request(path, { method = 'GET', body, auth = true } = {}) {
@@ -1078,14 +1093,7 @@
 
   // --------------------------------------------------------- MATCH DETAIL
   function fmtIST(value) {
-    const d = toDate(value);
-    if (!d) return 'Time to be announced';
-    const parts = new Intl.DateTimeFormat('en-IN', {
-      timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric',
-      hour: '2-digit', minute: '2-digit', hour12: true,
-    }).formatToParts(d);
-    const get = (type) => (parts.find((p) => p.type === type) || {}).value || '';
-    return `${get('day')}/${get('month')}/${get('year')} at ${get('hour')}:${get('minute')} ${get('dayPeriod')}`;
+    return fmtDateTime(value);
   }
   function rulesToBullets(text) {
     const lines = String(text || '').split(/\r?\n/)

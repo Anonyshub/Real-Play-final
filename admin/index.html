@@ -419,20 +419,24 @@
         <div class="section-head"><div><h3>Payments</h3><p>UPI top-up orders and verification state. Provider credentials and webhook secrets are never shown here.</p></div><button onclick="loadPayments()" class="btn btn-ghost">Reload</button></div>
         <div class="card stack" style="margin-bottom:10px">
           <div class="row" style="gap:8px;flex-wrap:wrap">
+            <input id="paySearch" class="input" style="max-width:220px" placeholder="Starts with username, mobile or email" oninput="paySearchDebounced()">
             <select id="payStatusFilter" class="input" style="max-width:180px" onchange="loadPayments()">
               <option value="">All statuses</option><option value="pending">Pending</option><option value="created">Created</option>
               <option value="credited">Credited</option><option value="failed">Failed</option><option value="flagged">Flagged</option>
             </select>
+            <input id="payFrom" class="input" type="date" onchange="loadPayments()" aria-label="From date">
+            <input id="payTo" class="input" type="date" onchange="loadPayments()" aria-label="To date">
           </div>
           <div id="paySummary" class="form-hint" style="margin:0"></div>
         </div>
         <div class="card card--flush">
           <div class="table-wrap">
             <table class="table">
-              <thead><tr><th>Order ID</th><th>Player</th><th>Amount</th><th>Status</th><th>Provider reference</th><th>Created</th><th>Credited</th><th></th></tr></thead>
-              <tbody id="payRows"><tr><td colspan="8" class="empty-cell">Loading…</td></tr></tbody>
+              <thead><tr><th>Order ID</th><th>Player</th><th>Mobile</th><th>In-game</th><th>Amount</th><th>Status</th><th>Reference</th><th>Date</th><th></th></tr></thead>
+              <tbody id="payRows"><tr><td colspan="9" class="empty-cell">Loading…</td></tr></tbody>
             </table>
           </div>
+          <div id="payPager"></div>
         </div>
       </div>
 
@@ -585,6 +589,15 @@
   </div>
 </div>
 
+<!-- PAYMENT DETAIL MODAL -->
+<div id="paymentModal" class="modal">
+  <div class="modal-box">
+    <div class="modal-head"><h3>Payment details</h3><button class="modal-x" onclick="rpCloseModal('paymentModal')" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
+    <div id="paymentBody"><div class="empty-cell">Loading…</div></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="rpCloseModal('paymentModal')">Close</button></div>
+  </div>
+</div>
+
 <!-- FINANCE DETAIL MODAL -->
 <div id="financeModal" class="modal">
   <div class="modal-box modal-box--wide">
@@ -609,9 +622,11 @@
 <div id="walletModal" class="modal">
   <div class="modal-box">
     <div class="modal-head"><h3>Manual wallet adjustment</h3><button class="modal-x" onclick="closeWalletModal()" aria-label="Close"><svg class="icon"><use href="#i-x"/></svg></button></div>
-    <p class="form-hint" style="margin-bottom:10px" id="walletWho"></p>
-    <div class="form-group"><label for="wAmount">Amount (₹)</label><input id="wAmount" class="input mono" type="number" step="0.01" placeholder="50 or -50"><p class="form-hint">Positive credits the player. Negative debits. Cannot take the balance below zero.</p></div>
-    <div class="form-group"><label for="wReason">Reason (required)</label><input id="wReason" class="input" maxlength="200" placeholder="e.g. UPI refund approved by owner"></div>
+    <div id="walletWho" class="adjust-player"></div>
+    <div class="form-group"><label for="wMode">Adjustment</label><select id="wMode" class="input" onchange="syncWalletAfter()"><option value="add">Add coins</option><option value="deduct">Deduct coins</option></select></div>
+    <div class="form-group"><label for="wAmount">Amount (coins)</label><input id="wAmount" class="input mono" type="number" step="1" min="1" inputmode="numeric" placeholder="50" oninput="syncWalletAfter()"></div>
+    <div id="wAfter" class="adjust-after">Balance after: —</div>
+    <div class="form-group"><label for="wReason">Reason (required, min 5 characters)</label><input id="wReason" class="input" maxlength="200" placeholder="e.g. UPI refund approved by owner"></div>
     <div id="wErr" class="note note--warn" style="display:none"></div>
     <div class="modal-actions"><button onclick="submitWalletAdjust()" class="btn" id="walletAdjustBtn">Apply adjustment</button><button onclick="closeWalletModal()" class="btn btn-ghost">Cancel</button></div>
   </div>
@@ -680,6 +695,7 @@ let activeRefund = null;
 let pushSearchTimer = null;
 let pushSearchSeq = 0;
 let financeKey = null;
+let paymentPage = 0;
 
 function esc(v) {
   return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -705,11 +721,27 @@ function parsePrizeInput(raw) {
     });
   } catch (e) { throw new Error('Position prizes: ' + e.message); }
 }
+const ADMIN_IST = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric',
+  hour: '2-digit', minute: '2-digit', hour12: true,
+});
+function adminIstDate(value) {
+  const raw = String(value).trim();
+  const local = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(raw);
+  if (local) {
+    return new Date(Date.UTC(
+      Number(local[1]), Number(local[2]) - 1, Number(local[3]),
+      Number(local[4]), Number(local[5]), Number(local[6] || 0)
+    ) - (5 * 60 + 30) * 60 * 1000);
+  }
+  return new Date(raw);
+}
 function fmt(value) {
   if (!value) return '—';
-  const d = new Date(String(value).replace(' ', 'T'));
+  const d = adminIstDate(value);
   if (isNaN(d.getTime())) return String(value);
-  return d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const p = Object.fromEntries(ADMIN_IST.formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.day}/${p.month}/${p.year} at ${p.hour}:${p.minute} ${p.dayPeriod}`;
 }
 function icon(name) { return '<svg class="icon"><use href="#i-' + name + '"/></svg>'; }
 
@@ -1791,37 +1823,83 @@ async function openCorrection() {
 }
 
 /* payments (Tranz UPI top-ups) */
+let paySearchTimer = null;
+function paySearchDebounced() {
+  clearTimeout(paySearchTimer);
+  paySearchTimer = setTimeout(function () { paymentPage = 0; loadPayments(); }, 250);
+}
 async function loadPayments() {
   const body = document.getElementById('payRows');
   if (!body) return;
-  body.innerHTML = '<tr><td colspan="8" class="empty-cell">Loading…</td></tr>';
+  body.innerHTML = '<tr><td colspan="9" class="empty-cell">Loading…</td></tr>';
+  const params = new URLSearchParams();
   const status = (document.getElementById('payStatusFilter') || {}).value || '';
+  const q = (document.getElementById('paySearch') || {}).value || '';
+  const from = (document.getElementById('payFrom') || {}).value || '';
+  const to = (document.getElementById('payTo') || {}).value || '';
+  if (status) params.set('status', status);
+  if (q.trim()) params.set('search', q.trim());
+  if (from) params.set('from', from);
+  if (to) params.set('to', to);
+  params.set('page', String(paymentPage));
+  params.set('limit', '20');
   try {
-    const rows = await apiFetchAdmin(API + '/api/admin/payments?limit=100' + (status ? '&status=' + encodeURIComponent(status) : ''));
-    S.payments = Array.isArray(rows) ? rows : [];
+    S.payments = await apiFetchAdmin(API + '/api/admin/payments?' + params.toString());
     renderPayments();
   } catch (e) {
-    body.innerHTML = '<tr><td colspan="8" class="empty-cell">' + esc(e.message) + '</td></tr>';
+    body.innerHTML = '<tr><td colspan="9" class="empty-cell">' + esc(e.message) + '</td></tr>';
   }
+}
+function paymentPageGo(delta) {
+  paymentPage = Math.max(0, paymentPage + delta);
+  loadPayments();
 }
 function renderPayments() {
   const body = document.getElementById('payRows');
-  const rows = S.payments || [];
+  const data = S.payments || { items: [], total: 0, page: 0, limit: 20 };
+  const rows = Array.isArray(data.items) ? data.items : [];
   body.innerHTML = rows.length ? rows.map(function (p) {
     const badge = p.status === 'credited' ? 'result' : (p.status === 'failed' ? 'cancelled' : (p.status === 'flagged' ? 'ongoing' : 'upcoming'));
-    return '<tr><td class="mono">' + esc(p.order_id || p.id) + '</td>' +
-      '<td class="mono">' + esc(p.user_id || '—') + '</td>' +
+    const id = esc(p.order_id || p.id);
+    return '<tr><td class="mono">' + id + '</td>' +
+      '<td>' + (p.user_id ? '<button class="btn btn-ghost btn-sm" onclick="viewUser(\'' + jss(p.user_id) + '\')">' + esc(p.username || 'Deleted user') + '</button>' : 'Deleted user') + '</td>' +
+      '<td class="mono">' + esc(p.phone || '—') + '</td>' +
+      '<td>' + esc(p.in_game_name || '—') + '</td>' +
       '<td class="money mono">' + money(p.amount) + '</td>' +
       '<td><span class="badge b-' + badge + '">' + esc(p.status) + '</span></td>' +
       '<td class="mono">' + esc(p.provider_reference || p.provider_order_id || '—') + '</td>' +
       '<td class="muted">' + esc(fmt(p.created_at)) + '</td>' +
-      '<td class="muted">' + esc(fmt(p.credited_at)) + '</td>' +
-      '<td>' + (p.status !== 'credited' ? '<button class="btn btn-ghost btn-sm" onclick="reconcilePayment(\'' + esc(p.order_id || p.id) + '\')">Check</button>' : '—') + '</td></tr>';
-  }).join('') : '<tr><td colspan="8" class="empty-cell">No payment orders match this filter.</td></tr>';
-  const counts = { credited: 0, pending: 0, flagged: 0, failed: 0 };
-  rows.forEach(function (p) { if (counts[p.status] !== undefined) counts[p.status]++; });
+      '<td><div class="btn-group"><button class="btn btn-ghost btn-sm" onclick="openPaymentDetail(\'' + jss(p.order_id || p.id) + '\')">Details</button>' +
+      (p.status !== 'credited' ? '<button class="btn btn-ghost btn-sm" onclick="reconcilePayment(\'' + jss(p.order_id || p.id) + '\')">Check</button>' : '') + '</div></td></tr>';
+  }).join('') : '<tr><td colspan="9" class="empty-cell">No payment orders match this filter.</td></tr>';
+  const total = Number(data.total || 0);
+  const pages = Math.max(1, Math.ceil(total / (data.limit || 20)));
+  const current = Number(data.page || 0) + 1;
+  const pager = document.getElementById('payPager');
+  if (pager) pager.innerHTML = '<div class="pager"><span>' + current + ' / ' + pages + ' · ' + total + ' orders</span><div class="btn-group">' +
+    '<button class="btn btn-ghost btn-sm" onclick="paymentPageGo(-1)"' + (current <= 1 ? ' disabled' : '') + '>Prev</button>' +
+    '<button class="btn btn-ghost btn-sm" onclick="paymentPageGo(1)"' + (current >= pages ? ' disabled' : '') + '>Next</button></div></div>';
   const sum = document.getElementById('paySummary');
-  if (sum) sum.textContent = rows.length + ' orders · ' + counts.credited + ' credited · ' + counts.pending + ' pending · ' + counts.flagged + ' flagged · ' + counts.failed + ' failed';
+  if (sum) sum.textContent = total + ' matching orders';
+}
+async function openPaymentDetail(id) {
+  document.getElementById('paymentBody').innerHTML = '<div class="empty-cell">Loading…</div>';
+  rpOpenModal('paymentModal');
+  try {
+    const p = await apiFetchAdmin(API + '/api/admin/payments/' + encodeURIComponent(id));
+    document.getElementById('paymentBody').innerHTML = '<dl class="player-kv">' +
+      '<dt>Order</dt><dd class="mono">' + esc(p.order_id) + '</dd>' +
+      '<dt>Player</dt><dd>' + (p.user_id ? '<button class="btn btn-ghost btn-sm" onclick="closePlayerModal();rpCloseModal(\'paymentModal\');viewUser(\'' + jss(p.user_id) + '\')">' + esc(p.username) + '</button>' : 'Deleted user · ' + esc(p.user_id)) + '</dd>' +
+      '<dt>Mobile</dt><dd class="mono">' + esc(p.phone_full || p.phone || '—') + '</dd>' +
+      '<dt>In-game name</dt><dd>' + esc(p.in_game_name || '—') + '</dd>' +
+      '<dt>Amount</dt><dd class="money">' + money(p.amount) + '</dd>' +
+      '<dt>Status</dt><dd>' + esc(p.status) + '</dd>' +
+      '<dt>Reference</dt><dd class="mono">' + esc(p.provider_reference || p.provider_order_id || '—') + '</dd>' +
+      '<dt>Created</dt><dd>' + esc(fmt(p.created_at)) + '</dd>' +
+      '</dl>';
+  } catch (e) {
+    document.getElementById('paymentBody').innerHTML = '<div class="note note--warn">' + esc(e.message) + '</div>';
+  }
 }
 async function reconcilePayment(id) {
   if (!(await uiConfirm('Re-check this order with the provider? Coins are credited only if the provider confirms full payment.', 'Check payment'))) return;
@@ -2312,7 +2390,7 @@ function renderPlayer() {
           (locked ? '<dt>Locked</dt><dd>' + esc(u.locked_reason || 'Account compromised') + '</dd>' : '') +
         '</dl>' +
         '<div class="player-section"><h4>Balance actions</h4><div class="btn-group">' +
-          (can('walletAdjust') ? '<button class="btn btn-ghost btn-sm" onclick="closePlayerModal();openWalletAdjust(\'' + esc(u.id) + '\')">Adjust wallet</button>' : '') +
+          (can('walletAdjust') ? '<button class="btn btn-ghost btn-sm" onclick="openWalletAdjust(\'' + esc(u.id) + '\')">Adjust wallet</button>' : '') +
           (u.banned
             ? '<button class="btn btn-ghost btn-sm" onclick="unbanUserFromPlayer()">Unban</button>'
             : '<button class="btn btn-danger btn-sm" onclick="banUserFromPlayer()">Ban</button>') +
@@ -2384,9 +2462,12 @@ function renderPlayerHistory(kind) {
         '<td>' + esc(t.type) + '</td><td>' + esc(t.method || '—') + '</td><td>' + esc(fmt(t.created_at)) + '</td></tr>';
     }).join('');
   } else if (kind === 'topups') {
-    head = '<th>Date</th><th>Amount</th><th>Status</th><th>Reference</th>';
+    head = '<th>Player</th><th>Mobile</th><th>In-game</th><th>Date</th><th>Amount</th><th>Status</th><th>Reference</th>';
     body = rows.map(function (t) {
-      return '<tr><td class="muted">' + esc(fmt(t.created_at)) + '</td>' +
+      return '<tr><td>' + esc(t.username || 'Player') + '</td>' +
+        '<td class="mono">' + esc(t.phone || '—') + '</td>' +
+        '<td>' + esc(t.in_game_name || '—') + '</td>' +
+        '<td class="muted">' + esc(fmt(t.created_at)) + '</td>' +
         '<td class="money mono">' + money(Number(t.amount || 0)) + '</td>' +
         '<td>' + esc(t.status || '—') + '</td>' +
         '<td class="mono">' + esc(t.reference || t.id || '—') + '</td></tr>';
@@ -2676,49 +2757,87 @@ async function unbanUser(id) {
 
 let walletAdjustId = null;
 let walletAdjustReq = null;
+let walletAdjustBalance = 0;
+let walletAdjustBusy = false;
 function openWalletAdjust(id) {
-  const u = S.users.find(function (x) { return String(x.id) === String(id); });
+  const fromDetail = playerState && playerState.data && String(playerState.data.user.id) === String(id);
+  const u = fromDetail ? playerState.data.user : S.users.find(function (x) { return String(x.id) === String(id); });
   walletAdjustId = String(id);
+  walletAdjustBalance = Number((u && u.wallet_balance) || 0);
   walletAdjustReq = 'w' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
-  document.getElementById('walletWho').textContent = u
-    ? (u.username || 'Player') + ' · ' + u.phone + ' · current balance ' + money(u.wallet_balance)
+  walletAdjustBusy = false;
+  document.getElementById('walletWho').innerHTML = u
+    ? '<b>' + esc(u.username || 'Player') + '</b> · ' + esc(u.phone || '—') + ' · current balance <b>' + money(walletAdjustBalance) + '</b>'
     : 'Player #' + String(id).slice(-8);
+  document.getElementById('wMode').value = 'add';
   document.getElementById('wAmount').value = '';
   document.getElementById('wReason').value = '';
   document.getElementById('wErr').style.display = 'none';
   const btn = document.getElementById('walletAdjustBtn');
   btn.disabled = false; btn.textContent = 'Apply adjustment';
+  syncWalletAfter();
   rpOpenModal('walletModal');
   document.getElementById('wAmount').focus();
 }
-function closeWalletModal() { rpCloseModal('walletModal'); }
+function syncWalletAfter() {
+  const box = document.getElementById('wAfter');
+  if (!box) return null;
+  const raw = Number(document.getElementById('wAmount').value);
+  const mode = document.getElementById('wMode').value;
+  const amount = Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+  const signed = mode === 'deduct' ? -amount : amount;
+  const after = walletAdjustBalance + signed;
+  const invalid = amount < 1 || (mode === 'deduct' && after < 0);
+  box.classList.toggle('is-invalid', invalid);
+  box.textContent = invalid
+    ? (amount < 1 ? 'Balance after: enter an amount' : 'Balance after: cannot go below zero')
+    : 'Balance after: ' + money(after);
+  return invalid ? null : signed;
+}
+function closeWalletModal() { if (!walletAdjustBusy) rpCloseModal('walletModal'); }
 async function submitWalletAdjust() {
-  const amount = Number(document.getElementById('wAmount').value);
+  if (walletAdjustBusy) return;
+  const signed = syncWalletAfter();
   const reason = document.getElementById('wReason').value.trim();
   const err = document.getElementById('wErr');
-  if (!Number.isFinite(amount) || amount === 0) {
-    err.textContent = 'Enter a non-zero amount.'; err.style.display = 'block'; return;
+  if (signed === null) {
+    err.textContent = document.getElementById('wAfter').textContent.replace('Balance after: ', '') + '.';
+    err.style.display = 'block'; return;
   }
-  if (Math.abs(amount) > 100000) {
-    err.textContent = 'Adjustment must be between -100000 and 100000.'; err.style.display = 'block'; return;
+  if (Math.abs(signed) > 100000) {
+    err.textContent = 'Adjustment must be 100000 coins or less.'; err.style.display = 'block'; return;
   }
-  if (reason.length < 3) {
-    err.textContent = 'A reason is required for every adjustment.'; err.style.display = 'block'; return;
+  if (reason.length < 5) {
+    err.textContent = 'Enter a reason of at least 5 characters.'; err.style.display = 'block'; return;
   }
   const btn = document.getElementById('walletAdjustBtn');
+  walletAdjustBusy = true;
   btn.disabled = true; btn.textContent = 'Applying…';
   err.style.display = 'none';
   try {
     const r = await apiFetchAdmin(API + '/api/admin/users/' + encodeURIComponent(walletAdjustId) + '/wallet-adjust', {
       method: 'POST',
-      body: JSON.stringify({ amount: amount, reason: reason, request_id: walletAdjustReq }),
+      body: JSON.stringify({ amount: signed, reason: reason, request_id: walletAdjustReq }),
     });
-    closeWalletModal();
-    await loadUsers();
-    toast((r.message || 'Wallet adjusted.') + ' New balance: ' + money(r.balance), 'success');
+    walletAdjustBalance = Number(r.balance);
+    if (playerState && playerState.data && String(playerState.data.user.id) === String(walletAdjustId)) {
+      playerState.data.user.wallet_balance = walletAdjustBalance;
+      renderPlayer();
+    } else {
+      const row = S.users.find(function (x) { return String(x.id) === String(walletAdjustId); });
+      if (row) row.wallet_balance = walletAdjustBalance;
+      renderUsers();
+    }
+    rpCloseModal('walletModal');
+    toast('Wallet adjusted. New balance: ' + money(walletAdjustBalance), 'success');
   } catch (e) {
-    err.textContent = e.message; err.style.display = 'block';
+    const msg = /INSUFFICIENT/i.test(e.message) ? 'That deduction is larger than the player balance.'
+      : /INVALID_AMOUNT/i.test(e.message) ? 'Enter a valid whole-coin amount.'
+        : 'Could not adjust the wallet. Try again.';
+    err.textContent = msg; err.style.display = 'block';
     btn.disabled = false; btn.textContent = 'Apply adjustment';
+  } finally {
+    walletAdjustBusy = false;
   }
 }
 

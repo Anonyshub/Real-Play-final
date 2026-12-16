@@ -274,7 +274,8 @@ async function webhook(payload, signature) {
       providerState.set(created.body.order_id, { status: 'paid', amount: 100, reference: 'UTRADM' });
       const list = await get('/api/admin/payments?status=pending', ownerToken);
       assert.strictEqual(list.status, 200);
-      assert.ok(list.body.some((p) => p.order_id === created.body.order_id));
+      const items = Array.isArray(list.body) ? list.body : (list.body.items || []);
+      assert.ok(items.some((p) => p.order_id === created.body.order_id));
       assert.ok(!JSON.stringify(list.body).includes('sandbox-test-only'));
       const recon = await post('/api/admin/payments/' + created.body.order_id + '/reconcile', {}, ownerToken);
       assert.strictEqual(recon.body.status, 'credited');

@@ -262,6 +262,10 @@ textarea.input{min-height:84px;resize:vertical}
 .player-section{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
 .player-section h4{font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin-bottom:10px}
 .topups-card{margin-top:12px}
+.adjust-player{padding:10px 12px;border:1px solid var(--line-2);border-radius:8px;margin-bottom:12px;font-size:12px}
+.adjust-player b{color:var(--lime)}
+.adjust-after{padding:10px 12px;border-radius:8px;background:rgba(200,241,53,.08);color:var(--lime);font-size:12px;margin-bottom:12px;font-variant-numeric:tabular-nums}
+.adjust-after.is-invalid{background:rgba(255,90,95,.10);color:#FF8A8D}
 .topups-card .player-kv dd .muted{font-size:10px;margin-left:6px}
 .player-list{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:6px}
 .player-list table{min-width:100%}

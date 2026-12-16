@@ -103,12 +103,16 @@ class RepoError extends Error {
 }
 
 const pad = (n) => String(n).padStart(2, '0');
+const IST_PARTS = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
 function fmtDate(d) {
   if (!d) return null;
   const x = new Date(d);
   if (isNaN(x.getTime())) return null;
-  return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()) +
-    ' ' + pad(x.getHours()) + ':' + pad(x.getMinutes()) + ':' + pad(x.getSeconds());
+  const parts = Object.fromEntries(IST_PARTS.formatToParts(x).map((p) => [p.type, p.value]));
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
 }
 function isoDate(d) {
   if (!d) return null;
@@ -119,7 +123,22 @@ function isoDate(d) {
 // Invalid Date, which surfaced to the admin UI as a generic 500 "Database error".
 // Reject unparseable match times with a clear 400 instead.
 function parseMatchTime(value) {
-  const d = new Date(value);
+  if (value instanceof Date) {
+    if (isNaN(value.getTime())) throw new RepoError('INVALID_MATCH_TIME', 'Invalid match time.', 400);
+    return value;
+  }
+  const raw = String(value == null ? '' : value).trim();
+  // The admin picker is always India time, even when the server runs in UTC.
+  const local = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(raw);
+  if (local) {
+    const y = Number(local[1]), mo = Number(local[2]), d = Number(local[3]);
+    const h = Number(local[4]), mi = Number(local[5]), se = Number(local[6] || 0);
+    if (mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || se > 59) {
+      throw new RepoError('INVALID_MATCH_TIME', 'Invalid match time. Use YYYY-MM-DD HH:MM:SS.', 400);
+    }
+    return new Date(Date.UTC(y, mo - 1, d, h, mi, se) - (5 * 60 + 30) * 60 * 1000);
+  }
+  const d = new Date(raw);
   if (isNaN(d.getTime())) {
     throw new RepoError('INVALID_MATCH_TIME', 'Invalid match time. Use YYYY-MM-DD HH:MM:SS.', 400);
   }
@@ -217,6 +236,10 @@ function sanitizePositionPrizesForDto(t) {
 function shortId(id) {
   const s = String(id || '');
   return s.length > 8 ? s.slice(-8) : s;
+}
+function maskPhone(phone) {
+  const s = String(phone || '');
+  return s.length >= 6 ? `${s.slice(0, 2)}****${s.slice(-4)}` : (s || '');
 }
 
 function walletTxFields({ id, userId, amount, type, status, method, tournamentId, reason, adminUsername, now, previousBalance, newBalance, initiator, idempotencyKey, extra }) {
@@ -1541,12 +1564,15 @@ class Repo {
   }
 
   // ---------------------------------------------------------------- payments
-  paymentDto(p) {
+  paymentDto(p, user = null) {
     if (!p) return null;
     return {
       id: p.id,
       order_id: p.id,
       user_id: p.userId,
+      username: user ? (user.username || 'Player') : 'Deleted user',
+      phone: user ? maskPhone(user.phone) : '',
+      in_game_name: p.inGameName || '',
       amount: Number(p.amount || 0),
       status: p.status || 'created',
       provider_order_id: p.providerOrderId || null,
@@ -1629,18 +1655,49 @@ class Repo {
     return this.getPayment(id);
   }
 
-  async listPayments({ status, userId, limit = 100 } = {}) {
-    // A status filter combined with orderBy needs a Firestore composite index.
-    // Read the most recent bounded page and filter locally to avoid a 500.
-    const per = Math.min(Math.max(Number(limit) || 100, 1), 100);
+  async listPayments({ status, userId, search, from, to, page = 0, limit = 20 } = {}) {
+    const per = Math.min(Math.max(Number(limit) || 20, 1), 20);
+    const p = Math.max(Number(page) || 0, 0);
+    let allowedUsers = null;
+    const q = String(search || '').trim();
+    if (q) {
+      const matches = await this.adminUserSuggest(q, { limit: 100 });
+      allowedUsers = new Set(matches.items.map((u) => String(u.id)));
+    }
     const rows = await this.db.query(COLL.payments, {
       orderBy: [{ field: 'createdAt', dir: 'desc' }],
-      limit: per,
+      limit: 500,
     });
-    return rows
-      .filter((p) => !status || String(p.status || '') === String(status))
-      .filter((p) => !userId || String(p.userId || '') === String(userId))
-      .map((p) => this.paymentDto(p));
+    const fromMs = from ? new Date(from).getTime() : NaN;
+    const toMs = to ? new Date(to).getTime() + 86400000 : NaN;
+    const filtered = rows
+      .filter((r) => !status || String(r.status || '') === String(status))
+      .filter((r) => !userId || String(r.userId || '') === String(userId))
+      .filter((r) => !allowedUsers || allowedUsers.has(String(r.userId)))
+      .filter((r) => {
+        if (!isNaN(fromMs) && new Date(r.createdAt).getTime() < fromMs) return false;
+        if (!isNaN(toMs) && new Date(r.createdAt).getTime() > toMs) return false;
+        return true;
+      });
+    const pageRows = filtered.slice(p * per, p * per + per);
+    const users = await this.db.getMany(COLL.users, pageRows.map((r) => r.userId));
+    const byId = new Map(users.map((u) => [String(u.id), u]));
+    return {
+      items: pageRows.map((r) => this.paymentDto(r, byId.get(String(r.userId)) || null)),
+      page: p,
+      limit: per,
+      total: filtered.length,
+    };
+  }
+
+  async getPaymentDetails(id) {
+    const p = await this.db.get(COLL.payments, id);
+    if (!p) throw new RepoError('ORDER_NOT_FOUND', 'Payment not found', 404);
+    const user = await this.db.get(COLL.users, p.userId);
+    const dto = this.paymentDto(p, user || null);
+    dto.phone_full = user ? (user.phone || '') : '';
+    dto.player_short_id = shortId(p.userId);
+    return dto;
   }
 
   // Single transaction: repeated webhooks, status checks and parallel calls
@@ -2022,7 +2079,20 @@ class Repo {
       }),
       this.db.count(spec.col, spec.where),
     ]);
-    return { items: rows.map(spec.map), page: p, limit: per, total };
+    let items = rows.map(spec.map);
+    if (kind === 'topups') {
+      const users = await this.db.getMany(COLL.users, [...new Set(rows.map((r) => r.userId))]);
+      const byId = new Map(users.map((u) => [String(u.id), u]));
+      items = rows.map((r) => {
+        const dto = this.walletTxDto(r);
+        const u = byId.get(String(r.userId));
+        dto.username = u ? (u.username || 'Player') : 'Deleted user';
+        dto.phone = u ? maskPhone(u.phone) : '';
+        dto.in_game_name = r.inGameName || '';
+        return dto;
+      });
+    }
+    return { items, page: p, limit: per, total };
   }
 
   async setBan(uid, banned, reason) {
