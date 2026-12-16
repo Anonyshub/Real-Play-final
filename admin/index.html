@@ -83,6 +83,7 @@
       <div class="nav-item" data-tab="leaderboard" onclick="switchTab('leaderboard')"><svg class="icon"><use href="#i-chart"/></svg>Leaderboard</div>
       <div class="nav-group">Site</div>
       <div class="nav-item" data-tab="announcement" onclick="switchTab('announcement')"><svg class="icon"><use href="#i-megaphone"/></svg>Announcement</div>
+      <div class="nav-item" id="navSocials" data-tab="socials" onclick="switchTab('socials')"><svg class="icon"><use href="#i-share"/></svg>Socials</div>
       <div class="nav-item" data-tab="settings" onclick="switchTab('settings')"><svg class="icon"><use href="#i-settings"/></svg>Settings</div>
       <div class="nav-group" id="navOwnerGroup" style="display:none">Owner</div>
       <div class="nav-item is-hidden" id="navAdmins" data-tab="admins" onclick="switchTab('admins')"><svg class="icon"><use href="#i-users"/></svg>Admins</div>
@@ -421,6 +422,25 @@
               <tbody id="payRows"><tr><td colspan="8" class="empty-cell">Loading…</td></tr></tbody>
             </table>
           </div>
+        </div>
+      </div>
+
+      <!-- SOCIALS -->
+      <div id="tab-socials" style="display:none">
+        <div class="section-head"><div><h3>Socials</h3><p>Links published in the user app and live lobby. Leave a field empty to hide it.</p></div><button onclick="loadSocials()" class="btn btn-ghost">Reload</button></div>
+        <div class="card stack">
+          <div class="form-grid" id="socialFields">
+            <div class="form-group"><label for="socYoutube">YouTube</label><input id="socYoutube" class="input" placeholder="https://youtube.com/@channel"></div>
+            <div class="form-group"><label for="socInstagram">Instagram</label><input id="socInstagram" class="input" placeholder="https://instagram.com/account"></div>
+            <div class="form-group"><label for="socFacebook">Facebook</label><input id="socFacebook" class="input" placeholder="https://facebook.com/page"></div>
+            <div class="form-group"><label for="socX">X / Twitter</label><input id="socX" class="input" placeholder="https://x.com/account"></div>
+            <div class="form-group"><label for="socTelegram">Telegram</label><input id="socTelegram" class="input" placeholder="https://t.me/channel"></div>
+            <div class="form-group"><label for="socWhatsapp">WhatsApp</label><input id="socWhatsapp" class="input" placeholder="https://wa.me/919876543210"></div>
+            <div class="form-group"><label for="socWebsite">Website</label><input id="socWebsite" class="input" placeholder="https://example.com"></div>
+            <div class="form-group"><label for="socDiscord">Discord</label><input id="socDiscord" class="input" placeholder="https://discord.gg/invite"></div>
+          </div>
+          <div id="socialPreview" class="form-hint"></div>
+          <div class="modal-actions"><button onclick="saveSocials()" class="btn">Save social links</button></div>
         </div>
       </div>
 
@@ -930,6 +950,7 @@ function applyRoleUI() {
   const hideTabs = {
     withdraws: !can('manageWithdrawals'),
     payments: !can('manageWithdrawals'),
+    socials: !can('manageWithdrawals'),
     deposits: !can('walletAdjust'),
     settings: !can('updateSensitiveSettings') && !can('manageBanners'),
   };
@@ -946,7 +967,7 @@ function switchTab(t, opts) {
   opts = opts || {};
   if (t === 'deposits' && !(S.settings && S.settings.features && S.settings.features.manualDeposits === true)) t = 'dash';
   if ((t === 'admins' || t === 'audit') && !(ME && ME.is_owner)) t = 'dash';
-  const tabs = ['dash', 'tournaments', 'games', 'banners', 'announcement', 'push', 'users', 'withdraws', 'refunds', 'payments', 'deposits', 'leaderboard', 'settings', 'admins', 'audit'];
+  const tabs = ['dash', 'tournaments', 'games', 'banners', 'announcement', 'socials', 'push', 'users', 'withdraws', 'refunds', 'payments', 'deposits', 'leaderboard', 'settings', 'admins', 'audit'];
   document.querySelectorAll('.nav-item').forEach(function (el) { el.classList.toggle('active', el.dataset.tab === t); });
   tabs.forEach(function (x) {
     const el = document.getElementById('tab-' + x);
@@ -954,7 +975,7 @@ function switchTab(t, opts) {
   });
   document.getElementById('pageTitle').textContent = {
     dash: 'Dashboard', tournaments: 'Matches', games: 'Games', banners: 'Banners',
-    announcement: 'Announcement', push: 'Notifications', users: 'Players',
+    announcement: 'Announcement', socials: 'Socials', push: 'Notifications', users: 'Players',
     withdraws: 'Withdrawals', refunds: 'Refunds', payments: 'Payments', deposits: 'Deposits / UTR', leaderboard: 'Leaderboard', settings: 'Settings',
     admins: 'Admins', audit: 'Audit log',
   }[t] || t;
@@ -972,6 +993,7 @@ function switchTab(t, opts) {
   if (t === 'payments') loadPayments();
   if (t === 'deposits') loadDeposits();
   if (t === 'leaderboard') loadLeaderboard();
+  if (t === 'socials') loadSocials();
   if (t === 'push') { loadPushHistory(); populatePushLists(); }
   if (t === 'settings') checkCurrentUpdate();
   if (t === 'admins') loadAdmins();
@@ -2732,6 +2754,38 @@ async function loadPushHistory() {
   } catch (e) { toast('Could not load notifications: ' + e.message, 'error'); }
 }
 
+/* social links */
+const SOCIAL_FIELDS = [
+  ['youtube', 'socYoutube'], ['instagram', 'socInstagram'], ['facebook', 'socFacebook'], ['x', 'socX'],
+  ['telegram', 'socTelegram'], ['whatsapp', 'socWhatsapp'], ['website', 'socWebsite'], ['discord', 'socDiscord'],
+];
+function renderSocialPreview() {
+  const box = document.getElementById('socialPreview');
+  if (!box) return;
+  const rows = SOCIAL_FIELDS.filter(function (f) { return (document.getElementById(f[1]) || {}).value || ''; });
+  box.textContent = rows.length ? 'Configured: ' + rows.map(function (f) { return f[0]; }).join(', ') : 'No social links configured.';
+}
+async function loadSocials() {
+  try {
+    const s = await apiFetchAdmin(API + '/api/admin/settings');
+    const links = (s && s.socials) || {};
+    SOCIAL_FIELDS.forEach(function (f) { const el = document.getElementById(f[1]); if (el) el.value = links[f[0]] || ''; });
+    renderSocialPreview();
+  } catch (e) { toast('Could not load social links: ' + e.message, 'error'); }
+}
+async function saveSocials() {
+  const socials = {};
+  SOCIAL_FIELDS.forEach(function (f) {
+    const v = (document.getElementById(f[1]) || {}).value || '';
+    if (v.trim()) socials[f[0]] = v.trim();
+  });
+  try {
+    await apiFetchAdmin(API + '/api/admin/settings', { method: 'PUT', body: JSON.stringify({ socials: socials }) });
+    toast('Social links saved.', 'success');
+    renderSocialPreview();
+  } catch (e) { toast('Could not save social links: ' + e.message, 'error'); }
+}
+
 /* release helpers */
 function refreshWebsite() {
   toast('Reloading the console with fresh assets…');
@@ -2814,6 +2868,10 @@ const playerSearchInput = document.getElementById('playerSearch');
 if (playerSearchInput) playerSearchInput.addEventListener('input', searchResultPlayers);
 const pushSearchInput = document.getElementById('pushPlayerSearch');
 if (pushSearchInput) pushSearchInput.addEventListener('input', searchPushPlayers);
+SOCIAL_FIELDS.forEach(function (f) {
+  const el = document.getElementById(f[1]);
+  if (el) el.addEventListener('input', renderSocialPreview);
+});
 document.addEventListener('click', function (e) {
   if (e.target && e.target.id !== 'playerSearch' && !e.target.closest('#playerSuggest')) showSuggestions([]);
   if (e.target && e.target.id !== 'pushPlayerSearch' && !e.target.closest('#pushPlayerResults')) {

@@ -120,6 +120,34 @@ const adminSrc = () => fs.readFileSync(path.resolve(__dirname, '..', 'admin', 'i
       }
     }),
 
+    t('results open outside the live lobby without a broken game route', async () => {
+      const src = appSrc();
+      assert.ok(src.includes("path === 'results'"), 'results route exists');
+      assert.ok(src.includes('renderResultsDetail'), 'results renderer exists');
+      assert.ok(src.includes('data-action="view-results"'), 'separate results action');
+      assert.ok(!/data-to="game\/\$\{d\.match_id/.test(src), 'broken lobby-to-game result link removed');
+      const tid = await repo.createTournament({
+        title: 'Result Link Match', entry_fee: 0, prize_pool: 100, per_kill: 1,
+        slots_total: 10, match_time: new Date(Date.now() + 3600000), status: 'result',
+      }, 'owner');
+      const r = await get('/api/tournaments/' + tid);
+      assert.strictEqual(r.status, 200);
+    }),
+
+    t('admin socials are validated and exposed to the user app', async () => {
+      const saved = await repo.updateSettings({
+        socials: { youtube: 'https://youtube.com/@realplay', telegram: '@realplay', bad: 'not a url' },
+      });
+      assert.strictEqual(saved.socials.youtube, 'https://youtube.com/@realplay');
+      assert.strictEqual(saved.socials.telegram, 'https://t.me/realplay');
+      assert.ok(!saved.socials.bad, 'invalid link rejected');
+      const src = appSrc();
+      assert.ok(src.includes('socialRows()'), 'user app reads social links');
+      assert.ok(src.includes('socialStripHtml()'), 'lobby shows social links');
+      const admin = adminSrc();
+      assert.ok(admin.includes('tab-socials') && admin.includes('saveSocials()'), 'admin socials tab and save');
+    }),
+
     t('phone layout avoids horizontal overflow at 360 and 390', () => {
       const css = cssSrc();
       const src = appSrc();

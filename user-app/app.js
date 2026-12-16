@@ -170,6 +170,19 @@
     const v = S.settings && S.settings.features && S.settings.features.paymentMaxAmount;
     return Number.isInteger(v) && v > 0 ? v : 10000;
   }
+  function socialRows() {
+    const links = (S.settings && S.settings.socials) || {};
+    const names = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook', x: 'X', telegram: 'Telegram', whatsapp: 'WhatsApp', website: 'Website', discord: 'Discord' };
+    const icons = { whatsapp: 'phone', telegram: 'send', youtube: 'share', instagram: 'share', facebook: 'share', x: 'share', website: 'share', discord: 'share' };
+    return Object.keys(links)
+      .filter((k) => names[k] && /^https?:\/\//i.test(String(links[k] || '')))
+      .map((k) => [names[k], String(links[k]), icons[k] || 'share']);
+  }
+  function socialStripHtml() {
+    const rows = socialRows();
+    if (!rows.length) return '';
+    return `<div class="lobby__socials"><small>Follow us</small><div class="lobby__social-links">${rows.map(([label, href]) => `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(label)}</a>`).join('')}</div></div>`;
+  }
   function payTestBanner() {
     return paymentsTestMode() ? '<div class="pay-test" role="status">Test mode: no real money</div>' : '';
   }
@@ -812,7 +825,7 @@
     location.hash = target;
   }
   function setNavActive(path) {
-    const map = { home: 'home', game: 'home', match: 'matches', lobby: 'matches', matches: 'matches', earn: 'earn', leaderboard: 'leaderboard', menu: 'menu', page: 'menu' };
+    const map = { home: 'home', game: 'home', match: 'matches', results: 'matches', lobby: 'matches', matches: 'matches', earn: 'earn', leaderboard: 'leaderboard', menu: 'menu', page: 'menu' };
     const active = map[path] || '';
     $$('.nav-item').forEach((b) => b.classList.toggle('is-active', b.dataset.nav === active));
   }
@@ -863,6 +876,7 @@
       if (path === 'home') await renderHome(viewRoot, seq);
       else if (path === 'game') await renderGame(viewRoot, seq, param);
       else if (path === 'match') await renderMatchDetail(viewRoot, seq, param);
+      else if (path === 'results') await renderResultsDetail(viewRoot, seq, param);
       else if (path === 'lobby') await renderLobby(viewRoot, seq, param);
       else if (path === 'matches') await renderMatches(viewRoot, seq, param || matchesTab);
       else if (path === 'earn') await renderEarn(viewRoot, seq);
@@ -1386,7 +1400,8 @@
         <div class="match__actions">
           <span class="subtle">${esc(t.game || '')}</span>
           ${t.joined
-            ? `<button class="btn btn--sm btn--primary" data-action="go" data-to="lobby/${esc(t.id)}">Live lobby</button>`
+            ? `${isResulted ? `<button class="btn btn--sm btn--ghost" data-action="view-results" data-id="${esc(t.id)}">View results</button>` : ''}
+               <button class="btn btn--sm btn--primary" data-action="go" data-to="lobby/${esc(t.id)}">Live lobby</button>`
             : `<button class="btn btn--sm ${btnClass}" ${joinedDisabled ? 'disabled' : ''} data-action="open-join" data-id="${esc(t.id)}">${label}</button>`}
         </div>
       </div>
@@ -1676,6 +1691,35 @@
     }
   }
 
+  // --------------------------------------------------------------- RESULTS
+  async function renderResultsDetail(root, seq, id) {
+    if (!id) { navigate('matches/completed'); return; }
+    root.innerHTML = `<div class="view">${lightTop('Result', 'Match result and winnings')}<div class="content"><div class="skeleton skeleton--light" style="height:160px"></div></div></div>`;
+    try {
+      const contests = await getContests(true);
+      if (seq !== renderSeq) return;
+      const match = (contests || []).find((t) => String(t.id) === String(id));
+      if (!match) {
+        root.innerHTML = `<div class="view">${lightTop('Result', 'Match result and winnings')}<div class="empty"><div class="empty__icon">${icon('trophy')}</div><h3>Result not found</h3><p>This match is not in your history yet.</p><button class="btn btn--primary" data-action="go" data-to="matches/completed">My matches</button></div></div>`;
+        return;
+      }
+      const rows = Array.isArray(match.result_summary) ? match.result_summary : [];
+      root.innerHTML = `<div class="view">${lightTop('#' + (match.match_no || String(match.id).slice(-6)), match.title || 'Match result')}<div class="content">
+        <div class="profile-card" style="padding:14px">
+          <div class="own-result" style="align-items:flex-start"><span>Your rank</span><b class="num">${esc(match.my_rank == null ? '—' : match.my_rank)}</b></div>
+          <div class="own-result" style="align-items:flex-start"><span>Your kills</span><b class="num">${Number(match.my_kills || 0)}</b></div>
+          <div class="own-result" style="align-items:flex-start"><span>Your reward</span><b class="num">${money(match.my_prize)}</b></div>
+          <p class="muted">Payout status: ${esc(match.payout_status || 'PUBLISHED')}</p>
+        </div>
+        ${rows.length ? `<h2 class="section-title">Top results</h2><div class="tx-list">${rows.map((w, i) => `<div class="tx"><div class="tx__icon">${icon('trophy')}</div><div class="tx__body"><strong>#${esc(w.rank || i + 1)} ${esc(w.username || 'Player')}</strong><small>${Number(w.kills || 0)} kills</small></div><div class="tx__amount num">${money(w.winnings)}</div></div>`).join('')}</div>` : ''}
+        <button class="btn btn--ghost btn--full" data-action="go" data-to="matches/completed">Back to my matches</button>
+      </div></div>`;
+    } catch (e) {
+      if (seq !== renderSeq) return;
+      showFatal(root, e.message || 'Could not load this result.', 'retry');
+    }
+  }
+
   // -------------------------------------------------------------- LIVE LOBBY
   function lobbyShell(title = 'Live Lobby') {
     return `<div class="view view--lobby">
@@ -1715,9 +1759,10 @@
         <h2>${cancelled ? 'Match cancelled' : 'Match completed'}</h2>
         <p class="lobby__subtle">The pre-match lobby is closed. ${cancelled ? 'Entry fees were refunded to joined players.' : 'Results and winnings are in your match history.'}</p>
         <div class="lobby__actions">
-          <button class="btn btn--primary" data-action="go" data-to="game/${esc(d.match_id || d.id)}">${cancelled ? 'Match details' : 'View results'}</button>
+          <button class="btn btn--primary" ${cancelled ? `data-action="go" data-to="match/${esc(d.match_id || d.id)}"` : `data-action="view-results" data-id="${esc(d.match_id || d.id)}"`}>${cancelled ? 'Match details' : 'View results'}</button>
           <button class="btn btn--ghost" data-action="go" data-to="matches/completed">My matches</button>
         </div>
+        ${socialStripHtml()}
       </div>`;
       return;
     }
@@ -1753,10 +1798,12 @@
         <div class="lobby__section-head"><h2>Instructions</h2></div>
         <p class="lobby__instructions">${esc(d.instructions || d.rules || 'Join before the match starts.')}</p>
       </div>
+      ${socialStripHtml()}
       <div class="lobby__refresh" id="lobbyUpdated">Live · updated ${esc(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }))} · refreshes every 6s</div>`;
   }
   async function renderLobby(root, seq, id) {
     if (!id) { navigate('matches/upcoming'); return; }
+    await getSettings(false).catch(() => null);
     root.innerHTML = lobbyShell();
     const load = async () => {
       try {
@@ -1949,6 +1996,7 @@
     if (c.whatsapp) rows.push(['WhatsApp', String(c.whatsapp).startsWith('http') ? c.whatsapp : `https://wa.me/${String(c.whatsapp).replace(/\D/g, '')}`, 'phone']);
     if (c.email) rows.push(['Email', `mailto:${c.email}`, 'send']);
     if (c.telegram) rows.push(['Telegram', String(c.telegram).startsWith('http') ? c.telegram : `https://t.me/${String(c.telegram).replace(/^@/, '')}`, 'send']);
+    socialRows().forEach((row) => rows.push(row));
     root.innerHTML = `<div class="view view--menu">${lightTop('Contact Us', 'Reach the REAL PLAY team')}<div class="content">
       ${rows.length ? `<div class="menu-list" style="margin:0">${rows.map(([label, href, ic]) => `<a class="menu-row" href="${esc(href)}" target="_blank" rel="noopener">${icon(ic)}<span>${label}</span>${icon('chev', 'chev')}</a>`).join('')}</div>`
         : `<div class="empty"><div class="empty__icon">${icon('phone')}</div><h3>Contact details coming soon</h3><p>The admin has not published support channels yet.</p></div>`}
@@ -2684,6 +2732,7 @@
     }
     if (action === 'game-retry') { if (gState) { const tab = gState.tab; gState.pages[tab] = undefined; loadGameTab(tab, false); } return; }
     if (action === 'matches-tab') { matchesTab = el.dataset.tab; navigate('matches/' + matchesTab); return; }
+    if (action === 'view-results') { navigate('results/' + el.dataset.id); return; }
     if (action === 'open-match-detail') { navigate('match/' + el.dataset.id); return; }
     if (action === 'view-joinings') { await openJoiningsSheet(el.dataset.id); return; }
     if (action === 'open-join') { await openJoinSheet(el.dataset.id); return; }

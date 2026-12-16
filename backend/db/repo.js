@@ -3134,7 +3134,7 @@ class Repo {
 
   async updateSettings(patch) {
     const allowed = [
-      'announcementText', 'importanceNotice', 'contact', 'faq', 'aboutUs', 'privacyPolicy', 'terms',
+      'announcementText', 'importanceNotice', 'contact', 'socials', 'faq', 'aboutUs', 'privacyPolicy', 'terms',
       'minPlayersByType', 'minPlayersByGame',
     ];
     const clean = {};
@@ -3157,6 +3157,32 @@ class Repo {
     }
     if (clean.contact !== undefined && (typeof clean.contact !== 'object' || Array.isArray(clean.contact))) {
       throw new RepoError('INVALID_CONTACT', 'Contact must be an object', 400);
+    }
+    if (clean.socials !== undefined) {
+      if (clean.socials === null || typeof clean.socials !== 'object' || Array.isArray(clean.socials)) {
+        throw new RepoError('INVALID_SOCIALS', 'Social links must be an object', 400);
+      }
+      const socials = {};
+      for (const [key, value] of Object.entries(clean.socials)) {
+        const name = String(key).replace(/[^a-z]/gi, '').toLowerCase();
+        const raw = String(value == null ? '' : value).trim();
+        if (!raw || !/^[a-z]+$/.test(name)) continue;
+        let url = raw;
+        if (!/^https?:\/\//i.test(url)) {
+          if (name === 'telegram') url = `https://t.me/${raw.replace(/^@/, '')}`;
+          else if (name === 'whatsapp') url = `https://wa.me/${raw.replace(/\D/g, '')}`;
+          else if (name === 'instagram') url = `https://instagram.com/${raw.replace(/^@/, '')}`;
+          else if (name === 'youtube') url = `https://youtube.com/${raw.replace(/^@/, '')}`;
+          else if (name === 'x') url = `https://x.com/${raw.replace(/^@/, '')}`;
+          else url = `https://${raw}`;
+        }
+        try {
+          const parsed = new URL(url);
+          if (!['http:', 'https:'].includes(parsed.protocol)) continue;
+          socials[name] = url.slice(0, 500);
+        } catch (_) { /* ignore invalid link */ }
+      }
+      clean.socials = socials;
     }
     await this.db.set(COLL.settings, 'app', clean, { merge: true });
     this._settingsCache = null;
@@ -3278,6 +3304,7 @@ class Repo {
       announcementText: '',
       importanceNotice: false,
       contact: { whatsapp: '', email: '', telegram: '' },
+      socials: {},
       faq: [],
       aboutUs: '',
       privacyPolicy: '',
