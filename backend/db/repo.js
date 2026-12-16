@@ -405,6 +405,8 @@ class Repo {
     if (!u) return null;
     return {
       id: u.id,
+      // Immutable across username/phone/email edits and bans.
+      public_id: u.publicId || ('RP' + String(u.id || '').toUpperCase()),
       phone: u.phone,
       username: u.username,
       email: u.email || null,
@@ -584,6 +586,7 @@ class Repo {
       target: n.target || 'all',
       target_user_id: n.targetUserId || null,
       target_match_id: n.targetMatchId || null,
+      screen: n.screen || (n.targetMatchId ? `match:${n.targetMatchId}` : 'notifications'),
       sent_count: Number(n.sentCount || 0),
       fail_count: Number(n.failCount || 0),
       push_status: n.pushStatus || 'pending',
@@ -838,7 +841,9 @@ class Repo {
           }
 
           const now = new Date();
-          const created = await tx.create(COLL.users, this.db.genId(), {
+          const stableId = this.db.genId();
+          const created = await tx.create(COLL.users, stableId, {
+            publicId: 'RP' + stableId.toUpperCase(),
             phone,
             username: cleanUsername,
             usernameLower: cleanUsername.toLowerCase(),
@@ -1764,8 +1769,8 @@ class Repo {
       id: p.id,
       order_id: p.id,
       user_id: p.userId,
-      username: user ? (user.username || 'Player') : 'Deleted user',
-      phone: user ? maskPhone(user.phone) : '',
+      username: !user ? 'Deleted user' : (user.banned ? 'Banned' : (user.username || 'Player')),
+      phone: user && !user.banned ? maskPhone(user.phone) : '',
       in_game_name: p.inGameName || '',
       amount: Number(p.amount || 0),
       status: p.status || 'created',
@@ -1889,7 +1894,7 @@ class Repo {
     if (!p) throw new RepoError('ORDER_NOT_FOUND', 'Payment not found', 404);
     const user = await this.db.get(COLL.users, p.userId);
     const dto = this.paymentDto(p, user || null);
-    dto.phone_full = user ? (user.phone || '') : '';
+    dto.phone_full = user && !user.banned ? (user.phone || '') : '';
     dto.player_short_id = shortId(p.userId);
     return dto;
   }
@@ -2289,6 +2294,39 @@ class Repo {
     return { items, page: p, limit: per, total };
   }
 
+  // A ban removes the player's gameplay and wallet activity. Payment orders are
+  // deliberately kept for reconciliation and are shown as "Banned" instead of a
+  // name. The user document stays as a minimal banned stub so ids never change.
+  async purgeUserData(uid) {
+    const where = [{ field: 'userId', op: '==', value: String(uid) }];
+    const cols = [COLL.joins, COLL.walletTx, COLL.withdraws, COLL.otps,
+      COLL.otpCodes, COLL.resetTokens, COLL.refunds, COLL.bankSms];
+    const removed = {};
+    const joins = await this.db.query(COLL.joins, { where, limit: 500 });
+    const slotIds = [];
+    for (const j of joins) {
+      if (Array.isArray(j.slotNumbers)) {
+        for (const n of j.slotNumbers) slotIds.push(`${j.tournamentId}_slot_${n}`);
+      }
+    }
+    for (const col of cols) {
+      const rows = await this.db.query(col, { where, limit: 500 });
+      if (rows.length) { await this.db.deleteMany(col, rows.map((r) => r.id)); }
+      removed[col] = rows.length;
+    }
+    if (slotIds.length) await this.db.deleteMany(COLL.slots, [...new Set(slotIds)]);
+    const notes = await this.db.query(COLL.notifications, {
+      where: [{ field: 'targetUserId', op: '==', value: String(uid) }], limit: 500,
+    });
+    if (notes.length) await this.db.deleteMany(COLL.notifications, notes.map((n) => n.id));
+    removed.notifications = notes.length;
+    removed.slots = slotIds.length;
+    await this.db.update(COLL.users, uid, { fcmTokens: [], emailVerifiedAt: null });
+    this._clearContentCache();
+    this._statsCache = null;
+    return removed;
+  }
+
   async setBan(uid, banned, reason) {
     const user = await this.db.get(COLL.users, uid);
     if (!user) throw new RepoError('NOT_FOUND', 'Not found', 404);
@@ -2296,6 +2334,7 @@ class Repo {
       banned: !!banned,
       banReason: banned ? (reason || 'Violation of fair play') : '',
     });
+    if (banned) await this.purgeUserData(uid);
   }
 
   // Aggregates, cached 60s. No counter document is used.
@@ -2861,6 +2900,7 @@ class Repo {
           targetUserId: j.userId,
           targetMatchId: String(id),
           sentBy: 'system',
+          screen: `match:${id}`,
         });
       }
     }
@@ -3827,13 +3867,14 @@ class Repo {
   }
 
   // ---------------------------------------------------------- notifications
-  async createNotification({ title, body, target, targetUserId, targetMatchId, sentBy, imageUrl }) {
+  async createNotification({ title, body, target, targetUserId, targetMatchId, sentBy, imageUrl, screen }) {
     const id = this.db.genId();
     await this.db.create(COLL.notifications, id, {
       title, body, imageUrl: imageUrl || null,
       target: target || 'all',
       targetUserId: targetUserId || null,
       targetMatchId: targetMatchId || null,
+      screen: screen || (targetMatchId ? `match:${targetMatchId}` : 'notifications'),
       sentBy: sentBy || null,
       sentCount: 0,
       failCount: 0,

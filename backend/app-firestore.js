@@ -1625,7 +1625,7 @@ app.post('/api/admin/tournaments/:id/result', adminAuth, requirePerm('declareRes
     await deliverPush(uids, {
       title: 'Result published',
       body: 'Kills, position and prize breakdown are now in your match history. Payout is processed separately.',
-      data: { screen: `match:${req.params.id}` },
+      data: { screen: `results:${req.params.id}` },
     });
   }
   res.json({
@@ -1774,6 +1774,7 @@ app.put('/api/admin/users/:id/identity', adminAuth, h(async (req, res) => {
       target: 'specific',
       targetUserId: req.params.id,
       sentBy: req.admin.username,
+      screen: 'profile',
     });
     await deliverPush([req.params.id], { title: 'Account details updated', body: `Support changed your ${masked}.`, data: { screen: 'profile' } }, nid);
   }
@@ -1972,14 +1973,23 @@ app.post('/api/admin/notifications', adminAuth, requirePerm('sendNotifications')
 
   if (mode === 'match') {
     if (!target_match_id) return res.status(400).json({ error: 'Choose a match' });
-    const rows = await repo.tournamentJoins(target_match_id);
+    let rows = await repo.tournamentJoins(target_match_id);
+    // Admin may send to all joined players or hand-pick a subset.
+    const picked = Array.isArray(req.body.target_user_ids) ? req.body.target_user_ids.map(String) : null;
+    if (picked) {
+      if (!picked.length) return res.status(400).json({ error: 'Select at least one player' });
+      const allowed = new Set(rows.map((r) => String(r.user_id)));
+      rows = rows.filter((r) => allowed.has(String(r.user_id)) && picked.includes(String(r.user_id)));
+      if (!rows.length) return res.status(400).json({ error: 'Selected players are not in this match' });
+    }
     if (!rows.length) return res.status(400).json({ error: 'No players joined this match yet' });
+    const screen = String((req.body || {}).screen || `match:${target_match_id}`).slice(0, 120);
     const ids = [];
     for (const row of rows) {
       const id = await repo.createNotification({
         title, body: message, target: 'specific',
         targetUserId: row.user_id, targetMatchId: target_match_id,
-        sentBy: req.admin.username, imageUrl: image_url,
+        sentBy: req.admin.username, imageUrl: image_url, screen,
       });
       ids.push(id);
       sent++;
@@ -1987,7 +1997,7 @@ app.post('/api/admin/notifications', adminAuth, requirePerm('sendNotifications')
     const uids = [...new Set(rows.map((r) => r.user_id))];
     pushResult = await deliverPush(uids, {
       title, body: message, imageUrl: image_url,
-      data: { screen: `match:${target_match_id}` },
+      data: { screen },
     });
     for (const id of ids) {
       await repo.touchNotification(id, {
