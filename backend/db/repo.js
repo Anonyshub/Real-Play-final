@@ -1634,14 +1634,16 @@ class Repo {
 
   // Single transaction: repeated webhooks, status checks and parallel calls
   // can never credit the same order twice.
-  async creditPayment(id, { providerReference, source } = {}) {
+  async creditPayment(id, { providerReference, source, allowFlagged = false } = {}) {
     return this.db.runTransaction(async (tx) => {
       const payment = await tx.get(COLL.payments, id);
       if (!payment) throw new RepoError('ORDER_NOT_FOUND', 'Payment order not found.', 404);
       if (payment.status === 'credited') {
         return { already: true, amount: Number(payment.amount || 0), balance: (await tx.get(COLL.users, payment.userId)) ? Number((await tx.get(COLL.users, payment.userId)).walletBalance || 0) : 0 };
       }
-      if (!['created', 'pending', 'verified'].includes(payment.status)) {
+      const creditable = ['created', 'pending', 'verified'].includes(payment.status) ||
+        (allowFlagged && payment.status === 'flagged');
+      if (!creditable) {
         throw new RepoError('ORDER_NOT_CREDITABLE', 'This order cannot be credited.', 409);
       }
       const user = await tx.get(COLL.users, payment.userId);

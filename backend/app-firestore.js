@@ -1074,6 +1074,7 @@ async function settlePayment(orderId, providerStatus, source) {
   const r = await repo.creditPayment(orderId, {
     providerReference: providerStatus.reference || null,
     source: source || 'status_check',
+    allowFlagged: source === 'admin_reconcile',
   });
   return { status: 'credited', already: r.already, amount: r.amount, balance: r.balance };
 }

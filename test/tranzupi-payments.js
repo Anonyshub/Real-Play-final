@@ -206,6 +206,10 @@ async function webhook(payload, signature) {
       assert.strictEqual(r.body.status, 'flagged', JSON.stringify(r.body));
       assert.strictEqual((await repo.db.get('users', u.user.id)).walletBalance, 0);
       assert.strictEqual((await repo.db.get('payments', created.body.order_id)).reviewReason, 'amount_mismatch');
+      providerState.set(created.body.order_id, { status: 'paid', amount: 100, reference: 'UTR789B' });
+      const recon = await post('/api/admin/payments/' + created.body.order_id + '/reconcile', {}, ownerToken);
+      assert.strictEqual(recon.body.status, 'credited', JSON.stringify(recon.body));
+      assert.strictEqual((await repo.db.get('users', u.user.id)).walletBalance, 100);
     }),
 
     t('failed/expired order never credits', async () => {
