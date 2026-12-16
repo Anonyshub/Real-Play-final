@@ -1014,15 +1014,26 @@ app.get('/api/tournaments/:id/members', h(async (req, res) => {
   res.json(await repo.tournamentMembers(req.params.id));
 }));
 
+app.get('/api/tournaments/:id/slots', h(async (req, res) => {
+  res.json(await repo.slotMap(req.params.id));
+}));
+
 app.get('/api/tournaments/:id/joined', auth, h(async (req, res) => {
   const join = await repo.hasJoined(req.params.id, req.user.id);
   res.json({ joined: !!join, data: join ? repo.joinDto(join) : null });
 }));
 
 app.post('/api/tournaments/:id/join', auth, h(async (req, res) => {
-  const { game_id, game_name } = req.body || {};
-  const inGameName = game_name ? `${game_id} (${game_name})` : (game_id || '');
-  const r = await repo.joinTournament(req.params.id, req.user.id, inGameName);
+  const body = req.body || {};
+  const slots = Array.isArray(body.slots) ? body.slots : null;
+  let r;
+  if (slots) {
+    r = await repo.joinTournamentSlots(req.params.id, req.user.id, slots, body.team_size || body.teamSize);
+  } else {
+    const { game_id, game_name } = body;
+    const inGameName = game_name ? `${game_id} (${game_name})` : (game_id || '');
+    r = await repo.joinTournament(req.params.id, req.user.id, inGameName);
+  }
   res.json({
     success: true,
     message: 'Joined! Coins deducted from wallet',
@@ -1032,6 +1043,8 @@ app.post('/api/tournaments/:id/join', auth, h(async (req, res) => {
     wallet_balance: r.balance,
     entry_fee: r.entry_fee,
     join_id: r.join_id,
+    team_id: r.team_id || null,
+    slots: r.slots || null,
   });
 }));
 

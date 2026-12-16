@@ -17,6 +17,7 @@ const COLL = {
   games: 'games',
   tournaments: 'tournaments',
   joins: 'joins',
+  slots: 'slots',
   walletTx: 'walletTx',
   withdraws: 'withdrawRequests',
   otps: 'otps',
@@ -171,6 +172,22 @@ function optionalPositiveInt(value, label, { max = 1000000 } = {}) {
   if (value === undefined || value === null || value === '') return null;
   const n = asCoin(value, label, { min: 1, required: true });
   if (n > max) throw new RepoError('INVALID_VALUE', `${label} is too large.`, 400);
+  return n;
+}
+
+// Team size is 1 (solo), 2 (duo) or 4 (squad). Old matches have no field and
+// are treated as solo so historical joins keep working unchanged.
+function parseTeamSize(value, maxPlayers) {
+  if (value === undefined || value === null || value === '') return 1;
+  const raw = String(value).trim().toLowerCase();
+  const alias = { solo: 1, duo: 2, squad: 4 };
+  const n = alias[raw] !== undefined ? alias[raw] : Number(value);
+  if (![1, 2, 4].includes(n)) {
+    throw new RepoError('INVALID_TEAM_SIZE', 'Team size must be 1 (solo), 2 (duo) or 4 (squad).', 400);
+  }
+  if (maxPlayers && Number(maxPlayers) % n !== 0) {
+    throw new RepoError('INVALID_TEAM_SIZE', 'Total slots must be a multiple of team size.', 400);
+  }
   return n;
 }
 
@@ -424,6 +441,7 @@ class Repo {
       prize_pool: Number(t.prizePool || 0),
       per_kill: Number(t.perKill || 0),
       match_type: t.type || t.matchType || 'Solo',
+      team_size: Number(t.teamSize || 1),
       map: t.map || 'Bermuda',
       slots_total: Number(t.maxPlayers || 0),
       slots_joined: Number(t.joinedCount || 0),
@@ -479,6 +497,11 @@ class Repo {
       kill_reward: Number(j.killReward || 0),
       position_reward: Number(j.positionReward || 0),
       total_reward: Number(j.winnings || 0),
+      team_id: j.teamId || null,
+      slot_numbers: Array.isArray(j.slotNumbers) ? j.slotNumbers : [],
+      in_game_names: Array.isArray(j.inGameNames) ? j.inGameNames : [],
+      is_payer: j.isPayer !== false,
+      team_size: Number(j.teamSize || 1),
     };
   }
 
@@ -1310,6 +1333,162 @@ class Repo {
 
       return { balance: newBalance, entry_fee: fee, join_id: joinId };
     });
+  }
+
+  // Current state of every slot in a match. New joins write one slot doc each;
+  // legacy solo joins (no slot docs) are mapped onto the first free slots so old
+  // matches keep rendering correctly without any data migration.
+  async slotMap(tid) {
+    const t = await this.db.get(COLL.tournaments, tid);
+    if (!t) throw new RepoError('NOT_FOUND', 'Match not found', 404);
+    const max = Number(t.maxPlayers || 0);
+    const teamSize = Number(t.teamSize || 1);
+    const docs = await this.db.query(COLL.slots, {
+      where: [{ field: 'tournamentId', op: '==', value: String(tid) }], limit: 1000,
+    });
+    const bySlot = new Map(docs.map((s) => [Number(s.slot), s]));
+    const joins = await this.db.query(COLL.joins, {
+      where: [{ field: 'tournamentId', op: '==', value: String(tid) }], limit: 500,
+    });
+    const users = await this.db.getMany(COLL.users, joins.map((j) => j.userId));
+    const userById = new Map(users.map((u) => [String(u.id), u]));
+    // Legacy joins occupy the earliest slots that have no slot doc.
+    let next = 1;
+    for (const j of joins.filter((x) => !x.teamId && !x.slotNumbers).sort((a, b) => new Date(a.joinedAt) - new Date(b.joinedAt))) {
+      while (next <= max && bySlot.has(next)) next++;
+      if (next > max) break;
+      bySlot.set(next, {
+        slot: next, userId: j.userId, teamId: null,
+        inGameName: j.inGameName || '', _legacy: true,
+      });
+      next++;
+    }
+    const slots = [];
+    for (let n = 1; n <= max; n++) {
+      const s = bySlot.get(n);
+      const u = s ? userById.get(String(s.userId)) : null;
+      slots.push({
+        slot: n,
+        taken: !!s,
+        in_game_name: s ? (s.inGameName || (u && u.username) || 'Taken') : null,
+        team_id: s ? (s.teamId || null) : null,
+      });
+    }
+    return { slots, team_size: teamSize, max_players: max };
+  }
+
+  // One transaction reserves every chosen slot, debits the total (entry fee x
+  // team size), records one walletTx and increments joinedCount by team size.
+  // If any slot was taken meanwhile, nothing is charged and SLOT_TAKEN is thrown
+  // with the freshest slot map so the client can refresh the grid.
+  async joinTournamentSlots(tid, uid, slots, teamSize) {
+    const input = Array.isArray(slots) ? slots : [];
+    if (!input.length) throw new RepoError('NO_SLOTS', 'Select at least one slot.', 400);
+    const team = Number(teamSize || 1);
+    if (![1, 2, 4].includes(team)) throw new RepoError('INVALID_TEAM_SIZE', 'Invalid team size.', 400);
+    if (input.length !== team) throw new RepoError('SLOT_COUNT', `Select exactly ${team} slot${team > 1 ? 's' : ''}.`, 400);
+    const picked = input.map((s) => ({
+      slot: Number(s && (s.slot !== undefined ? s.slot : s.number)),
+      inGameName: String((s && (s.inGameName || s.in_game_name)) || '').trim(),
+    }));
+    const nums = picked.map((p) => p.slot);
+    if (nums.some((n) => !Number.isInteger(n) || n < 1)) {
+      throw new RepoError('INVALID_SLOT', 'Choose valid slot numbers.', 400);
+    }
+    if (new Set(nums).size !== nums.length) throw new RepoError('DUPLICATE_SLOT', 'A slot can be chosen only once.', 400);
+    if (picked.some((p) => !p.inGameName)) throw new RepoError('MISSING_IGN', 'Enter an in-game name for every slot.', 400);
+    const names = picked.map((p) => p.inGameName.toLowerCase());
+    if (new Set(names).size !== names.length) throw new RepoError('DUPLICATE_IGN', 'In-game names must be unique within a match.', 409);
+
+    const result = await this.db.runTransaction(async (tx) => {
+      const [user, tournament, existing, slotDocs, joins] = [
+        await tx.get(COLL.users, uid),
+        await tx.get(COLL.tournaments, tid),
+        await tx.get(COLL.joins, String(tid) + '_' + String(uid)),
+        await tx.query(COLL.slots, {
+          where: [{ field: 'tournamentId', op: '==', value: String(tid) }], limit: 1000,
+        }),
+        await tx.query(COLL.joins, {
+          where: [{ field: 'tournamentId', op: '==', value: String(tid) }], limit: 500,
+        }),
+      ];
+      if (!user) throw new RepoError('USER_NOT_FOUND', 'User not found', 404);
+      if (user.status === 'locked') throw new RepoError('ACCOUNT_LOCKED', 'This account is locked.', 403);
+      if (user.banned) throw new RepoError('BANNED', 'You are banned and cannot join.', 403);
+      if (!tournament) throw new RepoError('NOT_FOUND', 'Match not found', 404);
+      if (tournament.status !== 'upcoming') throw new RepoError('NOT_UPCOMING', 'Not upcoming', 400);
+      if (effectiveStatus(tournament) !== 'upcoming') throw new RepoError('MATCH_STARTED', 'Joining closed at match start.', 400);
+      const deadline = tournament.registrationDeadline ? new Date(tournament.registrationDeadline).getTime() : NaN;
+      if (!isNaN(deadline) && deadline <= Date.now()) throw new RepoError('REGISTRATION_CLOSED', 'Registration closed.', 400);
+      if (existing) throw new RepoError('ALREADY_JOINED', 'Your team already joined this match.', 409);
+      if (Number(tournament.teamSize || 1) !== team) throw new RepoError('TEAM_MISMATCH', 'Team size does not match this match.', 400);
+      const max = Number(tournament.maxPlayers || 0);
+      if (nums.some((n) => n > max)) throw new RepoError('INVALID_SLOT', 'Slot number is outside this match.', 400);
+
+      const taken = new Map(slotDocs.map((s) => [Number(s.slot), s]));
+      // Legacy joins are not persisted as slot docs, so account for them.
+      let free = 1;
+      for (const j of joins.filter((x) => !x.teamId && !x.slotNumbers).sort((a, b) => new Date(a.joinedAt) - new Date(b.joinedAt))) {
+        while (free <= max && taken.has(free)) free++;
+        if (free <= max) taken.set(free, { slot: free, _legacy: true });
+        free++;
+      }
+      const conflicts = nums.filter((n) => taken.has(n));
+      if (conflicts.length) {
+        const err = new RepoError('SLOT_TAKEN', 'Some slots were just taken. Review the grid and pick again.', 409);
+        err.extra = { slots: conflicts, slot_map: await this.slotMap(tid) };
+        throw err;
+      }
+      // In-game names must be unique across the whole match.
+      const used = new Set();
+      for (const j of joins) {
+        for (const n of (Array.isArray(j.inGameNames) ? j.inGameNames : [j.inGameName])) {
+          if (n) used.add(String(n).toLowerCase());
+        }
+      }
+      for (const s of slotDocs) if (s.inGameName) used.add(String(s.inGameName).toLowerCase());
+      if (names.some((n) => used.has(n))) {
+        throw new RepoError('IGN_TAKEN', 'An in-game name is already used in this match.', 409);
+      }
+
+      const fee = asCoin(tournament.entryFee, 'Entry fee', { min: 0 }) * team;
+      const balance = Number(user.walletBalance || 0);
+      if (!Number.isInteger(balance)) throw new RepoError('INVALID_BALANCE', 'Wallet balance is invalid.', 500);
+      if (balance < fee) {
+        const err = new RepoError('INSUFFICIENT', 'Insufficient wallet. Add Money via UPI.', 402);
+        err.extra = { required: fee, balance, shortfall: fee - balance };
+        throw err;
+      }
+      const newBalance = balance - fee;
+      const joinId = String(tid) + '_' + String(uid);
+      const teamId = String(tid) + '_team_' + String(uid);
+      const entryTxId = `entry_${tid}_${uid}`;
+      const now = new Date();
+
+      picked.forEach((p) => {
+        tx.create(COLL.slots, `${tid}_slot_${p.slot}`, {
+          tournamentId: String(tid), slot: p.slot, userId: String(uid), teamId,
+          inGameName: p.inGameName, takenAt: now,
+        });
+      });
+      tx.create(COLL.joins, joinId, {
+        tournamentId: String(tid), userId: String(uid), teamId, teamSize: team,
+        isPayer: true, slotNumbers: nums, inGameNames: picked.map((p) => p.inGameName),
+        inGameName: picked[0].inGameName, joinedAt: now,
+        kills: 0, rank: null, killsReward: 0, killReward: 0, positionReward: 0,
+        winnings: 0, paid: false, entryPaid: true, paidAmount: fee, entryFee: fee,
+        entryTransactionId: entryTxId, refunded: false, refundId: null, status: 'joined',
+      });
+      tx.update(COLL.tournaments, tid, { joinedCount: Number(tournament.joinedCount || 0) + team });
+      tx.update(COLL.users, uid, { walletBalance: newBalance });
+      tx.create(COLL.walletTx, entryTxId, walletTxFields({
+        id: entryTxId, userId: uid, amount: -fee, type: 'debit', status: 'success',
+        method: 'entry_fee', tournamentId: tid, now, previousBalance: balance, newBalance,
+        initiator: `user:${uid}`, idempotencyKey: entryTxId,
+      }));
+      return { balance: newBalance, entry_fee: fee, join_id: joinId, team_id: teamId, slots: nums };
+    });
+    return result;
   }
 
   async myContests(uid) {
@@ -2363,18 +2542,28 @@ class Repo {
     const activeJoins = joins.filter((j) => !j.refunded);
     const users = await this.db.getMany(COLL.users, activeJoins.map((j) => j.userId));
     const byId = new Map(users.map((u) => [String(u.id), u]));
-    const players = activeJoins.map((j, index) => {
+    const players = [];
+    activeJoins.forEach((j) => {
       const u = byId.get(String(j.userId));
-      return {
-        slot: index + 1,
-        username: u ? (u.username || 'Player') : 'Player',
-        game_id: j.inGameName || '',
-        in_game_name: j.inGameName || '',
-        joined_at: fmtDate(j.joinedAt),
-      };
+      const names = Array.isArray(j.inGameNames) && j.inGameNames.length
+        ? j.inGameNames : [j.inGameName || ''];
+      const nums = Array.isArray(j.slotNumbers) && j.slotNumbers.length
+        ? j.slotNumbers : [];
+      names.forEach((name, i) => {
+        players.push({
+          slot: nums[i] != null ? nums[i] : (players.length + 1),
+          team_id: j.teamId || null,
+          username: u ? (u.username || 'Player') : 'Player',
+          game_id: name || '',
+          in_game_name: name || '',
+          joined_at: fmtDate(j.joinedAt),
+        });
+      });
     });
+    players.sort((a, b) => a.slot - b.slot);
     const total = Math.max(0, Number(t.maxPlayers || 0));
-    const joined = activeJoins.length;
+    // minPlayers and slot counts measure slots, not paying accounts.
+    const joined = activeJoins.reduce((n, j) => n + (Array.isArray(j.slotNumbers) && j.slotNumbers.length ? j.slotNumbers.length : 1), 0);
     const remaining = Math.max(0, total - joined);
     const status = effectiveStatus(t);
     return {
@@ -2386,6 +2575,7 @@ class Repo {
       game_id: t.gameId || null,
       match_type: t.type || t.matchType || 'Solo',
       game_mode: t.type || t.matchType || 'Solo',
+      team_size: Number(t.teamSize || 1),
       map: t.map || '',
       status,
       start_time: isoDate(t.startTime),
@@ -2428,6 +2618,13 @@ class Repo {
     const perKill = asCoin(data.per_kill, 'Per-kill reward', { min: 0 });
     const slots = data.slots_total === undefined || data.slots_total === null || data.slots_total === ''
       ? 48 : optionalPositiveInt(data.slots_total, 'Total slots');
+    const teamRaw = data.team_size !== undefined ? data.team_size : data.teamSize;
+    const teamSize = parseTeamSize(teamRaw, slots);
+    // Only derive the display type from team size when it was actually supplied;
+    // older callers pass match_type directly and must keep working unchanged.
+    const typeFromTeam = teamRaw !== undefined && teamRaw !== null && teamRaw !== ''
+      ? ({ 1: 'Solo', 2: 'Duo', 4: 'Squad' })[teamSize]
+      : null;
     const rawMin = data.min_players !== undefined ? data.min_players : data.minPlayers;
     const minPlayers = rawMin === undefined || rawMin === null || rawMin === '' ? 0 : optionalPositiveInt(rawMin, 'Minimum players');
     const rawPrizes = data.position_prizes !== undefined ? data.position_prizes : data.positionPrizes;
@@ -2439,7 +2636,8 @@ class Repo {
       game: gameTitle,
       gameId,
       matchNo: Math.floor(100000 + Math.random() * 900000),
-      type: data.match_type || 'Solo',
+      type: typeFromTeam || data.match_type || 'Solo',
+      teamSize,
       map: data.map || 'Bermuda',
       entryFee,
       prizePool,
@@ -2542,6 +2740,13 @@ class Repo {
     const nextSlots = data.slots_total !== undefined
       ? optionalPositiveInt(data.slots_total, 'Total slots')
       : Number(cur.maxPlayers || 0);
+    const teamRaw = data.team_size !== undefined ? data.team_size : data.teamSize;
+    const nextTeamSize = teamRaw !== undefined && teamRaw !== null && teamRaw !== ''
+      ? parseTeamSize(teamRaw, nextSlots)
+      : Number(cur.teamSize || 1);
+    if (nextSlots % nextTeamSize !== 0) {
+      throw new RepoError('INVALID_TEAM_SIZE', 'Total slots must be a multiple of team size.', 400);
+    }
     const deadlineRaw = data.registration_deadline !== undefined ? data.registration_deadline : data.registrationDeadline;
     const nextDeadline = deadlineRaw !== undefined
       ? (deadlineRaw ? parseMatchTime(deadlineRaw) : null)
@@ -2551,7 +2756,8 @@ class Repo {
       title: data.title !== undefined ? data.title : cur.title,
       game: gameTitle,
       gameId,
-      type: data.match_type !== undefined ? data.match_type : cur.type,
+      type: data.match_type !== undefined ? data.match_type : ({ 1: 'Solo', 2: 'Duo', 4: 'Squad' })[nextTeamSize] || cur.type,
+      teamSize: nextTeamSize,
       map: data.map !== undefined ? data.map : cur.map,
       entryFee: nextEntryFee,
       prizePool: nextPrizePool,
