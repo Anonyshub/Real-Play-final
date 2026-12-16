@@ -528,6 +528,7 @@
       <div class="form-group span-2"><label for="fBanner">Cover image URL</label>
         <div class="upload"><input id="fBanner" class="input" placeholder="/assets/placeholders/games/br-full-map.svg"><button type="button" class="btn btn-ghost" onclick="document.getElementById('fBannerFile').click()"><svg class="icon"><use href="#i-upload"/></svg>Upload</button></div>
         <input type="file" id="fBannerFile" accept="image/jpeg,image/png,image/webp" hidden onchange="uploadAsset('fBannerFile','fBanner','fBannerPreview')">
+        <button type="button" class="btn btn-danger btn-sm" data-action="clear-image" data-url="fBanner" data-file="fBannerFile" data-preview="fBannerPreview">Delete current banner</button>
         <img id="fBannerPreview" class="upload-preview" alt="Match cover preview" hidden>
       </div>
     </div>
@@ -595,6 +596,7 @@
     <div class="form-group"><label for="gImage">Cover image URL</label>
       <div class="upload"><input id="gImage" class="input" placeholder="/assets/placeholders/games/br-full-map.svg"><button type="button" class="btn btn-ghost" onclick="document.getElementById('gFile').click()"><svg class="icon"><use href="#i-upload"/></svg>Upload</button></div>
       <input type="file" id="gFile" accept="image/jpeg,image/png,image/webp" hidden onchange="uploadAsset('gFile','gImage','gPreview')">
+      <button type="button" class="btn btn-danger btn-sm" data-action="clear-image" data-url="gImage" data-file="gFile" data-preview="gPreview">Delete current banner</button>
       <img id="gPreview" class="upload-preview" alt="Game cover preview" hidden>
     </div>
     <div class="form-group"><label class="check"><input type="checkbox" id="gActive" checked> Visible on Home</label></div>
@@ -612,6 +614,7 @@
     <div class="form-group"><label for="bImage">Banner image URL</label>
       <div class="upload"><input id="bImage" class="input" placeholder="/assets/placeholders/banners/weekend-clash.svg"><button type="button" class="btn btn-ghost" onclick="document.getElementById('bFile').click()"><svg class="icon"><use href="#i-upload"/></svg>Upload</button></div>
       <input type="file" id="bFile" accept="image/jpeg,image/png,image/webp" hidden onchange="uploadAsset('bFile','bImage','bPreview')">
+      <button type="button" class="btn btn-danger btn-sm" data-action="clear-image" data-url="bImage" data-file="bFile" data-preview="bPreview">Delete current banner</button>
       <img id="bPreview" class="upload-preview" alt="Banner preview" hidden>
       <p class="form-hint">Recommended 1600 Ã— 700. Keep the left third clear for the title.</p>
     </div>
@@ -1966,6 +1969,15 @@ async function deleteBanner(id) {
     toast('Banner deleted.', 'success');
   } catch (e) { toast('Delete failed: ' + e.message, 'error'); }
 }
+function clearCurrentImage(urlId, fileId, previewId) {
+  const input = document.getElementById(urlId);
+  if (input) { input.value = ''; input.focus(); }
+  const file = document.getElementById(fileId);
+  if (file) file.value = '';
+  const preview = document.getElementById(previewId);
+  if (preview) { preview.hidden = true; preview.removeAttribute('src'); }
+  toast('Current banner removed. Save to apply.', 'success');
+}
 async function uploadAsset(fileId, urlId, previewId) {
   const file = (document.getElementById(fileId).files || [])[0];
   if (!file) return;
@@ -2873,6 +2885,8 @@ SOCIAL_FIELDS.forEach(function (f) {
   if (el) el.addEventListener('input', renderSocialPreview);
 });
 document.addEventListener('click', function (e) {
+  const clearBtn = e.target && e.target.closest('[data-action="clear-image"]');
+  if (clearBtn) { clearCurrentImage(clearBtn.dataset.url, clearBtn.dataset.file, clearBtn.dataset.preview); return; }
   if (e.target && e.target.id !== 'playerSearch' && !e.target.closest('#playerSuggest')) showSuggestions([]);
   if (e.target && e.target.id !== 'pushPlayerSearch' && !e.target.closest('#pushPlayerResults')) {
     const results = document.getElementById('pushPlayerResults');

@@ -163,6 +163,10 @@ const adminSrc = () => fs.readFileSync(path.resolve(__dirname, '..', 'admin', 'i
       assert.ok(!/Image must be 3 MB/.test(server), 'old backend message removed');
       assert.ok(admin.includes('file.size > 15 * 1024 * 1024'), 'admin client limit is 15 MB');
       assert.ok(admin.includes('Image must be 15 MB or smaller.'), 'admin client message updated');
+      assert.ok(admin.includes('clearCurrentImage'), 'clear current image helper exists');
+      for (const id of ['fBanner', 'gImage', 'bImage']) {
+        assert.ok(admin.includes(`data-url="${id}"`), 'missing delete current banner button for ' + id);
+      }
     }),
 
     t('phone layout avoids horizontal overflow at 360 and 390', () => {
