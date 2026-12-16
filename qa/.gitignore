@@ -1,0 +1,9 @@
+session.json
+server.log
+server.err
+server.pid
+buttons-*.json
+console-*.txt
+duo_out.txt
+explore_join.py
+__pycache__/
