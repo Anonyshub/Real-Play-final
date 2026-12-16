@@ -146,6 +146,7 @@ const adminSrc = () => fs.readFileSync(path.resolve(__dirname, '..', 'admin', 'i
       assert.ok(src.includes('socialStripHtml()'), 'lobby shows social links');
       const admin = adminSrc();
       assert.ok(admin.includes('tab-socials') && admin.includes('saveSocials()'), 'admin socials tab and save');
+      assert.ok(!admin.includes('socials: !can('), 'socials tab is visible to admins');
     }),
 
     t('phone layout avoids horizontal overflow at 360 and 390', () => {

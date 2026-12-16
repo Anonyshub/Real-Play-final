@@ -950,7 +950,6 @@ function applyRoleUI() {
   const hideTabs = {
     withdraws: !can('manageWithdrawals'),
     payments: !can('manageWithdrawals'),
-    socials: !can('manageWithdrawals'),
     deposits: !can('walletAdjust'),
     settings: !can('updateSensitiveSettings') && !can('manageBanners'),
   };

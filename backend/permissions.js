@@ -71,7 +71,7 @@ function can(admin, permission) {
 }
 
 // Settings an ordinary admin may change. Everything else is owner-only.
-const ADMIN_EDITABLE_SETTINGS = ['announcementText', 'importanceNotice'];
+const ADMIN_EDITABLE_SETTINGS = ['announcementText', 'importanceNotice', 'socials'];
 
 module.exports = {
   OWNER,
