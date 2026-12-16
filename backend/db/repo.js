@@ -1619,14 +1619,17 @@ class Repo {
   }
 
   async listPayments({ status, userId, limit = 100 } = {}) {
-    const where = [];
-    if (status) where.push({ field: 'status', op: '==', value: String(status) });
-    if (userId) where.push({ field: 'userId', op: '==', value: String(userId) });
+    // A status filter combined with orderBy needs a Firestore composite index.
+    // Read the most recent bounded page and filter locally to avoid a 500.
+    const per = Math.min(Math.max(Number(limit) || 100, 1), 100);
     const rows = await this.db.query(COLL.payments, {
-      where, orderBy: [{ field: 'createdAt', dir: 'desc' }],
-      limit: Math.min(Math.max(Number(limit) || 100, 1), 100),
+      orderBy: [{ field: 'createdAt', dir: 'desc' }],
+      limit: per,
     });
-    return rows.map((p) => this.paymentDto(p));
+    return rows
+      .filter((p) => !status || String(p.status || '') === String(status))
+      .filter((p) => !userId || String(p.userId || '') === String(userId))
+      .map((p) => this.paymentDto(p));
   }
 
   // Single transaction: repeated webhooks, status checks and parallel calls

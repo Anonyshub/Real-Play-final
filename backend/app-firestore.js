@@ -1042,6 +1042,10 @@ async function statusFromProvider(orderId, cfg) {
   const statusPath = process.env.TRANZUPI_STATUS_PATH;
   if (!statusPath) return null;
   const response = await payments.providerRequest(cfg, statusPath, { order_id: orderId });
+  const top = response.body ? String(response.body.status || '') : 'no_body';
+  const inner = response.body && response.body.result ? String(response.body.result.status || '') : '';
+  const msg = response.body && response.body.message ? String(response.body.message).replace(/[^\w.\- ]/g, '').slice(0, 80) : '';
+  console.log('[PAYMENTS] status', orderId, 'http', response.status, 'top', top, 'payment', inner, msg);
   if (!response.ok || !response.body) return null;
   return payments.parseStatusResponse(response.body);
 }

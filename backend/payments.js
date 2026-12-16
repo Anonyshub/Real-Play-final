@@ -62,6 +62,7 @@ function publicConfig() {
     minAmount: MIN_AMOUNT,
     maxAmount: MAX_AMOUNT,
     fee: FEE,
+    statusConfigured: !!process.env.TRANZUPI_STATUS_PATH,
     liveGateOpen: liveGateOpen(),
   };
 }
