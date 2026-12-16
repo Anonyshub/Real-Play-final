@@ -94,8 +94,8 @@ Set these env var NAMES in Render (never commit values):
 - `TRANZUPI_LIVE_BASE_URL` — live base URL, used only when the gate is open.
 - `TRANZUPI_CREATE_PATH` — optional, defaults to `/api/create-order`.
 - `TRANZUPI_STATUS_PATH` — server-to-server order-status path (must be supplied by the provider).
-- `TRANZUPI_WEBHOOK_SECRET` — webhook HMAC secret (must be supplied by the provider).
+- `TRANZUPI_WEBHOOK_SECRET` — optional; TranzUPI signs with the API key, so this can be left unset.
 - `PAYMENTS_ENABLED` — default false; when false the app shows "Add money is coming soon".
 
 Webhook URL to register: `https://realplay-5cui.onrender.com/api/payments/webhook`.
-Event names, signature header/format and the status path are not documented publicly; ask Tranz UPI support before enabling webhooks. The app uses status-API verification as the authoritative check. `MANUAL_DEPOSITS` remains false; screenshot/UTR/bank-SMS deposits stay off.
+Webhook is `application/x-www-form-urlencoded`; fields are k-sorted and HMAC-SHA256 signed with the API key, sent as `X-TranzUPI-Signature`. On webhook we re-confirm via Order status before crediting. `TRANZUPI_STATUS_PATH` still needs the provider's Order status reference. `MANUAL_DEPOSITS` remains false; screenshot/UTR/bank-SMS deposits stay off.

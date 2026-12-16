@@ -96,13 +96,16 @@ function mockFetch() {
     return { ok: true, status: 200, text: async () => JSON.stringify({ status: true, result: state }) };
   };
 }
-function sign(body) {
-  return crypto.createHmac('sha256', process.env.TRANZUPI_WEBHOOK_SECRET).update(body).digest('hex');
+function sign(rawForm) {
+  const fields = Object.fromEntries(new URLSearchParams(rawForm));
+  const message = Object.keys(fields).sort().map((k) => k + '=' + fields[k]).join('&');
+  const secret = process.env.TRANZUPI_WEBHOOK_SECRET || process.env.TRANZUPI_API_KEY;
+  return crypto.createHmac('sha256', secret).update(message).digest('hex');
 }
 async function webhook(payload, signature) {
-  const raw = JSON.stringify(payload);
+  const raw = new URLSearchParams(payload).toString();
   return request('POST', '/api/payments/webhook', undefined, null, raw, {
-    'Content-Type': 'application/json',
+    'Content-Type': 'application/x-www-form-urlencoded',
     'x-tranzupi-signature': signature === undefined ? sign(raw) : signature,
   });
 }

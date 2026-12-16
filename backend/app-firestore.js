@@ -1144,7 +1144,7 @@ app.post('/api/payments/webhook', h(async (req, res) => {
     return res.status(403).json({ error: 'Invalid signature' });
   }
   let payload;
-  try { payload = JSON.parse(raw.toString('utf8')); }
+  try { payload = Object.fromEntries(new URLSearchParams(raw.toString('utf8'))); }
   catch (_) { return res.status(400).json({ error: 'Invalid payload' }); }
   if (!payments.webhookTimestampValid(payload)) return res.status(400).json({ error: 'Stale event' });
   const orderId = payments.webhookOrderId(payload);
@@ -1153,7 +1153,11 @@ app.post('/api/payments/webhook', h(async (req, res) => {
   if (!payment) return res.status(404).json({ error: 'Order not found' });
   const cfg = payments.providerConfig();
   if (!cfg.available) return paymentsOffline(res);
-  const signed = payments.parseStatusResponse(payload);
+  const signed = {
+    status: 'paid',
+    amount: payload.amount,
+    reference: payload.utr || payload.txn_remark || null,
+  };
   const meaning = payments.statusMeaning(signed.status);
   if (meaning === 'failed') {
     await repo.updatePaymentProvider(orderId, { status: 'failed', failureReason: 'provider_failed' });

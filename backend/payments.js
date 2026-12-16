@@ -131,17 +131,16 @@ function statusMeaning(status) {
 }
 
 function verifyWebhookSignature(rawBody, signature) {
-  const secret = env('TRANZUPI_WEBHOOK_SECRET');
+  // Docs: application/x-www-form-urlencoded fields, ksort, join k=v with &,
+  // HMAC-SHA256 with the API key, hex, header X-TranzUPI-Signature.
+  const secret = env('TRANZUPI_WEBHOOK_SECRET') || env('TRANZUPI_API_KEY');
   if (!secret || !signature) return false;
-  const hex = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
-  const b64 = crypto.createHmac('sha256', secret).update(rawBody).digest('base64');
-  const given = String(signature);
-  const match = (a, b) => {
-    const x = Buffer.from(a);
-    const y = Buffer.from(b);
-    return x.length === y.length && crypto.timingSafeEqual(x, y);
-  };
-  return match(hex, given) || match(b64, given);
+  const fields = Object.fromEntries(new URLSearchParams(rawBody.toString('utf8')));
+  const message = Object.keys(fields).sort().map((k) => k + '=' + fields[k]).join('&');
+  const expected = crypto.createHmac('sha256', secret).update(message).digest('hex');
+  const a = Buffer.from(expected);
+  const b = Buffer.from(String(signature));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 function webhookTimestampValid(payload) {
