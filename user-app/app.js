@@ -2598,11 +2598,11 @@
     startPaymentPolling();
   }
 
-  // Resume with backoff: 1.5s, then growing to at most 5s, for up to 3 minutes.
+  // Resume with backoff: 1s, then growing to at most 5s, for up to 3 minutes.
   // One pending order is never replaced by a second order during this window.
   function startPaymentPolling() {
     stopPaymentPolling();
-    payPollDelay = 1500;
+    payPollDelay = 1000;
     payPollUntil = Date.now() + PAY_POLL_WINDOW_MS;
     scheduleNextPoll();
   }
@@ -3059,11 +3059,12 @@
   // re-check the durable pending order even if Android recreated the WebView.
   const maybeRecheckPayment = () => {
     if (document.hidden) return;
+    if (!state.user) return;
     if (!payActiveOrder) {
       try { if (localStorage.getItem('rp_pay_order')) restorePendingPayment(); } catch (_) { /* ignore */ }
-      return;
     }
-    // Do not reload the page on resume — keep the current screen state and
+    if (!payActiveOrder) return;
+    // Do not reload the page on resume: keep the current screen state and
     // simply check the one pending order again.
     checkPaymentStatus({ silent: true, force: true });
   };

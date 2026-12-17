@@ -77,11 +77,11 @@ async function start() {
     }
   }
 
-  // Automatic insufficient-player refunds run on the server so they work while
-  // players are offline and the admin app is closed.
+  // Automatic insufficient-player refunds and IDP-missing cancellations run on
+  // the server so they work while players are offline and the admin app is closed.
   if (BACKEND !== 'sqlite' && loaded.repo) {
     const { startRefundScheduler } = require('./refund-scheduler');
-    startRefundScheduler(loaded.repo);
+    startRefundScheduler(loaded.repo, { deliverPush: loaded.deliverPush });
     console.log('[BOOT] Refund scheduler started.');
   }
 

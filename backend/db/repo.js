@@ -2006,7 +2006,9 @@ class Repo {
     return this.db.runTransaction(async (tx) => {
       const w = await tx.get(COLL.withdraws, id);
       if (!w) throw new RepoError('NOT_FOUND', 'Not found', 404);
-      if (w.status !== 'pending') return { already: true, status: w.status };
+      if (w.status !== 'pending') {
+        return { already: true, status: w.status, userId: String(w.userId || ''), amount: Number(w.amount || 0), withdrawId: String(id) };
+      }
 
       const now = new Date();
       let user = null;
@@ -2037,7 +2039,7 @@ class Repo {
         processedAt: now,
         processedBy: adminUsername || null,
       });
-      return { success: true };
+      return { success: true, already: false, status, userId: String(w.userId || ''), amount: Number(w.amount || 0), withdrawId: String(id) };
     });
   }
 
@@ -2767,7 +2769,13 @@ class Repo {
     if (!cur) throw new RepoError('NOT_FOUND', 'Not found', 404);
     let roomVisible = !!cur.roomVisible;
     if (data.room_visible !== undefined) roomVisible = Number(data.room_visible) === 1;
-    if (data.room_id !== undefined && !data.room_id) roomVisible = false;
+    const nextRoomId = data.room_id !== undefined ? String(data.room_id || '') : String(cur.roomId || '');
+    const nextRoomPassword = data.room_password !== undefined ? String(data.room_password || '') : String(cur.roomPassword || '');
+    const credsChanged = (data.room_id !== undefined && nextRoomId !== String(cur.roomId || ''))
+      || (data.room_password !== undefined && nextRoomPassword !== String(cur.roomPassword || ''));
+    if (data.room_id !== undefined && !nextRoomId) roomVisible = false;
+    // Corrected credentials must be explicitly released again so joined players get the new IDP.
+    if (credsChanged && nextRoomId && nextRoomPassword && data.room_visible === undefined) roomVisible = false;
 
     let gameId = cur.gameId || null;
     let gameTitle = cur.game || 'Free Fire';
@@ -2786,6 +2794,9 @@ class Repo {
 
     const nextStatus = data.status || cur.status || 'upcoming';
     const oldStatus = cur.status || 'upcoming';
+    const nextOngoingAt = (nextStatus === 'ongoing')
+      ? (cur.ongoingAt || new Date())
+      : (cur.ongoingAt || null);
     const nextEntryFee = data.entry_fee !== undefined ? asCoin(data.entry_fee, 'Entry fee', { min: 0 }) : Number(cur.entryFee || 0);
     const nextPrizePool = data.prize_pool !== undefined ? asCoin(data.prize_pool, 'Prize pool', { min: 0 }) : Number(cur.prizePool || 0);
     const nextPerKill = data.per_kill !== undefined ? asCoin(data.per_kill, 'Per-kill reward', { min: 0 }) : Number(cur.perKill || 0);
@@ -2829,6 +2840,7 @@ class Repo {
       maxPlayers: nextSlots,
       startTime: data.match_time ? parseMatchTime(data.match_time) : cur.startTime,
       status: nextStatus,
+      ongoingAt: nextOngoingAt,
       bannerUrl: data.image_url !== undefined ? (data.image_url || null) : (cur.bannerUrl || null),
       rules: data.use_default_rules !== undefined || data.useDefaultRules !== undefined
         ? ((data.use_default_rules !== undefined ? !!data.use_default_rules : !!data.useDefaultRules)
@@ -2877,34 +2889,81 @@ class Repo {
     const t = await this.db.get(COLL.tournaments, id);
     if (!t) throw new RepoError('NOT_FOUND', 'Not found', 404);
     if (!t.roomId || !t.roomPassword) throw new RepoError('NO_ROOM', 'Set room ID and password first', 400);
-    const firstRelease = !t.roomVisible;
-    await this.db.update(COLL.tournaments, id, {
-      roomVisible: true,
-      roomReleasedAt: t.roomReleasedAt || new Date(),
-    });
 
-    let joinedUserIds = [];
-    // In-app notification for joined players only. Repeated releases must not
-    // spam the inbox.
-    if (firstRelease) {
-      const joins = await this.db.query(COLL.joins, {
-        where: [{ field: 'tournamentId', op: '==', value: String(id) }],
-        limit: 500,
+    // Release event identity is the actual credential pair. A corrected pair is a
+    // new event; the same pair is a duplicate (no re-spam).
+    const releaseKey = crypto.createHash('sha256')
+      .update(String(t.roomId) + '\n' + String(t.roomPassword), 'utf8')
+      .digest('hex').slice(0, 16);
+    const sameEvent = !!t.roomVisible && String(t.roomNotifiedReleaseKey || '') === releaseKey;
+    const now = new Date();
+
+    if (!sameEvent) {
+      await this.db.update(COLL.tournaments, id, {
+        roomVisible: true,
+        roomReleasedAt: now,
+        roomNotifiedReleaseKey: releaseKey,
+        roomNotifiedAt: now,
       });
-      joinedUserIds = joins.map((j) => j.userId);
-      for (const j of joins) {
-        await this.createNotification({
-          title: 'Room details released',
-          body: `${t.title}: Room ID ${t.roomId} • Password ${t.roomPassword}`,
-          target: 'specific',
-          targetUserId: j.userId,
-          targetMatchId: String(id),
-          sentBy: 'system',
-          screen: `match:${id}`,
+    } else if (!t.roomVisible) {
+      await this.db.update(COLL.tournaments, id, { roomVisible: true, roomReleasedAt: t.roomReleasedAt || now });
+    }
+
+    const joins = await this.db.query(COLL.joins, {
+      where: [{ field: 'tournamentId', op: '==', value: String(id) }],
+      limit: 500,
+    });
+    const joinedUserIds = [...new Set(joins.map((j) => String(j.userId || '')).filter(Boolean))];
+
+    // Title uses the exact match name from DB (actual match category/name).
+    const matchName = String(t.title || 'Match').trim() || 'Match';
+    const title = `Your ${matchName} IDP is released`;
+    const body = `${String(t.roomId)}\n${String(t.roomPassword)}`;
+    const screen = `match:${id}`;
+    const eventNotificationId = `roomrel_evt_${String(id)}_${releaseKey}`;
+
+    // Inbox records are per-user and deterministic so a retry never duplicates.
+    if (!sameEvent) {
+      for (const uid of joinedUserIds) {
+        const nid = `roomrel_${String(id)}_${releaseKey}_${String(uid)}`;
+        const existing = await this.db.get(COLL.notifications, nid);
+        if (existing) continue;
+        await this.db.create(COLL.notifications, nid, {
+          title, body, imageUrl: null,
+          target: 'specific', targetUserId: uid, targetMatchId: String(id),
+          screen, sentBy: 'system', sentCount: 0, failCount: 0, pushStatus: 'pending', createdAt: now,
         });
       }
     }
-    return { firstRelease, joinedUserIds, title: t.title };
+
+    // One event record tracks push delivery for this release event (outbox).
+    let eventDoc = await this.db.get(COLL.notifications, eventNotificationId);
+    if (!eventDoc) {
+      await this.db.create(COLL.notifications, eventNotificationId, {
+        title, body, imageUrl: null,
+        target: 'match_release', targetUserId: null, targetMatchId: String(id),
+        screen, sentBy: 'system', sentCount: 0, failCount: 0, pushStatus: 'pending',
+        releaseKey, createdAt: now,
+      });
+      eventDoc = { pushStatus: 'pending' };
+    }
+    const pushStatus = String((eventDoc && eventDoc.pushStatus) || 'pending');
+    // Retry only when nothing was delivered. "partial" means some devices already
+    // received the credentials, so a blind resend would duplicate.
+    const pushAlreadySent = pushStatus === 'sent' || pushStatus === 'no_tokens' || pushStatus === 'partial';
+
+    return {
+      firstRelease: !sameEvent,
+      released: !sameEvent,
+      duplicate: sameEvent,
+      joinedUserIds,
+      title,
+      body,
+      screen,
+      releaseKey,
+      eventNotificationId,
+      pushAlreadySent,
+    };
   }
 
   // ------------------------------------------------------ cancel / refunds
@@ -2958,10 +3017,11 @@ class Repo {
     });
     const pending = allJoins.filter((j) => !j.refunded);
     let creditedTotal = 0;
+    const outcomes = [];
 
     for (let i = 0; i < pending.length; i += 50) {
       const chunk = pending.slice(i, i + 50);
-      creditedTotal += await this.db.runTransaction(async (tx) => {
+      const chunkResult = await this.db.runTransaction(async (tx) => {
         // Every read happens before every write (Firestore transaction rule).
         const rows = [];
         for (const join of chunk) {
@@ -2979,6 +3039,7 @@ class Repo {
 
         const stamp = new Date();
         let credited = 0;
+        const rowOutcomes = [];
         for (const row of rows) {
           const { join, refundId, refund, user, ledger } = row;
           const amount = this._entryRefundAmount(join, t);
@@ -3007,9 +3068,13 @@ class Repo {
             tx.create(COLL.refunds, refundId, Object.assign({}, base, {
               status: 'failed', failureReason: 'User account not found', refundTransactionId: null,
             }));
+            rowOutcomes.push({ userId: String(join.userId), amount, status: 'failed', refundId, reason: 'User account not found' });
             continue;
           }
-          if (!user) continue;
+          if (!user) {
+            rowOutcomes.push({ userId: String(join.userId), amount, status: 'failed', refundId, reason: 'User account not found' });
+            continue;
+          }
 
           if (!ledger && amount > 0 && (!refund || refund.status !== 'completed')) {
             const before = Number(user.walletBalance || 0);
@@ -3019,6 +3084,7 @@ class Repo {
                   status: 'failed', failureReason: 'Invalid wallet balance', refundTransactionId: null,
                 }));
               }
+              rowOutcomes.push({ userId: String(join.userId), amount, status: 'failed', refundId, reason: 'Invalid wallet balance' });
               continue;
             }
             const after = before + amount;
@@ -3046,15 +3112,27 @@ class Repo {
           if (Array.isArray(join.slotNumbers)) {
             for (const n of join.slotNumbers) tx.delete(COLL.slots, `${String(id)}_slot_${n}`);
           }
+          rowOutcomes.push({ userId: String(join.userId), amount, status: 'completed', refundId, reason: null });
         }
-        return credited;
+        return { credited, outcomes: rowOutcomes };
       });
+      creditedTotal += Number(chunkResult.credited || 0);
+      outcomes.push(...(chunkResult.outcomes || []));
     }
 
     this._clearContentCache();
     this._statsCache = null;
     // credited counts wallet movements; free joins are still marked refunded.
-    return { success: true, refunded: pending.length, credited: creditedTotal, type, reason, status: 'cancelled' };
+    return {
+      success: true,
+      refunded: pending.length,
+      credited: creditedTotal,
+      type,
+      reason,
+      status: 'cancelled',
+      joinedUserIds: [...new Set(allJoins.map((j) => String(j.userId || '')).filter(Boolean))],
+      refundOutcomes: outcomes,
+    };
   }
 
   // Prize for a position comes only from the match's configured positionPrizes.

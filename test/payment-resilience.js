@@ -134,12 +134,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     }),
 
     t('lazy reconcile on wallet open settles a missed webhook order', async () => {
+      const balBefore = (await get('/api/my/wallet', userToken)).body.balance;
       const r = await post('/api/payments/create-order', { amount: 100 }, userToken);
       providerState.set(r.body.order_id, { status: 'paid', amount: 100, reference: 'UTR-LAZY' });
-      const before = (await get('/api/my/wallet', userToken)).body.balance;
-      await sleep(400); // fire-and-forget sweep
-      const after = (await get('/api/my/wallet', userToken)).body.balance;
-      assert.strictEqual(after, before + 100, 'pending order credited on app open');
+      // Wallet read awaits reconciliation so a missed webhook is credited before balance is returned.
+      const balAfter = (await get('/api/my/wallet', userToken)).body.balance;
+      assert.strictEqual(balAfter, balBefore + 100, 'pending order credited on app open');
+      const again = (await get('/api/my/wallet', userToken)).body.balance;
+      assert.strictEqual(again, balAfter, 'no double credit on second open');
     }),
 
     t('client persists the order and resumes with backoff, no full reload', async () => {

@@ -1180,7 +1180,11 @@ app.post('/api/payments/create-order', auth, h(async (req, res) => {
     customer_mobile: String((req.userDoc && req.userDoc.phone) || req.user.phone || ''),
     redirect_url: origin + '/user/#page/wallet',
   };
-  if (process.env.TRANZUPI_WEBHOOK_SECRET) body.server_url = origin + '/api/payments/webhook';
+  // Send a webhook URL so the provider can push status updates; verification
+  // uses TRANZUPI_WEBHOOK_SECRET or falls back to the configured API key.
+  if (process.env.TRANZUPI_WEBHOOK_SECRET || process.env.TRANZUPI_API_KEY) {
+    body.server_url = origin + '/api/payments/webhook';
+  }
   let providerMessage = '';
   try {
     const response = await payments.providerRequest(cfg, process.env.TRANZUPI_CREATE_PATH || payments.DEFAULT_CREATE_PATH, body);
@@ -1302,9 +1306,9 @@ app.post('/api/admin/payments/:id/reconcile', adminAuth, requirePerm('manageWith
 
 // -------------------------------------------------------------------- wallet
 app.get('/api/my/wallet', auth, h(async (req, res) => {
-  // Lazy reconciliation on app open: settle any of this user's pending orders
-  // that the webhook missed, without delaying the balance response.
-  sweepPendingPayments(req.user.id).catch(() => {});
+  // Reconcile this user's pending orders before reading balance so a missed
+  // webhook settles before the client sees a stale balance.
+  try { await sweepPendingPayments(req.user.id); } catch (_) {}
   res.json(await repo.getWallet(req.user.id));
 }));
 
@@ -1540,15 +1544,19 @@ app.post('/api/admin/tournaments/:id/end', adminAuth, requirePerm('manageMatches
 
 app.post('/api/admin/tournaments/:id/release-room', adminAuth, requirePerm('manageMatches'), h(async (req, res) => {
   const r = await repo.releaseRoom(req.params.id);
-  await repo.audit(req.admin.username, 'release_room', 'tournament', req.params.id, null);
-  if (r.firstRelease && r.joinedUserIds.length) {
+  await repo.audit(req.admin.username, 'release_room', 'tournament', req.params.id, {
+    released: !!r.released,
+    duplicate: !!r.duplicate,
+    recipients: (r.joinedUserIds || []).length,
+  });
+  if (r.joinedUserIds && r.joinedUserIds.length && !r.pushAlreadySent) {
     await deliverPush(r.joinedUserIds, {
-      title: 'Room details released',
-      body: `${r.title}: room ID and password are live`,
-      data: { screen: `match:${req.params.id}` },
-    });
+      title: r.title,
+      body: r.body,
+      data: { screen: r.screen || `match:${req.params.id}` },
+    }, r.eventNotificationId);
   }
-  res.json({ success: true, message: 'Room details released to joined players' });
+  res.json({ success: true, message: r.duplicate ? 'Room details already released for these credentials' : 'Room details released to joined players' });
 }));
 
 app.post('/api/admin/tournaments/:id/cancel', adminAuth, requirePerm('manageMatches'), h(async (req, res) => {
@@ -1877,6 +1885,39 @@ app.post('/api/admin/withdraws/:id/action', adminAuth, requirePerm('manageWithdr
   const { status, admin_txn_id, admin_note } = req.body || {};
   const r = await repo.withdrawAction(req.params.id, status, admin_txn_id, admin_note, req.admin.username);
   await repo.audit(req.admin.username, 'withdraw_' + status, 'withdraw', req.params.id, { amount: admin_txn_id || null });
+
+  // "Approved" in this workflow means the admin confirmed the UPI transfer was
+  // completed (the UI requires a transaction ID). Notify only the owner, once.
+  if (!r.already && r.status === 'approved' && r.userId) {
+    const nid = `wd_paid_${String(req.params.id)}`;
+    const existing = await repo.db.get('notifications', nid);
+    const payload = {
+      title: 'Withdrawal Successful',
+      body: 'Your withdrawal has been processed.',
+      data: { screen: 'wallet' },
+    };
+    if (!existing) {
+      await repo.db.create('notifications', nid, {
+        title: payload.title,
+        body: payload.body,
+        imageUrl: null,
+        target: 'specific',
+        targetUserId: String(r.userId),
+        targetMatchId: null,
+        screen: 'wallet',
+        sentBy: 'system',
+        sentCount: 0,
+        failCount: 0,
+        pushStatus: 'pending',
+        createdAt: new Date(),
+      });
+    }
+    const ps = existing ? String(existing.pushStatus || 'pending') : 'pending';
+    if (!(ps === 'sent' || ps === 'no_tokens' || ps === 'partial')) {
+      await deliverPush([String(r.userId)], payload, nid);
+    }
+  }
+
   res.json({ success: true, already: !!r.already });
 }));
 
@@ -2221,5 +2262,5 @@ app.use((err, req, res, next) => {
   res.status(500).json({ error: 'Something went wrong. Please try again.' });
 });
 
-module.exports = { app, repo, createRepo };
+module.exports = { app, repo, createRepo, deliverPush };
 
