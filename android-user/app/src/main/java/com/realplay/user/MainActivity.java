@@ -65,6 +65,7 @@ public class MainActivity extends Activity {
     private TextView statusText;
 
     private static final String HOME_URL = "https://realplay-5cui.onrender.com/user/";
+    private static final String SHELL_BUILD = "20261217e";
     private static final int REQUEST_INSTALL_PACKAGES = 1001;
     private static final int REQUEST_FILE_CHOOSER = 1002;
     private static final int REQUEST_CAMERA_PERMISSION = 1003;
@@ -97,7 +98,7 @@ public class MainActivity extends Activity {
             try {
                 return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
             } catch (Exception e) {
-                return 8;
+                return 9;
             }
         }
 
@@ -106,8 +107,13 @@ public class MainActivity extends Activity {
             try {
                 return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
             } catch (Exception e) {
-                return "1.6";
+                return "1.6.1";
             }
+        }
+
+        @JavascriptInterface
+        public String getShellBuild() {
+            return SHELL_BUILD;
         }
 
         @JavascriptInterface
@@ -158,6 +164,29 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String launchUrl() {
+        int vc = 9;
+        try { vc = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Exception ignored) {}
+        return HOME_URL + "?av=" + vc + "&shell=" + SHELL_BUILD;
+    }
+
+    // Clears only the WebView HTTP/resource cache once per app version so an
+    // existing install cannot keep serving an old cached shell. Does NOT clear
+    // cookies, localStorage, auth tokens, WebStorage, form data, or user data.
+    private void clearStaleWebCacheOnce() {
+        try {
+            int vc = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+            android.content.SharedPreferences prefs = getSharedPreferences("rp_web_cache", MODE_PRIVATE);
+            String key = "cache_cleared_vc_" + vc + "_" + SHELL_BUILD;
+            if (!prefs.getBoolean(key, false)) {
+                if (webView != null) webView.clearCache(true);
+                prefs.edit().putBoolean(key, true).apply();
+            }
+        } catch (Exception ignored) {
+            // Best effort: versioned launchUrl still forces a fresh shell request.
+        }
+    }
+
     private final Runnable startWakeAttempt = new Runnable() {
         @Override
         public void run() {
@@ -168,7 +197,7 @@ public class MainActivity extends Activity {
             }
             wakeAttempts++;
             mainFrameError = false;
-            webView.loadUrl(HOME_URL);
+            webView.loadUrl(launchUrl());
         }
     };
 
@@ -238,14 +267,22 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);
         s.setAllowFileAccess(true);
         s.setJavaScriptCanOpenWindowsAutomatically(true);
-        s.setCacheMode(WebSettings.LOAD_NO_CACHE);
-        s.setDomStorageEnabled(true);
+        // Use network by default; server sends no-store for the app shell and
+        // launchUrl() is versioned so existing installs cannot keep a stale shell.
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
         // Let the server distinguish the two Android WebViews from a public
         // browser while keeping the normal Android user-agent intact.
         String ua = s.getUserAgentString();
         if (ua == null) ua = "";
         if (!ua.contains("RealPlayAndroid")) {
-            s.setUserAgentString(ua + " RealPlayAndroid/1.6 UserApp/8");
+            String vName = "1.6.1";
+            int vCode = 9;
+            try {
+                android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+                if (pi.versionName != null) vName = pi.versionName;
+                vCode = pi.versionCode;
+            } catch (Exception ignored) {}
+            s.setUserAgentString(ua + " RealPlayAndroid/" + vName + " UserApp/" + vCode);
         }
 
         // Expose JavaScript interface for native update operations
@@ -367,7 +404,8 @@ public class MainActivity extends Activity {
             }
         });
 
-        webView.loadUrl(HOME_URL);
+        clearStaleWebCacheOnce();
+        webView.loadUrl(launchUrl());
     }
 
     @Override
