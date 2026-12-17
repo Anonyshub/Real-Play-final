@@ -90,10 +90,15 @@ function requestOrigin(req) {
 app.get('/', (req, res) => res.sendFile(path.join(rootDir, 'index.html')));
 app.get('/index.html', (req, res) => res.sendFile(path.join(rootDir, 'index.html')));
 app.get(['/privacy', '/privacy.html'], (req, res) => res.sendFile(path.join(rootDir, 'privacy.html')));
+const noStoreShell = (res) => {
+  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.set('Pragma', 'no-cache');
+  res.set('Expires', '0');
+};
 app.use('/assets', express.static(path.join(rootDir, 'assets')));
 app.use('/uploads', express.static(uploadDir));
-app.use('/admin', appOnly, express.static(path.join(rootDir, 'admin')));
-app.use('/user', appOnly, express.static(path.join(rootDir, 'user-app')));
+app.use('/admin', appOnly, express.static(path.join(rootDir, 'admin'), { setHeaders: noStoreShell, etag: false, lastModified: false }));
+app.use('/user', appOnly, express.static(path.join(rootDir, 'user-app'), { setHeaders: noStoreShell, etag: false, lastModified: false }));
 
 const imageUpload = multer({
   storage: multer.memoryStorage(),
