@@ -1114,12 +1114,41 @@
   function fmtIST(value) {
     return fmtDateTime(value);
   }
+  function rulesInline(text) {
+    // Escape first, then apply a tiny safe bold transform.
+    let s = esc(String(text || ''));
+    s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    return s;
+  }
   function rulesToBullets(text) {
-    const lines = String(text || '').split(/\r?\n/)
-      .map((line) => line.replace(/^[\s\-•]+/, '').trim())
-      .filter(Boolean)
-      .slice(0, 50);
-    return lines.length ? lines.map((line) => `<li>${esc(line)}</li>`).join('') : '<li>Play fairly and follow the match instructions.</li>';
+    const raw = String(text || '').replace(/\r\n/g, '\n').trim();
+    if (!raw) return '<p class="rules-empty">Rules will be shared before the match.</p>';
+    const lines = raw.split('\n');
+    let html = '';
+    let inList = false;
+    const closeList = () => { if (inList) { html += '</ul>'; inList = false; } };
+    for (let i = 0; i < lines.length; i++) {
+      const line = String(lines[i] || '').trim();
+      if (!line) { closeList(); continue; }
+      // Skip duplicate top title (card already shows it).
+      if (i === 0 && /^#\s+rules and regulations\s*$/i.test(line)) continue;
+      const h3 = line.match(/^###\s+(.+)/);
+      if (h3) { closeList(); html += '<h4 class="rules-h">' + rulesInline(h3[1]) + '</h4>'; continue; }
+      const h2 = line.match(/^##\s+(.+)/);
+      if (h2) { closeList(); html += '<h4 class="rules-h">' + rulesInline(h2[1]) + '</h4>'; continue; }
+      const h1 = line.match(/^#\s+(.+)/);
+      if (h1) { closeList(); html += '<h4 class="rules-h">' + rulesInline(h1[1]) + '</h4>'; continue; }
+      const bullet = line.match(/^[-•]\s+(.+)/);
+      if (bullet) {
+        if (!inList) { html += '<ul class="rules-list">'; inList = true; }
+        html += '<li>' + rulesInline(bullet[1]) + '</li>';
+        continue;
+      }
+      closeList();
+      html += '<p class="rules-p">' + rulesInline(line) + '</p>';
+    }
+    closeList();
+    return html || '<p class="rules-empty">Rules will be shared before the match.</p>';
   }
   function detailPrizeRows(t) {
     const list = Array.isArray(t.rank_prizes) && t.rank_prizes.length

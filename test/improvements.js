@@ -560,7 +560,8 @@ let opsToken;
       assert.strictEqual(r.body.game_mode, 'Squad');
       assert.strictEqual(r.body.joined_players.length, 1);
       assert.ok(!JSON.stringify(r.body).includes('SECRET'));
-      assert.ok(!JSON.stringify(r.body).includes('phone'));
+      assert.ok(!JSON.stringify(r.body).includes('9200000030'));
+      assert.ok(!JSON.stringify(r.body).includes('"phone"'));
       const missing = await get('/api/tournaments/nope/lobby');
       assert.strictEqual(missing.status, 404);
     }),

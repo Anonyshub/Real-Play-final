@@ -146,7 +146,7 @@ const manifest = () => fs.readFileSync(path.resolve(__dirname, '..', 'android-ad
       assert.strictEqual(byName.body.items[0].user_id, joined.user.id);
       assert.ok(byName.body.items[0].short_id && byName.body.items[0].in_game_name === 'IGN-ONE');
       assert.ok(!JSON.stringify(byName.body).includes(other.user.id), 'non-joined player excluded');
-      assert.ok(!JSON.stringify(byName.body).includes('phone'), 'no sensitive fields');
+      assert.ok(!JSON.stringify(byName.body).includes('"phone"'), 'no sensitive fields');
       const byIgn = await get('/api/admin/tournaments/' + tid + '/players?search=IGN-ONE', token);
       assert.strictEqual(byIgn.body.items.length, 1);
     }),

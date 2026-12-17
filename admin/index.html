@@ -496,6 +496,20 @@
             <div id="uProgress" style="width:100%;height:3px;background:#0A0E14;border-radius:2px;overflow:hidden;display:none"><div id="uProgressBar" style="width:0%;height:100%;background:#C8F135"></div></div>
           </div>
         </div>
+
+        <div class="card stack" style="margin-top:14px">
+          <div class="card-head" style="padding:0 0 4px;border:0"><h3>Global Default Rules</h3><p style="color:#8A97A8;font-size:12px;margin:4px 0 0">Applied to every match that uses the global template. Existing custom match rules stay unchanged.</p></div>
+          <div class="form-group"><label for="globalRulesText">Rules (all match types)</label><textarea id="globalRulesText" class="input" rows="16" placeholder="Write the default rules..." oninput="previewGlobalRules()"></textarea></div>
+          <div class="btn-group"><button onclick="saveGlobalRules()" class="btn">Save global rules</button></div>
+          <div class="form-group" style="margin-top:8px">
+            <label>Preview (user app)</label>
+            <div id="globalRulesPreview" style="background:#E8E6FA;border-radius:12px;padding:14px;color:#2B2546">
+              <div style="font-family:Rajdhani,Arial Narrow,sans-serif;font-size:14px;font-weight:700;margin:0 0 8px">Rules and Regulations</div>
+              <div style="height:1px;background:#CBC5EC;margin:10px 0"></div>
+              <div id="globalRulesPreviewBody" style="font-size:12.5px;line-height:1.6;white-space:pre-wrap"></div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -559,7 +573,7 @@
         <img id="fBannerPreview" class="upload-preview" alt="Match cover preview" hidden>
       </div>
     </div>
-    <div class="form-group" style="margin-top:4px"><label class="check"><input type="checkbox" id="fUseDefaultRules" onchange="toggleMatchRules()"> Use game default rules</label></div>
+    <div class="form-group" style="margin-top:4px"><label class="check"><input type="checkbox" id="fUseDefaultRules" onchange="toggleMatchRules()"> Use global default rules</label></div>
     <div class="form-group"><label for="fRules">Rules shown on the match card</label><textarea id="fRules" class="input" rows="4" placeholder="One rule per line"></textarea></div>
     <input type="hidden" id="fId">
     <div class="modal-actions"><button onclick="saveTournament()" class="btn">Save match</button><button onclick="closeTournamentModal()" class="btn btn-ghost">Cancel</button></div>
@@ -1076,7 +1090,7 @@ function switchTab(t, opts) {
   if (t === 'leaderboard') loadLeaderboard();
   if (t === 'socials') loadSocials();
   if (t === 'push') { loadPushHistory(); populatePushLists(); }
-  if (t === 'settings') checkCurrentUpdate();
+  if (t === 'settings') { checkCurrentUpdate(); loadGlobalRules(); }
   if (t === 'admins') loadAdmins();
   if (t === 'audit') loadAudit(1);
   closeDrawer(true);
@@ -3180,6 +3194,56 @@ async function saveSocials() {
     toast('Social links saved.', 'success');
     renderSocialPreview();
   } catch (e) { toast('Could not save social links: ' + e.message, 'error'); }
+}
+
+function escapeHtmlRules(s) {
+  return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function rulesPreviewHtml(text) {
+  const raw = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (!raw) return '<p style="margin:0;color:#5B557A">Rules will be shared before the match.</p>';
+  const lines = raw.split('\n');
+  let html = '';
+  let inList = false;
+  const closeList = () => { if (inList) { html += '</ul>'; inList = false; } };
+  const inline = (t) => escapeHtmlRules(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  for (let i = 0; i < lines.length; i++) {
+    const line = String(lines[i] || '').trim();
+    if (!line) { closeList(); continue; }
+    if (i === 0 && /^#\s+rules and regulations\s*$/i.test(line)) continue;
+    const h = line.match(/^#{1,3}\s+(.+)/);
+    if (h) { closeList(); html += '<h4 style="margin:14px 0 6px;font-size:13px;font-weight:700;color:#2B2546">' + inline(h[1]) + '</h4>'; continue; }
+    const b = line.match(/^[-•]\s+(.+)/);
+    if (b) { if (!inList) { html += '<ul style="margin:6px 0 8px;padding-left:18px;font-size:12.5px;line-height:1.65;color:#3B3560">'; inList = true; } html += '<li>' + inline(b[1]) + '</li>'; continue; }
+    closeList();
+    html += '<p style="margin:6px 0;font-size:12.5px;line-height:1.65;color:#3B3560">' + inline(line) + '</p>';
+  }
+  closeList();
+  return html || '<p style="margin:0;color:#5B557A">Rules will be shared before the match.</p>';
+}
+function previewGlobalRules() {
+  const box = document.getElementById('globalRulesPreviewBody');
+  if (box) box.innerHTML = rulesPreviewHtml((document.getElementById('globalRulesText') || {}).value || '');
+}
+async function loadGlobalRules() {
+  try {
+    const s = await apiFetchAdmin(API + '/api/admin/settings');
+    const el = document.getElementById('globalRulesText');
+    if (el && !el.value) el.value = (s && s.defaultMatchRules) || '';
+    if (el && el.value) { /* keep */ } else if (el) { el.value = (s && s.defaultMatchRules) || ''; }
+    // always show server value on load
+    if (el) el.value = (s && s.defaultMatchRules) || '';
+    previewGlobalRules();
+  } catch (e) { toast('Could not load global rules: ' + e.message, 'error'); }
+}
+async function saveGlobalRules() {
+  const text = ((document.getElementById('globalRulesText') || {}).value || '').trim();
+  if (!text) return toast('Rules cannot be empty.', 'error');
+  try {
+    await apiFetchAdmin(API + '/api/admin/settings', { method: 'PUT', body: JSON.stringify({ defaultMatchRules: text }) });
+    toast('Global default rules saved.', 'success');
+    previewGlobalRules();
+  } catch (e) { toast('Could not save global rules: ' + e.message, 'error'); }
 }
 
 /* finance boxes */

@@ -80,6 +80,60 @@ const BANNER_SEED = [
   { image: 'squad-scrims', order: 2 },
 ];
 
+const DEFAULT_MATCH_RULES = [
+  '# Rules and Regulations',
+  '',
+  '### Level Requirement',
+  'Only players with Level 40+ IDs are eligible to participate.',
+  '',
+  '### Headshot Rate',
+  'CS career headshot rate must not exceed 70%.',
+  '',
+  '### Device Requirements',
+  'The match must be played exclusively on a smartphone or tablet.',
+  '',
+  'Emulators are strictly prohibited.',
+  '',
+  '### Registration',
+  "Use simple text when registering (example: RONITH RoN!th). Don't use any kind of symbol.",
+  '',
+  '### Match Room ID & Password',
+  'The room details will be shared 5–10 minutes before the scheduled match time.',
+  '',
+  '### Prohibited Behavior',
+  '',
+  'To ensure fair gameplay, the following actions are strictly prohibited:',
+  '',
+  '**Using Unauthorized Tools**',
+  '',
+  'Employing tools such as aimbots, no-recoil applications, or any game-modifying software.',
+  '',
+  '**Using Prohibited Guns**',
+  '',
+  'Employing Double Vector guns during gameplay is prohibited.',
+  '',
+  '**Height and Positioning Restrictions**',
+  '',
+  '- Using height for healing purposes or spotting purposes is not allowed.',
+  '- Avoiding fights and buying time to get the match to the end zone is not allowed. Anyone found guilty will face penalties.',
+  '- Container height and wall height are allowed.',
+  '- Building height is not allowed. Using building height to deal damage to opponents is not tolerable. A refund will be given to opponents in such cases.',
+  '',
+  '### Match Cancellation and Refunds',
+  '',
+  'Matches cancelled due to rule violations will be handled according to the applicable cancellation and refund policy. Refunds are provided only to attendees.',
+  '',
+  'However, if GameX-related issues (e.g. server errors) occur, refunds may be considered on a case-by-case basis.',
+  '',
+  '### Rights',
+  '',
+  'GameX reserves the right to modify match prizes, rules and regulations at its discretion.',
+  '',
+  '### Ammunition and Throwables',
+  '',
+  'In all modes, throwables and ammunition are unlimited, except BRKS.',
+].join('\n');
+
 const DEFAULT_SETTINGS = {
   announcementText: 'Room IDs drop 15 minutes before every match. Join early to lock your slot.',
   importanceNotice: 'Fair play first. Teaming, hacks or account sharing means an immediate ban and forfeited entry fee.',
@@ -92,6 +146,7 @@ const DEFAULT_SETTINGS = {
   aboutUs: 'Real-Play runs daily Free Fire and BGMI scrims with clear entry fees, published prize pools and manual room release. Built for players who want scheduled competition, not random lobbies.',
   privacyPolicy: 'We store your phone number, username, wallet ledger and match entries so we can run tournaments, pay winnings and resolve disputes. We never sell personal data. Phone numbers are hidden from public leaderboards and member lists.',
   terms: 'One account per player. Entry fees are deducted when you join and are refunded if a match is cancelled. Cheating, teaming or sharing accounts results in a ban and forfeiture of entry fees. Prize decisions are final after admin verification.',
+  defaultMatchRules: DEFAULT_MATCH_RULES,
 };
 
 class RepoError extends Error {
@@ -432,8 +487,18 @@ class Repo {
     };
   }
 
-  tournamentDto(t, includeRoom) {
+  _getCachedDefaultMatchRules() {
+    const cached = this._settingsCache && this._settingsCache.value;
+    const v = cached && String(cached.defaultMatchRules || '').trim();
+    return v || DEFAULT_MATCH_RULES;
+  }
+
+  tournamentDto(t, includeRoom, defaultMatchRules) {
     if (!t) return null;
+    const globalRules = String(defaultMatchRules || this._getCachedDefaultMatchRules() || DEFAULT_MATCH_RULES || '').trim();
+    const customRules = String(t.rules || '').trim();
+    const useDefault = t.useDefaultRules === true || (t.useDefaultRules == null && !customRules);
+    const effectiveRules = (useDefault || !customRules) ? globalRules : customRules;
     const out = {
       id: t.id,
       title: t.title,
@@ -452,9 +517,9 @@ class Repo {
       image_url: t.bannerUrl || null,
       match_no: t.matchNo || String(t.id).slice(-6).toUpperCase(),
       room_visible: !!t.roomVisible,
-      rules: t.rules || '',
+      rules: effectiveRules,
       result_draft: Array.isArray(t.resultDraft) ? t.resultDraft : [],
-      use_default_rules: !!t.useDefaultRules,
+      use_default_rules: !!useDefault,
       result_declared: !!t.resultDeclared,
       min_players: Number(t.minPlayers || 0),
       position_prizes: sanitizePositionPrizesForDto(t),
@@ -2658,8 +2723,8 @@ class Repo {
       available_slots: remaining,
       players,
       joined_players: players,
-      instructions: t.rules || 'Join before the match start time. Room ID and password are released to joined players by the admin before the match begins.',
-      rules: t.rules || '',
+      instructions: ((t.useDefaultRules === false && String(t.rules || '').trim()) ? String(t.rules || '').trim() : (this._getCachedDefaultMatchRules() || 'Join before the match start time. Room ID and password are released to joined players by the admin before the match begins.')),
+      rules: ((t.useDefaultRules === false && String(t.rules || '').trim()) ? String(t.rules || '').trim() : this._getCachedDefaultMatchRules()),
     };
   }
 
@@ -2692,6 +2757,12 @@ class Repo {
     const positionPrizes = parsePositionPrizes(rawPrizes);
     const deadlineRaw = data.registration_deadline !== undefined ? data.registration_deadline : data.registrationDeadline;
     const registrationDeadline = deadlineRaw ? parseMatchTime(deadlineRaw) : null;
+    const explicitUseDefault = (data.use_default_rules !== undefined) ? !!data.use_default_rules
+      : (data.useDefaultRules !== undefined ? !!data.useDefaultRules : null);
+    const customRules = String(data.rules || '').trim();
+    let useDefaultRules = explicitUseDefault === false ? false : true; // global default by default
+    if (!useDefaultRules && !customRules) useDefaultRules = true; // no custom text => global default
+
     await this.db.create(COLL.tournaments, id, {
       title: data.title,
       game: gameTitle,
@@ -2712,10 +2783,10 @@ class Repo {
       startTime: data.match_time ? parseMatchTime(data.match_time) : new Date(),
       status,
       bannerUrl: data.image_url || null,
-      rules: data.use_default_rules || data.useDefaultRules
-        ? String((gameDoc && gameDoc.defaultRules) || '').trim()
-        : String(data.rules || '').trim(),
-      useDefaultRules: !!(data.use_default_rules || data.useDefaultRules),
+      // Default rules are resolved dynamically from global settings so updates
+      // apply to all matches using the global template.
+      rules: useDefaultRules ? '' : customRules,
+      useDefaultRules,
       roomId: data.room_id || '',
       roomPassword: data.room_password || '',
       roomVisible: !!(data.room_id && Number(data.room_visible) === 1),
@@ -2814,6 +2885,24 @@ class Repo {
     const nextTeamSize = teamRaw !== undefined && teamRaw !== null && teamRaw !== ''
       ? parseTeamSize(teamRaw, nextSlots)
       : Number(cur.teamSize || 1);
+
+    const explicitUseDefault = (data.use_default_rules !== undefined) ? !!data.use_default_rules
+      : (data.useDefaultRules !== undefined ? !!data.useDefaultRules : null);
+    let nextUseDefaultRules = explicitUseDefault !== null ? explicitUseDefault : !!cur.useDefaultRules;
+    let nextRules;
+    if (explicitUseDefault === true) {
+      nextRules = '';
+    } else if (explicitUseDefault === false) {
+      nextRules = String(data.rules || '').trim();
+      if (!nextRules) nextUseDefaultRules = true;
+    } else {
+      if (data.rules !== undefined && !nextUseDefaultRules) {
+        nextRules = String(data.rules || '').trim();
+        if (!nextRules) nextUseDefaultRules = true;
+      } else {
+        nextRules = nextUseDefaultRules ? '' : String(cur.rules || '');
+      }
+    }
     if (nextSlots % nextTeamSize !== 0) {
       throw new RepoError('INVALID_TEAM_SIZE', 'Total slots must be a multiple of team size.', 400);
     }
@@ -2842,13 +2931,9 @@ class Repo {
       status: nextStatus,
       ongoingAt: nextOngoingAt,
       bannerUrl: data.image_url !== undefined ? (data.image_url || null) : (cur.bannerUrl || null),
-      rules: data.use_default_rules !== undefined || data.useDefaultRules !== undefined
-        ? ((data.use_default_rules !== undefined ? !!data.use_default_rules : !!data.useDefaultRules)
-          ? String((gameDoc && gameDoc.defaultRules) || '').trim()
-          : String(data.rules || '').trim())
-        : (data.rules !== undefined ? String(data.rules || '').trim() : (cur.rules || '')),
-      useDefaultRules: data.use_default_rules !== undefined ? !!data.use_default_rules
-        : (data.useDefaultRules !== undefined ? !!data.useDefaultRules : !!cur.useDefaultRules),
+      // Default rules resolve dynamically from global settings.
+      rules: nextRules,
+      useDefaultRules: nextUseDefaultRules,
       roomId: data.room_id !== undefined ? (data.room_id || '') : (cur.roomId || ''),
       roomPassword: data.room_password !== undefined ? (data.room_password || '') : (cur.roomPassword || ''),
       roomVisible,
@@ -3843,7 +3928,7 @@ class Repo {
   async updateSettings(patch) {
     const allowed = [
       'announcementText', 'importanceNotice', 'contact', 'socials', 'faq', 'aboutUs', 'privacyPolicy', 'terms',
-      'minPlayersByType', 'minPlayersByGame',
+      'minPlayersByType', 'minPlayersByGame', 'defaultMatchRules',
     ];
     const clean = {};
     for (const key of allowed) {
@@ -3865,6 +3950,9 @@ class Repo {
     }
     if (clean.contact !== undefined && (typeof clean.contact !== 'object' || Array.isArray(clean.contact))) {
       throw new RepoError('INVALID_CONTACT', 'Contact must be an object', 400);
+    }
+    if (clean.defaultMatchRules !== undefined) {
+      clean.defaultMatchRules = String(clean.defaultMatchRules || '').trim().slice(0, 20000);
     }
     if (clean.socials !== undefined) {
       if (clean.socials === null || typeof clean.socials !== 'object' || Array.isArray(clean.socials)) {
@@ -4020,6 +4108,7 @@ class Repo {
       terms: '',
       appVersion: '1.1',
       apkUrl: '',
+      defaultMatchRules: DEFAULT_MATCH_RULES,
     };
     const value = Object.assign({}, defaults, doc || {});
     delete value.id;

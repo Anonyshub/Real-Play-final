@@ -86,28 +86,41 @@ const adminSrc = () => fs.readFileSync(path.resolve(__dirname, '..', 'admin', 'i
       assert.ok(src.includes('Per kill'), 'per-kill row present');
     }),
 
-    t('game default rules template is stored and used by matches', async () => {
-      const gid = await repo.createGame({ title: 'Default Rules Game', defaultRules: 'Line one\nLine two' });
-      const game = await repo.getGame(gid);
-      assert.strictEqual(game.defaultRules, 'Line one\nLine two');
+    t('global default rules template is stored and used by matches', async () => {
+      const settings = await repo.getSettings();
+      assert.ok(String(settings.defaultMatchRules || '').includes('Level 40+ IDs'), 'global default rules exist');
       const tid = await repo.createTournament({
-        title: 'Default Rules Match', game_id: gid, entry_fee: 0, prize_pool: 100, per_kill: 1,
+        title: 'Default Rules Match', game: 'Free Fire', match_type: 'Solo', map: 'Bermuda',
+        entry_fee: 0, prize_pool: 100, per_kill: 1,
         slots_total: 10, match_time: new Date(Date.now() + 3600000), status: 'upcoming',
         use_default_rules: true,
       }, 'owner');
       const stored = await repo.db.get('tournaments', tid);
-      assert.strictEqual(stored.rules, 'Line one\nLine two');
+      assert.strictEqual(stored.useDefaultRules, true);
+      assert.strictEqual(stored.rules, '', 'default-rules match stores template dynamically');
+      const dto = repo.tournamentDto(stored, false);
+      assert.ok(dto.rules.includes('Level 40+ IDs'), 'DTO resolves global default rules');
+      const tid2 = await repo.createTournament({
+        title: 'Custom Rules Match', game: 'Free Fire', match_type: 'Solo', map: 'Bermuda',
+        entry_fee: 0, prize_pool: 100, per_kill: 1,
+        slots_total: 10, match_time: new Date(Date.now() + 3600000), status: 'upcoming',
+        use_default_rules: false, rules: 'My custom rule',
+      }, 'owner');
+      const dto2 = repo.tournamentDto(await repo.db.get('tournaments', tid2), false);
+      assert.strictEqual(dto2.rules, 'My custom rule');
+      assert.strictEqual(dto2.use_default_rules, false);
       const src = adminSrc();
-      assert.ok(src.includes('gDefaultRules'), 'admin game template field');
+      assert.ok(src.includes('globalRulesText'), 'admin global rules editor');
+      assert.ok(src.includes('saveGlobalRules'), 'admin global rules save');
       assert.ok(src.includes('fUseDefaultRules'), 'match default-rules toggle');
-      assert.ok(src.includes('previewGameRules()'), 'template preview');
     }),
 
     t('rules render as escaped bullets, not HTML', () => {
       const src = appSrc();
-      assert.ok(src.includes('rulesToBullets'), 'bullet renderer exists');
-      assert.ok(src.includes('esc(line)'), 'each line is escaped');
-      assert.ok(src.includes("replace(/^[\\s\\-•]+/, '')"), 'bullet markers stripped');
+      assert.ok(src.includes('rulesToBullets'), 'rules renderer exists');
+      assert.ok(src.includes('rulesInline'), 'inline escaper exists');
+      assert.ok(src.includes("esc(String(text || ''))"), 'each line is escaped');
+      assert.ok(src.includes('rules-list'), 'bullet list rendered');
       assert.ok(!src.includes('innerHTML = text'), 'raw rules never injected');
     }),
 
