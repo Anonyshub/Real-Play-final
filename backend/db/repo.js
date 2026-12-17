@@ -123,11 +123,11 @@ const DEFAULT_MATCH_RULES = [
   '',
   'Matches cancelled due to rule violations will be handled according to the applicable cancellation and refund policy. Refunds are provided only to attendees.',
   '',
-  'However, if GameX-related issues (e.g. server errors) occur, refunds may be considered on a case-by-case basis.',
+  'However, if REAL PLAY-related issues (e.g. server errors) occur, refunds may be considered on a case-by-case basis.',
   '',
   '### Rights',
   '',
-  'GameX reserves the right to modify match prizes, rules and regulations at its discretion.',
+  'REAL PLAY reserves the right to modify match prizes, rules and regulations at its discretion.',
   '',
   '### Ammunition and Throwables',
   '',
@@ -4112,6 +4112,10 @@ class Repo {
     };
     const value = Object.assign({}, defaults, doc || {});
     delete value.id;
+    // Branding normalization for the default rules template.
+    if (typeof value.defaultMatchRules === 'string' && value.defaultMatchRules.includes('GameX')) {
+      value.defaultMatchRules = value.defaultMatchRules.replace(/GameX/g, 'REAL PLAY');
+    }
     this._settingsCache = { at: Date.now(), value };
     return value;
   }
