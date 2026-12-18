@@ -2732,7 +2732,6 @@
     } catch (_) {
       notePaymentStatus('Checking again...');
       if (!silent) toast('We could not check the payment right now. Retrying shortly.', 'error');
-    }
     } finally {
       payBusy = false;
       if (btn && !silent) { btn.disabled = false; btn.textContent = 'Check status now'; }
