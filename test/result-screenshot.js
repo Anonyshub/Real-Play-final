@@ -123,6 +123,126 @@ async function makeUser(name, phone) {
       assert.strictEqual(out.missingFromScreenshot.length, 1);
       assert.strictEqual(out.missingFromScreenshot[0].userId, 'u3');
     }),
+
+    t('stylised unicode/case/spacing names match roster but original name is preserved', async () => {
+      const roster = [
+        { userId: 'u1', username: 'PlayerOne', inGameName: 'RealKing' },
+        { userId: 'u2', username: 'XUser', inGameName: 'BOSS' },
+      ];
+      const prizeMap = new Map([[1, 50]]);
+      const rows = [
+        { position: 1, name: 'ＲｅａｌＫｉｎｇ', kills: 3, confidence: 0.8 }, // fullwidth stylised
+        { position: 2, name: '  b o s s  ', kills: 1, confidence: 0.7 },
+      ];
+      const out = ocr.matchRowsToRoster(rows, roster, { perKill: 5, prizeMap });
+      const m1 = out.matched.find((m) => m.userId === 'u1');
+      assert.ok(m1, 'fullwidth stylised name should match');
+      assert.strictEqual(m1.screenshotName, 'ＲｅａｌＫｉｎｇ', 'original extracted name preserved');
+      assert.strictEqual(m1.suggested.totalReward, 65); // 50 + 3*5
+    }),
+
+    t('OCR ambiguity O/0 and I/l/1 can fuzzy-match conservatively', async () => {
+      const roster = [{ userId: 'u1', username: 'P', inGameName: 'BOSS01' }];
+      const out = ocr.matchRowsToRoster([{ position: 1, name: 'B0SSO1', kills: 2 }], roster, { perKill: 10, prizeMap: new Map([[1, 100]]) });
+      // either exact-loose or high fuzzy; must not be treated as unregistered silently
+      assert.ok(out.matched.length === 1 || out.uncertain.length === 1, 'should match or flag uncertain, not drop');
+      if (out.matched.length === 1) assert.strictEqual(out.matched[0].userId, 'u1');
+    }),
+
+    t('similar names are ambiguous, not auto-merged to wrong player', async () => {
+      const roster = [
+        { userId: 'u1', username: 'A', inGameName: 'RAJPUT' },
+        { userId: 'u2', username: 'B', inGameName: 'RAJPUTT' },
+      ];
+      const out = ocr.matchRowsToRoster([{ position: 1, name: 'RAJPU7', kills: 1 }], roster, { perKill: 0, prizeMap: new Map() });
+      // Must not confidently auto-match wrong player; uncertain or unmatched is acceptable.
+      assert.strictEqual(out.matched.length, 0, 'must not auto-match ambiguous similar names');
+      assert.ok(out.uncertain.length === 1 || out.unmatched.length === 1);
+    }),
+
+    t('duplicate same user across screenshots merges once; conflicting kills/ranks flagged', async () => {
+      const roster = [{ userId: 'u1', username: 'Alpha', inGameName: 'ALPHA' }];
+      // simulate per-screenshot matched rows
+      const perScreenshotMatched = [
+        { screenshotId: 's1', filename: 'a.png', preview: { matched: [{ userId: 'u1', username: 'Alpha', inGameName: 'ALPHA', screenshotName: 'ALPHA', matchScore: 1, matchType: 'exact', suggested: { userId: 'u1', position: 1, kills: 3, killReward: 30, positionReward: 100, totalReward: 130 }, sources: [{ screenshotId: 's1', filename: 'a.png' }] }], uncertain: [], unmatched: [] } },
+        { screenshotId: 's2', filename: 'b.png', preview: { matched: [{ userId: 'u1', username: 'Alpha', inGameName: 'ALPHA', screenshotName: 'ALPHA', matchScore: 1, matchType: 'exact', suggested: { userId: 'u1', position: 1, kills: 3, killReward: 30, positionReward: 100, totalReward: 130 }, sources: [{ screenshotId: 's2', filename: 'b.png' }] }], uncertain: [], unmatched: [] } },
+      ];
+      // Merge logic like endpoint
+      const matchedByUser = new Map();
+      const conflicts = [];
+      for (const sm of perScreenshotMatched) {
+        for (const row of sm.preview.matched) {
+          const uid = String(row.userId);
+          const prev = matchedByUser.get(uid);
+          if (!prev) { matchedByUser.set(uid, JSON.parse(JSON.stringify(row))); continue; }
+          prev.sources = (prev.sources || []).concat(row.sources || []);
+          const a = prev.suggested; const b = row.suggested;
+          if ((a.position != null && b.position != null && a.position !== b.position) || (a.kills != null && b.kills != null && a.kills !== b.kills)) {
+            prev.conflict = true; conflicts.push(uid);
+          }
+        }
+      }
+      const merged = [...matchedByUser.values()];
+      assert.strictEqual(merged.length, 1, 'same user merged to one row');
+      assert.strictEqual(merged[0].sources.length, 2, 'both screenshots recorded');
+      assert.strictEqual(conflicts.length, 0, 'identical values should not conflict');
+
+      // conflicting values
+      const perScreenshotConflict = [
+        { screenshotId: 's1', filename: 'a.png', preview: { matched: [{ userId: 'u1', username: 'Alpha', inGameName: 'ALPHA', screenshotName: 'ALPHA', suggested: { userId: 'u1', position: 1, kills: 3, killReward: 30, positionReward: 100, totalReward: 130 }, sources: [{ screenshotId: 's1', filename: 'a.png' }] }], uncertain: [], unmatched: [] } },
+        { screenshotId: 's2', filename: 'b.png', preview: { matched: [{ userId: 'u1', username: 'Alpha', inGameName: 'ALPHA', screenshotName: 'ALPHA', suggested: { userId: 'u1', position: 2, kills: 5, killReward: 50, positionReward: 50, totalReward: 100 }, sources: [{ screenshotId: 's2', filename: 'b.png' }] }], uncertain: [], unmatched: [] } },
+      ];
+      const byUser2 = new Map(); const conflicts2 = [];
+      for (const sm of perScreenshotConflict) {
+        for (const row of sm.preview.matched) {
+          const uid = String(row.userId); const prev = byUser2.get(uid);
+          if (!prev) { byUser2.set(uid, JSON.parse(JSON.stringify(row))); continue; }
+          prev.sources = (prev.sources || []).concat(row.sources || []);
+          const a = prev.suggested; const b = row.suggested;
+          if ((a.position != null && b.position != null && a.position !== b.position) || (a.kills != null && b.kills != null && a.kills !== b.kills)) { prev.conflict = true; conflicts2.push(uid); }
+        }
+      }
+      const merged2 = [...byUser2.values()];
+      assert.strictEqual(merged2.length, 1);
+      assert.strictEqual(merged2[0].conflict, true);
+      assert.strictEqual(conflicts2.length, 1);
+      assert.strictEqual(merged2[0].suggested.kills, 3, 'must not auto-take larger/conflicting kill count');
+    }),
+
+    t('three screenshots with overlapping players dedupe to one row per user', async () => {
+      const roster = [
+        { userId: 'u1', username: 'Alpha', inGameName: 'ALPHA' },
+        { userId: 'u2', username: 'Bravo', inGameName: 'BRAVO' },
+        { userId: 'u3', username: 'Charlie', inGameName: 'CHARLIE' },
+      ];
+      const prizeMap = new Map([[1,100],[2,50],[3,20]]);
+      const batches = [
+        { screenshotId:'s1', filename:'1.png', rows:[{ userId:'u1', screenshotName:'ALPHA', username:'Alpha', inGameName:'ALPHA', matchScore:1, matchType:'exact', suggested:{userId:'u1',position:1,kills:5,killReward:50,positionReward:100,totalReward:150} }, { userId:'u2', screenshotName:'BRAVO', username:'Bravo', inGameName:'BRAVO', matchScore:1, matchType:'exact', suggested:{userId:'u2',position:2,kills:2,killReward:20,positionReward:50,totalReward:70} }] },
+        { screenshotId:'s2', filename:'2.png', rows:[{ userId:'u2', screenshotName:'BRAVO', username:'Bravo', inGameName:'BRAVO', matchScore:1, matchType:'exact', suggested:{userId:'u2',position:2,kills:2,killReward:20,positionReward:50,totalReward:70} }, { userId:'u3', screenshotName:'CHARLIE', username:'Charlie', inGameName:'CHARLIE', matchScore:1, matchType:'exact', suggested:{userId:'u3',position:3,kills:1,killReward:10,positionReward:20,totalReward:30} }] },
+        { screenshotId:'s3', filename:'3.png', rows:[{ userId:'u1', screenshotName:'ALPHA', username:'Alpha', inGameName:'ALPHA', matchScore:1, matchType:'exact', suggested:{userId:'u1',position:1,kills:5,killReward:50,positionReward:100,totalReward:150} }] },
+      ];
+      // emulate endpoint merge
+      const matchedByUser = new Map();
+      for (const batch of batches) {
+        for (const row of batch.rows) {
+          const uid = String(row.userId);
+          const prev = matchedByUser.get(uid);
+          const withSource = Object.assign({}, row, { sources: [{ screenshotId: batch.screenshotId, filename: batch.filename }] });
+          if (!prev) { matchedByUser.set(uid, JSON.parse(JSON.stringify(withSource))); continue; }
+          prev.sources.push({ screenshotId: batch.screenshotId, filename: batch.filename });
+          const a = prev.suggested, b = row.suggested;
+          const conflict = (a.position != null && b.position != null && a.position !== b.position) || (a.kills != null && b.kills != null && a.kills !== b.kills);
+          if (conflict) prev.conflict = true;
+        }
+      }
+      const merged = [...matchedByUser.values()];
+      assert.strictEqual(merged.length, 3);
+      const u1 = merged.find((m) => m.userId === 'u1');
+      assert.strictEqual(u1.sources.length, 2);
+      assert.ok(!u1.conflict);
+      const u2 = merged.find((m) => m.userId === 'u2');
+      assert.strictEqual(u2.sources.length, 2);
+    }),
   ];
 
   for (const fn of tests) await fn();

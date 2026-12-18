@@ -1659,65 +1659,125 @@ app.post('/api/admin/tournaments/:id/result/save', adminAuth, requirePerm('decla
 
 // Screenshot-assisted result extraction (OCR/vision). Returns a reviewable preview only;
 // it never publishes results and never credits wallets.
-app.post('/api/admin/tournaments/:id/result/analyze-screenshot', adminAuth, requirePerm('declareResults'), upload.single('screenshot'), h(async (req, res) => {
-  if (!req.file) return res.status(400).json({ error: 'Screenshot image is required (JPG/PNG).' });
+app.post('/api/admin/tournaments/:id/result/analyze-screenshot', adminAuth, requirePerm('declareResults'), upload.any(), h(async (req, res) => {
+  const files = Array.isArray(req.files) && req.files.length ? req.files : (req.file ? [req.file] : []);
+  const shots = files.filter((f) => f && String(f.fieldname || '').match(/^screenshots?$|^screenshot$|^file$|^images?$/)).slice(0, 10);
+  if (!shots.length) return res.status(400).json({ error: 'Screenshot image is required (JPG/PNG). Up to 10 screenshots are supported.' });
   const t = await repo.getTournament(req.params.id);
   if (!t) return res.status(404).json({ error: 'Match not found.' });
   const joins = await repo.tournamentJoins(req.params.id);
   const users = await Promise.all(joins.map((j) => repo.findUserById(j.user_id)));
   const roster = joins.map((j, i) => {
     const u = users[i] || {};
-    return {
-      userId: String(j.user_id),
-      username: u.username || j.username || 'Player',
-      inGameName: j.in_game_name || j.inGameName || '',
-      joined: true,
-    };
+    return { userId: String(j.user_id), username: u.username || j.username || 'Player', inGameName: j.in_game_name || j.inGameName || '', joined: true };
   });
-
-  const extraction = await ocr.extractResultScreenshot(req.file.path);
   const perKill = Number(t.perKill || t.per_kill || 0);
   const prizeMap = new Map();
   const positionPrizes = Array.isArray(t.positionPrizes) ? t.positionPrizes : (Array.isArray(t.position_prizes) ? t.position_prizes : []);
   for (const p of positionPrizes) {
-    const pos = Number(p.position);
-    const amt = Number(p.amount);
+    const pos = Number(p.position); const amt = Number(p.amount);
     if (Number.isFinite(pos) && pos > 0 && Number.isFinite(amt) && amt >= 0) prizeMap.set(pos, amt);
   }
-  const matched = ocr.matchRowsToRoster(extraction.rows || [], roster, { perKill, prizeMap });
-  const safeName = String(req.file.originalname || 'screenshot').replace(/[^\w.\-]+/g, '_').slice(0, 80);
+
+  const batchId = 'rb_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  const screenshotResults = [];
+  const extractedBatches = [];
+  let anyOk = false; let anyConfigured = false; let engine = null; let model = null;
+  for (let i = 0; i < shots.length; i++) {
+    const file = shots[i];
+    const screenshotId = `shot_${i + 1}`;
+    const extraction = await ocr.extractResultScreenshot(file.path, { roster });
+    if (extraction && extraction.engine) engine = extraction.engine;
+    if (extraction && extraction.model) model = extraction.model;
+    if (extraction && extraction.ok) { anyOk = true; anyConfigured = true; }
+    if (extraction && !extraction.notConfigured) anyConfigured = true;
+    const safeName = String(file.originalname || `screenshot_${i + 1}`).replace(/[^\w.\-]+/g, '_').slice(0, 80);
+    const rows = (extraction.rows || []).map((r) => Object.assign({}, r, { source: { screenshotId, filename: safeName } }));
+    screenshotResults.push({
+      screenshotId,
+      filename: safeName,
+      storedAs: file.filename,
+      path: `/uploads/${file.filename}`,
+      mime: file.mimetype,
+      size: file.size,
+      ocr: { ok: !!extraction.ok, engine: extraction.engine || null, model: extraction.model || null, notConfigured: !!extraction.notConfigured, error: extraction.error || null, rawText: String(extraction.rawText || '').slice(0, 10000), rowsDetected: rows.length },
+      rows,
+    });
+    extractedBatches.push({ screenshotId, filename: safeName, rows });
+  }
+
+  // Match per screenshot, then merge by stable userId.
+  const perScreenshotMatched = screenshotResults.map((sr) => {
+    const preview = ocr.matchRowsToRoster(sr.rows, roster, { perKill, prizeMap });
+    // attach source to each row
+    for (const list of [preview.matched, preview.uncertain, preview.unmatched]) {
+      for (const row of list) row.sources = [{ screenshotId: sr.screenshotId, filename: sr.filename }];
+    }
+    return { screenshotId: sr.screenshotId, filename: sr.filename, preview };
+  });
+
+  // Consolidate matched rows by userId (dedupe). Keep conflicts.
+  const matchedByUser = new Map();
+  const uncertain = [];
+  const unmatched = [];
+  const conflicts = [];
+  for (const sm of perScreenshotMatched) {
+    for (const row of sm.preview.matched) {
+      const uid = String(row.userId || '');
+      const prev = matchedByUser.get(uid);
+      if (!prev) { matchedByUser.set(uid, JSON.parse(JSON.stringify(row))); continue; }
+      prev.sources = (prev.sources || []).concat(row.sources || []);
+      const a = prev.suggested || {}; const b = row.suggested || {};
+      const posConflict = a.position != null && b.position != null && a.position !== b.position;
+      const killsConflict = a.kills != null && b.kills != null && a.kills !== b.kills;
+      if (posConflict || killsConflict) {
+        prev.conflict = true;
+        prev.conflicts = (prev.conflicts || []).concat([{ source: (row.sources || [])[0] || null, position: b.position, kills: b.kills, screenshotName: row.screenshotName || '' }]);
+      } else {
+        if (a.position == null && b.position != null) a.position = b.position;
+        if (a.kills == null && b.kills != null) a.kills = b.kills;
+        // recompute rewards if now complete
+        if (a.kills != null) a.killReward = a.kills * perKill;
+        if (a.position != null) a.positionReward = prizeMap.get(a.position) || 0;
+        if (a.killReward != null && a.positionReward != null) a.totalReward = a.killReward + a.positionReward;
+      }
+    }
+    uncertain.push(...sm.preview.uncertain);
+    unmatched.push(...sm.preview.unmatched);
+  }
+
+  const matched = [...matchedByUser.values()];
+  const usedIds = new Set(matched.map((m) => String(m.userId)));
+  // remove uncertain that became matched
+  const filteredUncertain = uncertain.filter((u) => !((u.candidates || []).some((c) => usedIds.has(String(c.userId))) && u.reason === 'ambiguous_match'));
+  const missingFromScreenshot = roster.filter((p) => !usedIds.has(String(p.userId))).map((p) => ({ userId: String(p.userId), username: p.username || '', inGameName: p.inGameName || '' }));
+
+  // flatten conflicts list for UI
+  for (const m of matched) { if (m.conflict) conflicts.push({ userId: m.userId, username: m.username, inGameName: m.inGameName, conflicts: m.conflicts || [], sources: m.sources || [] }); }
 
   return res.json({
     success: true,
-    screenshot: {
-      filename: safeName,
-      storedAs: req.file.filename,
-      path: `/uploads/${req.file.filename}`,
-      mime: req.file.mimetype,
-      size: req.file.size,
-    },
+    batchId,
+    screenshots: screenshotResults.map(({ rows, ocr: o, ...meta }) => Object.assign({}, meta, { ocr: o, rowsDetected: rows.length })),
     ocr: {
-      ok: !!extraction.ok,
-      engine: extraction.engine || null,
-      notConfigured: !!extraction.notConfigured,
-      error: extraction.error || null,
-      confidence: extraction.confidence == null ? null : extraction.confidence,
-      rawText: String(extraction.rawText || '').slice(0, 10000),
-      rowsDetected: Array.isArray(extraction.rows) ? extraction.rows.length : 0,
+      ok: anyOk,
+      engine,
+      model,
+      notConfigured: !anyConfigured && screenshotResults.every((s) => s.ocr && s.ocr.notConfigured),
+      anyConfigured,
+      rowsDetected: screenshotResults.reduce((n, s) => n + (s.rows ? s.rows.length : 0), 0),
+      error: (screenshotResults.map((x) => x.ocr && x.ocr.error).find(Boolean) || null),
     },
-    match: {
-      id: String(t.id),
-      title: t.title || '',
-      perKill,
-      positionPrizes: positionPrizes,
-    },
+    screenshot: screenshotResults[0] ? { filename: screenshotResults[0].filename, storedAs: screenshotResults[0].storedAs, path: screenshotResults[0].path, mime: screenshotResults[0].mime, size: screenshotResults[0].size } : null,
+    match: { id: String(t.id), title: t.title || '', perKill, positionPrizes },
     roster,
-    extractedRows: extraction.rows || [],
-    preview: matched,
+    extractedRows: screenshotResults.flatMap((s) => s.rows.map((r) => Object.assign({ screenshotId: s.screenshotId, screenshotFilename: s.filename }, r))),
+    preview: { matched, uncertain: filteredUncertain, unmatched, missingFromScreenshot, conflicts },
     warnings: [
-      ...(extraction.notConfigured ? ['OCR engine not configured. No automatic extraction was performed. Use manual result entry/review.'] : []),
-      ...(extraction.ok ? ['Review all suggested rows before publishing. OCR/matching can be wrong.'] : []),
-      ...((!extraction.ok && !extraction.notConfigured) ? ['Screenshot extraction failed. Use manual result entry.'] : []),
+      ...(!anyConfigured ? ['No vision provider configured. Set GEMINI_API_KEY (and optional GEMINI_MODEL) on backend. Manual result entry is available.'] : []),
+      ...(anyConfigured && !anyOk ? ['Screenshot extraction failed for all images. Use manual result entry or retry.'] : []),
+      ...(conflicts.length ? [`${conflicts.length} duplicate/conflicting player row(s) need admin review.`] : []),
+      ...(anyOk ? ['Review all suggested rows before publishing. AI/OCR can misread stylised IGNs.'] : []),
     ],
   });
 }));

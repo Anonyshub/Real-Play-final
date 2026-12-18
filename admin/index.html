@@ -606,7 +606,7 @@
     </div>
     <div id="resultPreview" class="mt"></div>
     <div style="margin:8px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-      <input type="file" id="resultScreenshotInput" accept="image/png,image/jpeg" style="display:none" onchange="analyzeResultScreenshot(this)">
+      <input type="file" id="resultScreenshotInput" accept="image/png,image/jpeg" multiple style="display:none" onchange="analyzeResultScreenshot(this)">
       <button type="button" onclick="document.getElementById('resultScreenshotInput').click()" class="btn btn-ghost" id="analyzeScreenshotBtn">Upload Result Screenshot</button>
       <span class="pill pill-muted" id="ocrStatus">OCR: manual entry available</span>
     </div>
@@ -1809,16 +1809,16 @@ async function previewResults() {
   } catch (e) { toast('Preview failed: ' + e.message, 'error'); }
 }
 async function analyzeResultScreenshot(input) {
-  const file = input && input.files && input.files[0];
-  if (!file) return;
+  const files = input && input.files ? Array.from(input.files) : [];
+  if (!files.length) return;
   const box = document.getElementById('ocrPreview');
   const status = document.getElementById('ocrStatus');
   const btn = document.getElementById('analyzeScreenshotBtn');
-  if (status) status.textContent = 'OCR: analyzing screenshot...';
+  if (status) status.textContent = 'OCR: analyzing ' + files.length + ' screenshot(s)...';
   if (btn) btn.disabled = true;
   try {
     const fd = new FormData();
-    fd.append('screenshot', file);
+    files.forEach(function (file, idx) { fd.append('screenshots', file, file.name || ('screenshot-' + (idx + 1) + '.png')); });
     const res = await fetch(API + '/api/admin/tournaments/' + encodeURIComponent(String(resultTourId || '')) + '/result/analyze-screenshot', {
       method: 'POST',
       headers: token ? { 'Authorization': 'Bearer ' + token } : {},
@@ -1834,6 +1834,7 @@ async function analyzeResultScreenshot(input) {
     // Auto-fill only confident, unambiguous matched rows into existing pending rows.
     let autoFilled = 0;
     (preview.matched || []).forEach(function (m) {
+      if (m.conflict) return; // never auto-fill conflicting duplicates
       const sug = m.suggested || {};
       if (!sug.userId) return;
       const row = (resultRowsData || []).find(function (r) { return String(r.user_id || r.userId || r.id || '') === String(sug.userId); });
@@ -1846,7 +1847,8 @@ async function analyzeResultScreenshot(input) {
     if (autoFilled > 0) { renderResultRows(); updatePayoutButton(); }
 
     const lines = [];
-    lines.push('Screenshot: ' + esc((data.screenshot && data.screenshot.filename) || file.name));
+    const shotNames = (data.screenshots || []).map(function (x) { return x.filename; }).filter(Boolean);
+    lines.push('Screenshots (' + (shotNames.length || files.length) + '): ' + (shotNames.length ? esc(shotNames.join(', ')) : esc(files.map(function(f){return f.name;}).join(', '))));
     lines.push('OCR: ' + (ocrInfo.notConfigured ? 'NOT CONFIGURED - no automatic extraction. Manual entry is available.' : (ocrInfo.ok ? ('OK (' + esc(ocrInfo.engine || 'engine') + ')') : ('FAILED - ' + esc(ocrInfo.error || 'unknown error')))));
     if ((data.warnings || []).length) lines.push('Warnings: ' + esc((data.warnings || []).join(' | ')));
     lines.push('');
@@ -1863,6 +1865,9 @@ async function analyzeResultScreenshot(input) {
     (preview.unmatched || []).forEach(function (m) { lines.push(' - ' + (m.screenshotName || '?') + ' (excluded from payout)'); });
     lines.push('Joined but missing from screenshot (' + (preview.missingFromScreenshot || []).length + '):');
     (preview.missingFromScreenshot || []).forEach(function (p) { lines.push(' - ' + (p.username || p.userId) + (p.inGameName ? ' [' + p.inGameName + ']' : '') + ' (no auto refund; review manually)'); });
+    const conflicts = preview.conflicts || [];
+    lines.push('Conflicts / duplicate detections (' + conflicts.length + '):');
+    conflicts.forEach(function (c) { lines.push(' - ' + (c.username || c.userId) + (c.inGameName ? ' [' + c.inGameName + ']' : '') + ' appears with conflicting values across screenshots. Review manually.'); });
     if (autoFilled > 0) lines.push('');
     if (autoFilled > 0) lines.push('Auto-filled ' + autoFilled + ' confident row(s). Review before saving/publishing.');
 
