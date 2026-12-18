@@ -12,6 +12,57 @@ function isIdpReleased(t) {
   return !!(t && t.roomVisible && t.roomId && t.roomPassword);
 }
 
+async function notifyCancelledMatch(repo, t, r, { at, deliverPush, reasonKind }) {
+  if (typeof deliverPush !== 'function') return;
+  const outcomes = Array.isArray(r.refundOutcomes) ? r.refundOutcomes : [];
+  const byUser = new Map();
+  for (const o of outcomes) {
+    const uid = String(o.userId || '');
+    if (!uid) continue;
+    const prev = byUser.get(uid);
+    if (!prev || prev.status === 'completed') byUser.set(uid, o);
+  }
+  for (const uid of byUser.keys()) {
+    const o = byUser.get(String(uid));
+    const amt = o ? Number(o.amount || 0) : 0;
+    const completed = !!(o && o.status === 'completed');
+    const amtText = amt > 0 ? `${amt} coins` : 'entry fee';
+    const title = 'Match Cancelled';
+    let body;
+    if (reasonKind === 'idp_missing') {
+      body = completed
+        ? `${t.title || 'Match'} was cancelled because the host did not release IDP within 5 minutes. Your entry fee refund has been initiated. Please check your wallet.`
+        : `${t.title || 'Match'} was cancelled because the host did not release IDP within 5 minutes. Your entry fee refund (${amtText}) is being processed. Please check your wallet.`;
+    } else {
+      body = completed
+        ? `${t.title || 'Match'} was cancelled because minimum players were not met. Your entry fee refund has been initiated. Please check your wallet.`
+        : `${t.title || 'Match'} was cancelled because minimum players were not met. Your entry fee refund (${amtText}) is being processed. Please check your wallet.`;
+    }
+    const prefix = reasonKind === 'idp_missing' ? 'idp_cancel' : 'auto_cancel';
+    const nid = `${prefix}_${String(t.id)}_${String(uid)}`;
+    try {
+      const existing = await repo.db.get(COLL.notifications, nid);
+      let shouldPush = true;
+      if (!existing) {
+        await repo.db.create(COLL.notifications, nid, {
+          title, body, imageUrl: null, target: 'specific', targetUserId: String(uid),
+          targetMatchId: String(t.id), screen: `match:${t.id}`, sentBy: 'system',
+          sentCount: 0, failCount: 0, pushStatus: 'pending', createdAt: at,
+        });
+      } else {
+        const ps = String(existing.pushStatus || 'pending');
+        shouldPush = !(ps === 'sent' || ps === 'no_tokens' || ps === 'partial');
+        if (String(existing.body || '') !== body) {
+          try { await repo.db.update(COLL.notifications, nid, { body }); } catch (_) {}
+        }
+      }
+      if (shouldPush) {
+        await deliverPush([String(uid)], { title, body, data: { screen: `match:${t.id}` } }, nid);
+      }
+    } catch (_) { /* retry pass handles failed pushes */ }
+  }
+}
+
 function toMs(v) {
   if (v == null || v === '') return NaN;
   if (v instanceof Date) return v.getTime();
@@ -75,67 +126,7 @@ async function runRefundSweep(repo, now = new Date(), opts = {}) {
         summary.refunded += Number(r.refunded || 0);
 
         // Notify affected joined players (only after cancel+refund initiation is durably recorded).
-        if (typeof opts.deliverPush === 'function') {
-          const outcomes = Array.isArray(r.refundOutcomes) ? r.refundOutcomes : [];
-          const byUser = new Map();
-          for (const o of outcomes) {
-            const uid = String(o.userId || '');
-            if (!uid) continue;
-            const prev = byUser.get(uid);
-            // If any outcome for the user failed, treat as pending/failed.
-            if (!prev || prev.status === 'completed') byUser.set(uid, o);
-          }
-          // Notify only users processed in this run (completed/failed outcomes).
-          // Deterministic IDs prevent duplicates on retry.
-          const targets = [...byUser.keys()];
-          for (const uid of targets) {
-            const o = byUser.get(String(uid));
-            const amt = o ? Number(o.amount || 0) : 0;
-            const completed = !!(o && o.status === 'completed');
-            const amtText = amt > 0 ? `${amt} coins` : 'entry fee';
-            const body = completed
-              ? `${t.title || 'Match'} was cancelled because the host did not release IDP within 5 minutes. Your entry fee refund has been initiated. Please check your wallet.`
-              : `${t.title || 'Match'} was cancelled because the host did not release IDP within 5 minutes. Your entry fee refund (${amtText}) is being processed. Please check your wallet.`;
-            try {
-              const nid = `idp_cancel_${String(t.id)}_${String(uid)}`;
-              const existing = await repo.db.get(COLL.notifications, nid);
-              let shouldPush = true;
-              if (!existing) {
-                await repo.db.create(COLL.notifications, nid, {
-                  title: 'Match Cancelled',
-                  body,
-                  imageUrl: null,
-                  target: 'specific',
-                  targetUserId: String(uid),
-                  targetMatchId: String(t.id),
-                  screen: `match:${t.id}`,
-                  sentBy: 'system',
-                  sentCount: 0,
-                  failCount: 0,
-                  pushStatus: 'pending',
-                  createdAt: at,
-                });
-              } else {
-                const ps = String(existing.pushStatus || 'pending');
-                shouldPush = !(ps === 'sent' || ps === 'no_tokens' || ps === 'partial');
-                // If the outcome improved (e.g. was "being processed", now refunded),
-                // update the inbox copy but do not resend a push that already went out.
-                if (String(existing.body || '') !== body) {
-                  try { await repo.db.update(COLL.notifications, nid, { body }); } catch (_) {}
-                }
-              }
-              if (shouldPush) {
-                await opts.deliverPush([String(uid)], {
-                  title: 'Match Cancelled',
-                  body,
-                  data: { screen: `match:${t.id}` },
-                }, nid);
-              }
-            } catch (notifyErr) {
-              summary.errors.push({ id: String(t.id), error: `notify:${String(notifyErr && notifyErr.message ? notifyErr.message : notifyErr)}` });
-            }
-          }
-        }
+        await notifyCancelledMatch(repo, t, r, { at, deliverPush: opts.deliverPush, reasonKind: 'idp_missing' });
       } catch (e) {
         summary.errors.push({ id: String(t.id), error: String(e && e.message ? e.message : e) });
       }
@@ -165,13 +156,13 @@ async function runRefundSweep(repo, now = new Date(), opts = {}) {
       });
       summary.cancelled.push(String(t.id));
       summary.refunded += Number(r.refunded || 0);
+      await notifyCancelledMatch(repo, t, r, { at, deliverPush: opts.deliverPush, reasonKind: 'insufficient_players' });
     } catch (e) {
       summary.errors.push({ id: String(t.id), error: String(e && e.message ? e.message : e) });
     }
   }
 
-  // Retry push delivery for IDP auto-cancel notifications that failed/pending.
-  // This keeps push delivery eventual even if FCM was temporarily unavailable.
+  // Retry push delivery for auto-cancel notifications that failed/pending.
   if (typeof opts.deliverPush === 'function') {
     try {
       const cancelled = await repo.db.query(COLL.tournaments, {
@@ -180,57 +171,42 @@ async function runRefundSweep(repo, now = new Date(), opts = {}) {
         limit: 100,
       });
       for (const t of cancelled) {
-        if (String(t.cancelledBy || '') !== 'system:idp-scheduler') continue;
+        const by = String(t.cancelledBy || '');
+        const isIdp = by === 'system:idp-scheduler';
+        const isInsufficient = by === 'system:refund-scheduler';
+        if (!isIdp && !isInsufficient) continue;
         const cancelledAtMs = toMs(t.cancelledAt);
         if (!isNaN(cancelledAtMs) && (at.getTime() - cancelledAtMs) > 24 * 60 * 60 * 1000) continue;
-        const refunds = await repo.db.query(COLL.refunds, {
-          where: [{ field: 'tournamentId', op: '==', value: String(t.id) }],
-          limit: 500,
-        });
+        const refunds = await repo.db.query(COLL.refunds, { where: [{ field: 'tournamentId', op: '==', value: String(t.id) }], limit: 500 });
         const userIds = [...new Set(refunds.map((r) => String(r.userId || '')).filter(Boolean))];
         for (const uid of userIds) {
-          const nid = `idp_cancel_${String(t.id)}_${uid}`;
+          const prefix = isIdp ? 'idp_cancel' : 'auto_cancel';
+          const nid = `${prefix}_${String(t.id)}_${uid}`;
           try {
             const existing = await repo.db.get(COLL.notifications, nid);
             if (!existing) {
-              // Cancel/refund was durable but notification record is missing (e.g. crash).
               const refund = refunds.find((x) => String(x.userId || '') === uid);
               const amt = refund ? Number(refund.amount || 0) : 0;
               const completed = !!(refund && (!refund.status || refund.status === 'completed'));
               const amtText = amt > 0 ? `${amt} coins` : 'entry fee';
-              const body = completed
-                ? `${t.title || 'Match'} was cancelled because the host did not release IDP within 5 minutes. Your entry fee refund has been initiated. Please check your wallet.`
-                : `${t.title || 'Match'} was cancelled because the host did not release IDP within 5 minutes. Your entry fee refund (${amtText}) is being processed. Please check your wallet.`;
-              try {
-                await repo.db.create(COLL.notifications, nid, {
-                  title: 'Match Cancelled',
-                  body,
-                  imageUrl: null,
-                  target: 'specific',
-                  targetUserId: String(uid),
-                  targetMatchId: String(t.id),
-                  screen: `match:${t.id}`,
-                  sentBy: 'system',
-                  sentCount: 0,
-                  failCount: 0,
-                  pushStatus: 'pending',
-                  createdAt: at,
-                });
-              } catch (_) { /* may already exist */ }
+              const body = isIdp
+                ? (completed
+                  ? `${t.title || 'Match'} was cancelled because the host did not release IDP within 5 minutes. Your entry fee refund has been initiated. Please check your wallet.`
+                  : `${t.title || 'Match'} was cancelled because the host did not release IDP within 5 minutes. Your entry fee refund (${amtText}) is being processed. Please check your wallet.`)
+                : (completed
+                  ? `${t.title || 'Match'} was cancelled because minimum players were not met. Your entry fee refund has been initiated. Please check your wallet.`
+                  : `${t.title || 'Match'} was cancelled because minimum players were not met. Your entry fee refund (${amtText}) is being processed. Please check your wallet.`);
+              try { await repo.db.create(COLL.notifications, nid, { title: 'Match Cancelled', body, imageUrl: null, target: 'specific', targetUserId: String(uid), targetMatchId: String(t.id), screen: `match:${t.id}`, sentBy: 'system', sentCount: 0, failCount: 0, pushStatus: 'pending', createdAt: at }); } catch (_) {}
             }
             const rec = existing || await repo.db.get(COLL.notifications, nid);
             if (!rec) continue;
             const ps = String(rec.pushStatus || 'pending');
             if (ps === 'sent' || ps === 'no_tokens' || ps === 'partial') continue;
-            await opts.deliverPush([uid], {
-              title: String(rec.title || 'Match Cancelled'),
-              body: String(rec.body || rec.message || ''),
-              data: { screen: String(rec.screen || `match:${t.id}`) },
-            }, nid);
+            await opts.deliverPush([uid], { title: String(rec.title || 'Match Cancelled'), body: String(rec.body || rec.message || ''), data: { screen: String(rec.screen || `match:${t.id}`) } }, nid);
           } catch (_) { /* next sweep will retry */ }
         }
       }
-    } catch (_) { /* best effort; cancellation/refund already durable */ }
+    } catch (_) { /* best effort */ }
   }
   return summary;
 }

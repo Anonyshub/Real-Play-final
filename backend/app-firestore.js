@@ -1577,13 +1577,37 @@ app.post('/api/admin/tournaments/:id/cancel', adminAuth, requirePerm('manageMatc
   await repo.audit(req.admin.username, 'cancel_tournament', 'tournament', req.params.id, {
     refunded: r.refunded, reason: r.reason,
   });
+  const tdoc = await repo.getTournament(req.params.id);
+  const matchTitle = (tdoc && tdoc.title) ? tdoc.title : 'Match';
   const uids = [...new Set(joins.map((j) => j.user_id))];
   if (uids.length) {
-    await deliverPush(uids, {
-      title: 'Match cancelled',
-      body: 'Entry fees were refunded to your wallet.',
-      data: { screen: 'matches' },
-    });
+    const outcomes = Array.isArray(r.refundOutcomes) ? r.refundOutcomes : [];
+    const byUser = new Map();
+    for (const o of outcomes) { const uid = String(o.userId || ''); if (uid) byUser.set(uid, o); }
+    for (const uid of uids) {
+      const o = byUser.get(String(uid));
+      const amt = o ? Number(o.amount || 0) : 0;
+      const completed = o ? (o.status === 'completed') : true;
+      const amtText = amt > 0 ? `${amt} coins` : 'entry fee';
+      const bodyText = completed
+        ? `${matchTitle} was cancelled by admin. Your entry fee refund has been initiated. Please check your wallet.`
+        : `${matchTitle} was cancelled by admin. Your entry fee refund (${amtText}) is being processed. Please check your wallet.`;
+      const nid = `cancel_${String(req.params.id)}_${String(uid)}`;
+      try {
+        const existing = await repo.db.get('notifications', nid);
+        let shouldPush = !existing || !['sent','no_tokens','partial'].includes(String(existing.pushStatus || 'pending'));
+        if (!existing) {
+          await repo.db.create('notifications', nid, {
+            title: 'Match Cancelled', body: bodyText, imageUrl: null, target: 'specific',
+            targetUserId: String(uid), targetMatchId: String(req.params.id), screen: `match:${req.params.id}`,
+            sentBy: `admin:${req.admin.username}`, sentCount: 0, failCount: 0, pushStatus: 'pending', createdAt: new Date(),
+          });
+        }
+        if (shouldPush) {
+          await deliverPush([String(uid)], { title: 'Match Cancelled', body: bodyText, data: { screen: `match:${req.params.id}` } }, nid);
+        }
+      } catch (_) { /* best effort */ }
+    }
   }
   res.json({
     success: true,
