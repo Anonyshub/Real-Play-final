@@ -157,8 +157,10 @@ async function makeUser(name, phone, balance = 0) {
       const n2 = (await repo.listNotifications(u2)).find((n) => n.title === 'Match Cancelled' && String(n.message || n.body || '').includes('SURVIVAL BERMUDA'));
       assert.ok(n1, 'player 1 gets cancellation notification');
       assert.ok(n2, 'player 2 gets cancellation notification');
-      assert.match(n1.message, /IDP was not released within 5 minutes/);
-      assert.match(n1.message, /entry fee of 30 coins has been refunded/);
+      assert.strictEqual(n1.title, 'Match Cancelled');
+      assert.match(n1.message, /SURVIVAL BERMUDA was cancelled because the host did not release IDP within 5 minutes/);
+      assert.match(n1.message, /refund has been initiated|refunded/i);
+      assert.match(n1.message, /check your wallet/i);
     }),
 
     t('ongoing match with IDP released is not auto-cancelled', async () => {
@@ -193,6 +195,110 @@ async function makeUser(name, phone, balance = 0) {
       assert.ok(!summary.idpCancelled.includes(String(tid)));
       const tdoc = await repo.getTournament(tid);
       assert.strictEqual(tdoc.status, 'ongoing');
+    }),
+
+    t('IDP-missing ongoing match is NOT cancelled at 1s/2m/4m59s and IS cancelled at 5m (controllable clock)', async () => {
+      const uid = await makeUser('ClockUser', '9000000101', 50);
+      const tid = await repo.createTournament({
+        title: 'CLOCK MATCH', game: 'Free Fire', entry_fee: 10, prize_pool: 0, per_kill: 0,
+        slots_total: 10, match_time: new Date(Date.now() + 3600000), status: 'upcoming',
+      }, 'owner');
+      await repo.joinTournament(tid, uid, 'IGNC');
+      const ongoingAt = new Date('2026-12-18T14:00:00.000Z');
+      await repo.db.update('tournaments', String(tid), { status: 'ongoing', startTime: ongoingAt, ongoingAt });
+
+      const sweep = (iso) => runRefundSweep(repo, new Date(iso), { deliverPush: async () => ({ sent: 0, failed: 0 }) });
+
+      let r = await sweep('2026-12-18T14:00:01.000Z'); // +1s
+      assert.ok(!r.idpCancelled.includes(String(tid)), 'must not cancel at +1 second');
+      assert.strictEqual((await repo.getTournament(tid)).status, 'ongoing');
+
+      r = await sweep('2026-12-18T14:02:00.000Z'); // +2m
+      assert.ok(!r.idpCancelled.includes(String(tid)), 'must not cancel at +2 minutes');
+      assert.strictEqual((await repo.getTournament(tid)).status, 'ongoing');
+
+      r = await sweep('2026-12-18T14:04:59.000Z'); // +4m59s
+      assert.ok(!r.idpCancelled.includes(String(tid)), 'must not cancel at +4m59s');
+      assert.strictEqual((await repo.getTournament(tid)).status, 'ongoing');
+
+      r = await sweep('2026-12-18T14:05:00.000Z'); // +5m
+      assert.ok(r.idpCancelled.includes(String(tid)), 'must cancel at +5 minutes');
+      const tdoc = await repo.getTournament(tid);
+      assert.strictEqual(tdoc.status, 'cancelled');
+      const user = await repo.findUserById(uid);
+      assert.strictEqual(Number(user.walletBalance), 50, 'entry fee refunded');
+    }),
+
+    t('past-start match with no ongoingAt is NOT cancelled immediately (sleep/restart regression); gets full 5-min grace', async () => {
+      const uid = await makeUser('SleepUser', '9000000102', 50);
+      const tid = await repo.createTournament({
+        title: 'SLEEP MATCH', game: 'Free Fire', entry_fee: 10, prize_pool: 0, per_kill: 0,
+        slots_total: 10, match_time: new Date(Date.now() + 3600000), status: 'upcoming',
+      }, 'owner');
+      await repo.joinTournament(tid, uid, 'IGNS');
+      // Simulate: start time was 10 minutes ago, server slept, no ongoingAt persisted, status still upcoming.
+      const startTime = new Date('2026-12-18T14:00:00.000Z');
+      await repo.db.update('tournaments', String(tid), { status: 'upcoming', startTime });
+
+      // Server wakes at 14:10:05 - first sweep observes it.
+      const wakeNow = new Date('2026-12-18T14:10:05.000Z');
+      const r1 = await runRefundSweep(repo, wakeNow, { deliverPush: async () => ({ sent: 0, failed: 0 }) });
+      assert.ok(!r1.idpCancelled.includes(String(tid)), 'must NOT cancel immediately on first observation');
+      const afterFirst = await repo.getTournament(tid);
+      assert.strictEqual(afterFirst.status, 'ongoing', 'should be marked ongoing');
+      assert.ok(afterFirst.ongoingAt, 'ongoingAt must be persisted');
+      const ongoingAtMs = new Date(afterFirst.ongoingAt).getTime();
+      assert.ok(Math.abs(ongoingAtMs - wakeNow.getTime()) < 2000, 'ongoingAt should be the server observation time');
+
+      // 1 second later - still not cancelled.
+      const r2 = await runRefundSweep(repo, new Date('2026-12-18T14:10:06.000Z'), { deliverPush: async () => ({ sent: 0, failed: 0 }) });
+      assert.ok(!r2.idpCancelled.includes(String(tid)), 'must NOT cancel 1 second after first observation');
+      assert.strictEqual((await repo.getTournament(tid)).status, 'ongoing');
+
+      // 4m59s after observation - still not cancelled.
+      const r3 = await runRefundSweep(repo, new Date('2026-12-18T14:15:04.000Z'), { deliverPush: async () => ({ sent: 0, failed: 0 }) });
+      assert.ok(!r3.idpCancelled.includes(String(tid)), 'must NOT cancel at 4m59s after observation');
+
+      // 5 minutes after observation - cancel.
+      const r4 = await runRefundSweep(repo, new Date('2026-12-18T14:15:05.000Z'), { deliverPush: async () => ({ sent: 0, failed: 0 }) });
+      assert.ok(r4.idpCancelled.includes(String(tid)), 'must cancel at 5 minutes after observation');
+      assert.strictEqual((await repo.getTournament(tid)).status, 'cancelled');
+      const user = await repo.findUserById(uid);
+      assert.strictEqual(Number(user.walletBalance), 50);
+    }),
+
+    t('IDP-missing scheduler is idempotent (no duplicate cancel/refund/notification on second run)', async () => {
+      const uid = await makeUser('DupUser', '9000000103', 50);
+      const tid = await repo.createTournament({
+        title: 'DUP MATCH', game: 'Free Fire', entry_fee: 10, prize_pool: 0, per_kill: 0,
+        slots_total: 10, match_time: new Date(Date.now() + 3600000), status: 'upcoming',
+      }, 'owner');
+      await repo.joinTournament(tid, uid, 'IGND');
+      await repo.db.update('tournaments', String(tid), { status: 'ongoing', startTime: new Date('2026-12-18T13:00:00Z'), ongoingAt: new Date('2026-12-18T13:00:00Z') });
+      const now = new Date('2026-12-18T13:06:00Z');
+      const deliver = async () => ({ sent: 0, failed: 0 });
+      const r1 = await runRefundSweep(repo, now, { deliverPush: deliver });
+      const r2 = await runRefundSweep(repo, now, { deliverPush: deliver });
+      assert.ok(r1.idpCancelled.includes(String(tid)));
+      assert.ok(!r2.idpCancelled.includes(String(tid)), 'second run should not cancel again');
+      const user = await repo.findUserById(uid);
+      assert.strictEqual(Number(user.walletBalance), 50, 'no duplicate refund');
+      const notifs = (await repo.listNotifications(uid)).filter((n) => n.title === 'Match Cancelled' && String(n.body || n.message || '').includes('DUP MATCH'));
+      assert.strictEqual(notifs.length, 1, 'no duplicate notification');
+    }),
+
+    t('result-declared match is not auto-cancelled by IDP-missing sweep', async () => {
+      const uid = await makeUser('ResUser', '9000000104', 50);
+      const tid = await repo.createTournament({
+        title: 'RESULT DONE', game: 'Free Fire', entry_fee: 10, prize_pool: 0, per_kill: 0,
+        slots_total: 10, match_time: new Date(Date.now() + 3600000), status: 'upcoming',
+      }, 'owner');
+      await repo.joinTournament(tid, uid, 'IGNR');
+      await repo.db.update('tournaments', String(tid), { status: 'ongoing', startTime: new Date('2026-12-18T13:00:00Z'), ongoingAt: new Date('2026-12-18T13:00:00Z'), resultDeclared: true });
+      const r = await runRefundSweep(repo, new Date('2026-12-18T13:10:00Z'), { deliverPush: async () => ({ sent: 0, failed: 0 }) });
+      assert.ok(!r.idpCancelled.includes(String(tid)));
+      const tdoc = await repo.getTournament(tid);
+      assert.notStrictEqual(tdoc.status, 'cancelled');
     }),
 
     t('withdrawal approved sends one notification only to the owner', async () => {

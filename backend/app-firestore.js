@@ -16,6 +16,7 @@ const { can, isOwner, ADMIN_EDITABLE_SETTINGS } = require('./permissions');
 const releases = require('./app-release');
 const payments = require('./payments');
 const push = require('./push');
+const ocr = require('./ocr');
 const email = require('./email');
 
 const app = express();
@@ -1654,6 +1655,71 @@ app.post('/api/admin/tournaments/:id/result', adminAuth, requirePerm('declareRes
 app.post('/api/admin/tournaments/:id/result/save', adminAuth, requirePerm('declareResults'), h(async (req, res) => {
   const r = await repo.saveResultDraft(req.params.id, (req.body || {}).results || [], req.admin.username);
   res.json({ success: true, draft: r.draft });
+}));
+
+// Screenshot-assisted result extraction (OCR/vision). Returns a reviewable preview only;
+// it never publishes results and never credits wallets.
+app.post('/api/admin/tournaments/:id/result/analyze-screenshot', adminAuth, requirePerm('declareResults'), upload.single('screenshot'), h(async (req, res) => {
+  if (!req.file) return res.status(400).json({ error: 'Screenshot image is required (JPG/PNG).' });
+  const t = await repo.getTournament(req.params.id);
+  if (!t) return res.status(404).json({ error: 'Match not found.' });
+  const joins = await repo.tournamentJoins(req.params.id);
+  const users = await Promise.all(joins.map((j) => repo.findUserById(j.user_id)));
+  const roster = joins.map((j, i) => {
+    const u = users[i] || {};
+    return {
+      userId: String(j.user_id),
+      username: u.username || j.username || 'Player',
+      inGameName: j.in_game_name || j.inGameName || '',
+      joined: true,
+    };
+  });
+
+  const extraction = await ocr.extractResultScreenshot(req.file.path);
+  const perKill = Number(t.perKill || t.per_kill || 0);
+  const prizeMap = new Map();
+  const positionPrizes = Array.isArray(t.positionPrizes) ? t.positionPrizes : (Array.isArray(t.position_prizes) ? t.position_prizes : []);
+  for (const p of positionPrizes) {
+    const pos = Number(p.position);
+    const amt = Number(p.amount);
+    if (Number.isFinite(pos) && pos > 0 && Number.isFinite(amt) && amt >= 0) prizeMap.set(pos, amt);
+  }
+  const matched = ocr.matchRowsToRoster(extraction.rows || [], roster, { perKill, prizeMap });
+  const safeName = String(req.file.originalname || 'screenshot').replace(/[^\w.\-]+/g, '_').slice(0, 80);
+
+  return res.json({
+    success: true,
+    screenshot: {
+      filename: safeName,
+      storedAs: req.file.filename,
+      path: `/uploads/${req.file.filename}`,
+      mime: req.file.mimetype,
+      size: req.file.size,
+    },
+    ocr: {
+      ok: !!extraction.ok,
+      engine: extraction.engine || null,
+      notConfigured: !!extraction.notConfigured,
+      error: extraction.error || null,
+      confidence: extraction.confidence == null ? null : extraction.confidence,
+      rawText: String(extraction.rawText || '').slice(0, 10000),
+      rowsDetected: Array.isArray(extraction.rows) ? extraction.rows.length : 0,
+    },
+    match: {
+      id: String(t.id),
+      title: t.title || '',
+      perKill,
+      positionPrizes: positionPrizes,
+    },
+    roster,
+    extractedRows: extraction.rows || [],
+    preview: matched,
+    warnings: [
+      ...(extraction.notConfigured ? ['OCR engine not configured. No automatic extraction was performed. Use manual result entry/review.'] : []),
+      ...(extraction.ok ? ['Review all suggested rows before publishing. OCR/matching can be wrong.'] : []),
+      ...((!extraction.ok && !extraction.notConfigured) ? ['Screenshot extraction failed. Use manual result entry.'] : []),
+    ],
+  });
 }));
 
 app.post('/api/admin/tournaments/:id/result/correct', adminAuth, requirePerm('declareResults'), h(async (req, res) => {

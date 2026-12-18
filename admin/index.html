@@ -13,7 +13,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/assets/branding/favicon-192.png">
 <link rel="icon" type="image/png" sizes="512x512" href="/assets/branding/icon-512.png">
 <link rel="apple-touch-icon" sizes="180x180" href="/assets/branding/apple-touch-icon-180.png">
-<link rel="stylesheet" href="admin.css?v=20261217e">
+<link rel="stylesheet" href="admin.css?v=20261217f">
 </head>
 <body>
 <svg class="sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -605,6 +605,12 @@
       <p id="playerSearchHint" class="form-hint" style="margin:0">Tap a suggestion to jump to that player's row.</p>
     </div>
     <div id="resultPreview" class="mt"></div>
+    <div style="margin:8px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <input type="file" id="resultScreenshotInput" accept="image/png,image/jpeg" style="display:none" onchange="analyzeResultScreenshot(this)">
+      <button type="button" onclick="document.getElementById('resultScreenshotInput').click()" class="btn btn-ghost" id="analyzeScreenshotBtn">Upload Result Screenshot</button>
+      <span class="pill pill-muted" id="ocrStatus">OCR: manual entry available</span>
+    </div>
+    <div id="ocrPreview" style="display:none;margin:8px 0;padding:10px;border:1px solid #dbe5f0;border-radius:10px;background:#f8fafc;font-size:12px;white-space:pre-wrap"></div>
     <div class="modal-actions" style="flex-wrap:wrap">
       <button onclick="saveResultsDraft()" class="btn btn-ghost" id="saveDraftBtn">Save results</button>
       <button onclick="previewResults()" class="btn btn-ghost" id="previewBtn">Preview results</button>
@@ -1802,6 +1808,74 @@ async function previewResults() {
     document.getElementById('publishBtn').disabled = !!resultPublished;
   } catch (e) { toast('Preview failed: ' + e.message, 'error'); }
 }
+async function analyzeResultScreenshot(input) {
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  const box = document.getElementById('ocrPreview');
+  const status = document.getElementById('ocrStatus');
+  const btn = document.getElementById('analyzeScreenshotBtn');
+  if (status) status.textContent = 'OCR: analyzing screenshot...';
+  if (btn) btn.disabled = true;
+  try {
+    const fd = new FormData();
+    fd.append('screenshot', file);
+    const res = await fetch(API + '/api/admin/tournaments/' + encodeURIComponent(String(resultTourId || '')) + '/result/analyze-screenshot', {
+      method: 'POST',
+      headers: token ? { 'Authorization': 'Bearer ' + token } : {},
+      body: fd,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Screenshot analysis failed');
+
+    const ocrInfo = data.ocr || {};
+    const preview = data.preview || { matched: [], uncertain: [], unmatched: [], missingFromScreenshot: [] };
+    if (status) status.textContent = ocrInfo.notConfigured ? 'OCR not configured (manual review)' : (ocrInfo.ok ? ('OCR: ' + (ocrInfo.engine || 'engine') + ' (' + (preview.matched.length || 0) + ' matched)') : 'OCR failed (manual entry)');
+
+    // Auto-fill only confident, unambiguous matched rows into existing pending rows.
+    let autoFilled = 0;
+    (preview.matched || []).forEach(function (m) {
+      const sug = m.suggested || {};
+      if (!sug.userId) return;
+      const row = (resultRowsData || []).find(function (r) { return String(r.user_id || r.userId || r.id || '') === String(sug.userId); });
+      if (!row || row.removed) return;
+      const confident = (m.matchType === 'exact') || (Number(m.matchScore || 0) >= 0.92);
+      if (!confident) return;
+      if (sug.position != null && (row.position === '' || row.position == null)) { row.position = sug.position; autoFilled++; }
+      if (sug.kills != null && (row.kills === '' || row.kills == null)) { row.kills = sug.kills; }
+    });
+    if (autoFilled > 0) { renderResultRows(); updatePayoutButton(); }
+
+    const lines = [];
+    lines.push('Screenshot: ' + esc((data.screenshot && data.screenshot.filename) || file.name));
+    lines.push('OCR: ' + (ocrInfo.notConfigured ? 'NOT CONFIGURED - no automatic extraction. Manual entry is available.' : (ocrInfo.ok ? ('OK (' + esc(ocrInfo.engine || 'engine') + ')') : ('FAILED - ' + esc(ocrInfo.error || 'unknown error')))));
+    if ((data.warnings || []).length) lines.push('Warnings: ' + esc((data.warnings || []).join(' | ')));
+    lines.push('');
+    lines.push('Matched (' + (preview.matched || []).length + '):');
+    (preview.matched || []).forEach(function (m) {
+      const sug = m.suggested || {};
+      lines.push(' - ' + (m.screenshotName || '?') + ' => ' + (m.username || m.userId) + (m.inGameName ? ' [' + m.inGameName + ']' : '') + ' | pos ' + (sug.position ?? '-') + ' | kills ' + (sug.kills ?? '-') + ' | total ' + (sug.totalReward ?? '-') + ' | ' + (m.matchType || '') + ' ' + (m.matchScore ?? ''));
+    });
+    lines.push('Uncertain (' + (preview.uncertain || []).length + '):');
+    (preview.uncertain || []).forEach(function (m) {
+      lines.push(' - ' + (m.screenshotName || '?') + ' | ' + (m.reason || 'uncertain') + ' | candidates: ' + ((m.candidates || []).map(function (c) { return (c.username || c.userId) + (c.inGameName ? '[' + c.inGameName + ']' : ''); }).join(', ')));
+    });
+    lines.push('Unregistered / not in joined roster (' + (preview.unmatched || []).length + '):');
+    (preview.unmatched || []).forEach(function (m) { lines.push(' - ' + (m.screenshotName || '?') + ' (excluded from payout)'); });
+    lines.push('Joined but missing from screenshot (' + (preview.missingFromScreenshot || []).length + '):');
+    (preview.missingFromScreenshot || []).forEach(function (p) { lines.push(' - ' + (p.username || p.userId) + (p.inGameName ? ' [' + p.inGameName + ']' : '') + ' (no auto refund; review manually)'); });
+    if (autoFilled > 0) lines.push('');
+    if (autoFilled > 0) lines.push('Auto-filled ' + autoFilled + ' confident row(s). Review before saving/publishing.');
+
+    if (box) { box.style.display = 'block'; box.textContent = lines.join('\n'); }
+  } catch (e) {
+    if (status) status.textContent = 'OCR: analysis failed';
+    if (box) { box.style.display = 'block'; box.textContent = 'Screenshot analysis error: ' + (e && e.message ? e.message : e); }
+  } finally {
+    if (btn) btn.disabled = false;
+    if (input) input.value = '';
+  }
+}
+
 async function publishResults() {
   const errors = resultValidation();
   if (errors.length) return toast(errors[0], 'error');

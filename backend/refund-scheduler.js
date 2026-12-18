@@ -12,6 +12,19 @@ function isIdpReleased(t) {
   return !!(t && t.roomVisible && t.roomId && t.roomPassword);
 }
 
+function toMs(v) {
+  if (v == null || v === '') return NaN;
+  if (v instanceof Date) return v.getTime();
+  if (typeof v === 'number') return v > 1e12 ? v : (v > 1e9 ? v * 1000 : NaN);
+  if (typeof v === 'object') {
+    if (typeof v.toDate === 'function') { const d = v.toDate(); return d instanceof Date ? d.getTime() : NaN; }
+    if (typeof v._seconds === 'number') return (v._seconds * 1000) + Math.floor(Number(v._nanoseconds || 0) / 1e6);
+    if (typeof v.seconds === 'number') return (v.seconds * 1000) + Math.floor(Number(v.nanoseconds || 0) / 1e6);
+  }
+  const ms = new Date(v).getTime();
+  return isNaN(ms) ? NaN : ms;
+}
+
 async function runRefundSweep(repo, now = new Date(), opts = {}) {
   const at = new Date(now);
   const summary = { at: at.toISOString(), checked: 0, cancelled: [], refunded: 0, idpCancelled: [], errors: [] };
@@ -27,16 +40,27 @@ async function runRefundSweep(repo, now = new Date(), opts = {}) {
     const eff = effectiveStatus(t, at.getTime());
 
     // --- IDP not released within 5 minutes of Ongoing ---
-    const ongoingAtMs = t.ongoingAt ? new Date(t.ongoingAt).getTime() : NaN;
-    const startMs = t.startTime ? new Date(t.startTime).getTime() : NaN;
-    // Persisted ongoingAt is the source of truth; fall back to startTime for
-    // legacy rows that transitioned before ongoingAt was stored.
-    const ongoingMs = !isNaN(ongoingAtMs) ? ongoingAtMs : (!isNaN(startMs) ? startMs : NaN);
+    // Use the persisted server-side ongoingAt only. Never fall back to scheduled
+    // startTime: after sleep/restart/start-delay that can already be >5 min in the
+    // past and would cancel immediately (the reported production bug).
+    let ongoingAtMs = toMs(t.ongoingAt);
     const isOngoing = eff === 'ongoing' || t.status === 'ongoing';
-    if (isOngoing && !isIdpReleased(t) && !isNaN(ongoingMs) && (at.getTime() - ongoingMs) >= IDP_GRACE_MS) {
-      if (!t.ongoingAt && !isNaN(ongoingMs)) {
-        try { await repo.db.update(COLL.tournaments, t.id, { ongoingAt: new Date(ongoingMs) }); } catch (_) {}
-      }
+    let graceJustRecorded = false;
+    if (isOngoing && isNaN(ongoingAtMs)) {
+      // First server observation of the ongoing transition. Persist the actual
+      // server time and give the full 5-minute grace window from this moment.
+      // Never fall back to scheduled startTime (sleep/restart can make it stale).
+      const observedAt = new Date(at);
+      try {
+        const patch = { ongoingAt: observedAt };
+        if ((t.status || 'upcoming') === 'upcoming') patch.status = 'ongoing';
+        await repo.db.update(COLL.tournaments, t.id, patch);
+      } catch (_) {}
+      t.ongoingAt = observedAt;
+      ongoingAtMs = observedAt.getTime();
+      graceJustRecorded = true; // do not IDP-cancel on this first tick
+    }
+    if (isOngoing && !isIdpReleased(t) && !graceJustRecorded && !isNaN(ongoingAtMs) && (at.getTime() - ongoingAtMs) >= IDP_GRACE_MS) {
       try {
         const r = await repo.cancelTournament(t.id, {
           type: 'automatic',
@@ -50,7 +74,7 @@ async function runRefundSweep(repo, now = new Date(), opts = {}) {
         summary.cancelled.push(String(t.id));
         summary.refunded += Number(r.refunded || 0);
 
-        // Notify affected joined players (only after credit outcome is known).
+        // Notify affected joined players (only after cancel+refund initiation is durably recorded).
         if (typeof opts.deliverPush === 'function') {
           const outcomes = Array.isArray(r.refundOutcomes) ? r.refundOutcomes : [];
           const byUser = new Map();
@@ -70,8 +94,8 @@ async function runRefundSweep(repo, now = new Date(), opts = {}) {
             const completed = !!(o && o.status === 'completed');
             const amtText = amt > 0 ? `${amt} coins` : 'entry fee';
             const body = completed
-              ? `${t.title || 'Match'} was cancelled because IDP was not released within 5 minutes. Your entry fee of ${amtText} has been refunded.`
-              : `${t.title || 'Match'} was cancelled because IDP was not released within 5 minutes. Your entry fee refund (${amtText}) is being processed.`;
+              ? `${t.title || 'Match'} was cancelled because the host did not release IDP within 5 minutes. Your entry fee refund has been initiated. Please check your wallet.`
+              : `${t.title || 'Match'} was cancelled because the host did not release IDP within 5 minutes. Your entry fee refund (${amtText}) is being processed. Please check your wallet.`;
             try {
               const nid = `idp_cancel_${String(t.id)}_${String(uid)}`;
               const existing = await repo.db.get(COLL.notifications, nid);
@@ -144,6 +168,69 @@ async function runRefundSweep(repo, now = new Date(), opts = {}) {
     } catch (e) {
       summary.errors.push({ id: String(t.id), error: String(e && e.message ? e.message : e) });
     }
+  }
+
+  // Retry push delivery for IDP auto-cancel notifications that failed/pending.
+  // This keeps push delivery eventual even if FCM was temporarily unavailable.
+  if (typeof opts.deliverPush === 'function') {
+    try {
+      const cancelled = await repo.db.query(COLL.tournaments, {
+        where: [{ field: 'status', op: '==', value: 'cancelled' }],
+        orderBy: [{ field: 'cancelledAt', dir: 'desc' }],
+        limit: 100,
+      });
+      for (const t of cancelled) {
+        if (String(t.cancelledBy || '') !== 'system:idp-scheduler') continue;
+        const cancelledAtMs = toMs(t.cancelledAt);
+        if (!isNaN(cancelledAtMs) && (at.getTime() - cancelledAtMs) > 24 * 60 * 60 * 1000) continue;
+        const refunds = await repo.db.query(COLL.refunds, {
+          where: [{ field: 'tournamentId', op: '==', value: String(t.id) }],
+          limit: 500,
+        });
+        const userIds = [...new Set(refunds.map((r) => String(r.userId || '')).filter(Boolean))];
+        for (const uid of userIds) {
+          const nid = `idp_cancel_${String(t.id)}_${uid}`;
+          try {
+            const existing = await repo.db.get(COLL.notifications, nid);
+            if (!existing) {
+              // Cancel/refund was durable but notification record is missing (e.g. crash).
+              const refund = refunds.find((x) => String(x.userId || '') === uid);
+              const amt = refund ? Number(refund.amount || 0) : 0;
+              const completed = !!(refund && (!refund.status || refund.status === 'completed'));
+              const amtText = amt > 0 ? `${amt} coins` : 'entry fee';
+              const body = completed
+                ? `${t.title || 'Match'} was cancelled because the host did not release IDP within 5 minutes. Your entry fee refund has been initiated. Please check your wallet.`
+                : `${t.title || 'Match'} was cancelled because the host did not release IDP within 5 minutes. Your entry fee refund (${amtText}) is being processed. Please check your wallet.`;
+              try {
+                await repo.db.create(COLL.notifications, nid, {
+                  title: 'Match Cancelled',
+                  body,
+                  imageUrl: null,
+                  target: 'specific',
+                  targetUserId: String(uid),
+                  targetMatchId: String(t.id),
+                  screen: `match:${t.id}`,
+                  sentBy: 'system',
+                  sentCount: 0,
+                  failCount: 0,
+                  pushStatus: 'pending',
+                  createdAt: at,
+                });
+              } catch (_) { /* may already exist */ }
+            }
+            const rec = existing || await repo.db.get(COLL.notifications, nid);
+            if (!rec) continue;
+            const ps = String(rec.pushStatus || 'pending');
+            if (ps === 'sent' || ps === 'no_tokens' || ps === 'partial') continue;
+            await opts.deliverPush([uid], {
+              title: String(rec.title || 'Match Cancelled'),
+              body: String(rec.body || rec.message || ''),
+              data: { screen: String(rec.screen || `match:${t.id}`) },
+            }, nid);
+          } catch (_) { /* next sweep will retry */ }
+        }
+      }
+    } catch (_) { /* best effort; cancellation/refund already durable */ }
   }
   return summary;
 }

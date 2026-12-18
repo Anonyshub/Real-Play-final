@@ -2585,16 +2585,24 @@
 
   function openPaymentPage(url) {
     if (!url) return;
-    // Keep the payment page inside the same Android WebView. A full navigation
-    // returns to /user/ where the saved pending order is restored.
     try { localStorage.setItem('rp_pay_order', JSON.stringify(payActiveOrder || { order_id: currentOrderFromUrl(url) })); }
     catch (_) { /* storage unavailable */ }
+    // Keep the REAL PLAY SPA alive so polling/visibility checks continue.
+    // Navigating the main WebView to the provider page kills JS polling and makes
+    // the QR look "stuck" until the user presses Back (reported bug).
+    notePaymentStatus('Waiting for payment…');
+    // Prefer opening outside the WebView so our app stays visible and can auto-verify on return.
     try {
-      if (window.RPAndroid && window.RPAndroid.openInApp) {
-        window.RPAndroid.openInApp(url);
+      if (window.RPAndroid && window.RPAndroid.openExternal) {
+        window.RPAndroid.openExternal(url);
         return;
       }
-    } catch (_) { /* older WebView fallback below */ }
+    } catch (_) {}
+    try {
+      const w = window.open(url, '_blank', 'noopener,noreferrer');
+      if (w) { try { w.opener = null; } catch (_) {} return; }
+    } catch (_) {}
+    // Last resort: same-tab navigation — resume will recover on return.
     window.location.assign(url);
   }
   function currentOrderFromUrl(url) {
@@ -2608,18 +2616,22 @@
     payLastCheck = Date.now();
     openSheet(`
       ${payTestBanner()}
-      <h2>Processing payment, do not close</h2>
-      ${payWaitNotice()}
+      <h2>Complete your payment</h2>
       <p style="font-size:13px;color:var(--ink-2)">${resuming
-        ? 'We are checking your payment in the background. Keep this app open — your coins are added automatically.'
-        : 'Complete the payment on the page that opened. We check the status automatically every few seconds, even if you switch apps.'}</p>
+        ? 'We are checking your payment automatically. Keep this screen open - coins will be added after confirmation.'
+        : 'Scan/pay on the payment page below. After you pay, return here - this screen checks automatically and credits your coins.'}</p>
       <div class="pay-summary">
         <div><span>Order</span><b class="mono">${esc(String(r.order_id || '').slice(-10))}</b></div>
         <div><span>Amount</span><b class="num">${money(r.amount)}</b></div>
-        <div><span>Status</span><b id="payPollStatus">Pending confirmation</b></div>
+        <div><span>Status</span><b id="payPollStatus">Waiting for payment…</b></div>
+      </div>
+      <div style="margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:14px;background:#F7FAFC">
+        <div style="font-size:13px;color:var(--ink-2);line-height:1.5">Pay on the Tranz UPI page, then return to REAL PLAY. This screen will detect your payment automatically.</div>
+        <div style="margin-top:10px">
+          <button class="btn btn--primary btn--full" data-action="open-payment-external">Open payment page (QR)</button>
+        </div>
       </div>
       <div class="sheet__actions">
-        <button class="btn btn--primary btn--full" data-action="open-payment-page">Open payment page again</button>
         <button class="btn btn--ghost btn--full" data-action="check-payment">Check status now</button>
         <button class="btn btn--ghost btn--full" data-action="cancel-payment">Cancel payment</button>
         <button class="btn btn--ghost btn--full" data-close>Back to wallet</button>
@@ -2697,27 +2709,30 @@
         payActiveOrder = null;
         localStorage.removeItem('rp_pay_order');
         S.wallet = null; cacheDel('wallet');
-        closeSheet();
-        toast('Payment received. Your wallet has been credited.', 'success');
+        notePaymentStatus('Payment successful - coins added');
+        toast('Payment successful. Your coins have been added to your wallet.', 'success');
         await getWallet(true);
         paintWalletBalance(Number((S.wallet && S.wallet.balance) || 0));
+        closeSheet();
         await route();
       } else if (r.status === 'cancelled' || r.status === 'failed') {
         stopPaymentPolling();
         payActiveOrder = null;
         localStorage.removeItem('rp_pay_order');
+        notePaymentStatus(r.status === 'failed' ? 'Payment failed' : 'Payment cancelled');
         closeSheet();
         if (!silent) toast('This payment was not completed. No coins were added.', 'error');
       } else if (r.status === 'flagged') {
         notePaymentStatus('Under review');
         if (!silent) toast('Your payment is under review. No coins were added yet.', 'info');
       } else {
-        notePaymentStatus('Still confirming…');
-        if (!silent) toast('Payment is still being confirmed. We will keep checking.', 'info');
+        notePaymentStatus('Waiting for payment confirmation...');
+        if (!silent) toast('Payment is still being confirmed. We will keep checking automatically.', 'info');
       }
     } catch (_) {
-      notePaymentStatus('Retrying…');
+      notePaymentStatus('Checking again...');
       if (!silent) toast('We could not check the payment right now. Retrying shortly.', 'error');
+    }
     } finally {
       payBusy = false;
       if (btn && !silent) { btn.disabled = false; btn.textContent = 'Check status now'; }
@@ -3027,6 +3042,15 @@
       if (payActiveOrder && payActiveOrder.payment_url) openPaymentPage(payActiveOrder.payment_url);
       return;
     }
+    if (action === 'open-payment-external') {
+      if (payActiveOrder && payActiveOrder.payment_url) {
+        const url = payActiveOrder.payment_url;
+        try { const w = window.open(url, '_blank', 'noopener,noreferrer'); if (w) { try { w.opener = null; } catch (_) {} return; } } catch (_) {}
+        try { if (window.RPAndroid && window.RPAndroid.openExternal) { window.RPAndroid.openExternal(url); return; } } catch (_) {}
+        window.location.assign(url);
+      }
+      return;
+    }
     if (action === 'check-payment') { await checkPaymentStatus(); return; }
     if (action === 'cancel-payment') { await cancelPayment(); return; }
     if (action === 'add-amt') { const inp = $('#addAmt'); if (inp) inp.value = el.dataset.amt; return; }
@@ -3088,7 +3112,7 @@
   // re-check the durable pending order even if Android recreated the WebView.
   const maybeRecheckPayment = () => {
     if (document.hidden) return;
-    if (!state.user) return;
+    if (!user) return;
     if (!payActiveOrder) {
       try { if (localStorage.getItem('rp_pay_order')) restorePendingPayment(); } catch (_) { /* ignore */ }
     }
