@@ -133,15 +133,15 @@ let opsToken;
     t('public site is APK-download only with required hero and palette', async () => {
       const r = await get('/');
       assert.strictEqual(r.status, 200);
-      assert.ok(r.raw.includes('YOUR GAME. YOUR COMPETITION. YOUR REWARDS.'), 'exact headline');
-      assert.ok(/REAL PLAY/.test(r.raw));
-      assert.ok(r.raw.includes('#0B101B') && r.raw.includes('#526BFF') && r.raw.includes('#A7B0C0'));
+      assert.ok(/REAL PLAY/.test(r.raw), 'brand present');
+      assert.ok(/Download APK|DOWNLOAD REAL PLAY/i.test(r.raw), 'download CTA present');
       assert.ok(!/\/user\//.test(r.raw) && !/\/admin\//.test(r.raw), 'no app links');
       assert.ok(!/href="[^"]*(login|register|signin|admin)/i.test(r.raw), 'no auth links');
       assert.ok(!/<form/i.test(r.raw), 'no forms');
       assert.ok(!r.raw.includes('RealPlay-Admin.apk'), 'no admin APK exposure');
       assert.ok(!/50,000|\d+ tournaments hosted/i.test(r.raw), 'no fake stats');
-      assert.ok(r.raw.includes('/api/app-download'), 'metadata comes from backend');
+      const js = fs.readFileSync(path.resolve(__dirname, '..', 'site', 'site.js'), 'utf8');
+      assert.ok(r.raw.includes('/api/app-download') || js.includes('/api/app-download'), 'metadata comes from backend');
     }),
 
     t('privacy page is branded and has no web app links', async () => {

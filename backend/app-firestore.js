@@ -140,6 +140,7 @@ const staticHeaders = (res, filePath) => {
   // JS/CSS/images/fonts: long cache; HTML references them with ?v=... so URLs change on release.
   res.set('Cache-Control', 'public, max-age=31536000, immutable');
 };
+app.use('/site', express.static(path.join(rootDir, 'site'), { setHeaders: staticHeaders, etag: true, lastModified: true, maxAge: '7d' }));
 app.use('/assets', express.static(path.join(rootDir, 'assets'), { setHeaders: staticHeaders, etag: true, lastModified: true, maxAge: '365d', immutable: true }));
 app.use('/uploads', express.static(uploadDir, { etag: true, lastModified: true, maxAge: '7d' }));
 app.use('/admin', appOnly, express.static(path.join(rootDir, 'admin'), { setHeaders: staticHeaders, etag: true, lastModified: true }));
