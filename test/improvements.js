@@ -233,7 +233,7 @@ let opsToken;
       assert.ok(src.includes("You're using the latest version."));
       assert.ok(src.includes('checkUpdates()'), 'checks after login');
       assert.ok(src.includes('lobby/'), 'joined match opens lobby');
-      assert.ok(src.includes('setInterval(load, 6000)'), 'live polling');
+      assert.ok(src.includes('setInterval(load, 60000)'), 'live polling');
       assert.ok(src.includes('updateMandatory'), 'mandatory dialog cannot be dismissed');
     }),
 

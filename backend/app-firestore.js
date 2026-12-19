@@ -10,6 +10,7 @@ const path = require('path');
 const multer = require('multer');
 const fs = require('fs');
 const crypto = require('crypto');
+const zlib = require('zlib');
 
 const { createRepo, RepoError } = require('./db');
 const { can, isOwner, ADMIN_EDITABLE_SETTINGS } = require('./permissions');
@@ -49,6 +50,42 @@ app.use(cors());
 // global JSON parser so the exact bytes remain available.
 app.use('/api/payments/webhook', express.raw({ type: '*/*', limit: '1mb' }));
 app.use(express.json({ limit: '1mb' }));
+
+// Lightweight compression for text/json/css/js/svg (no extra dependency).
+app.use((req, res, next) => {
+  const accept = String(req.headers['accept-encoding'] || '');
+  const enc = accept.includes('br') ? 'br' : (accept.includes('gzip') ? 'gzip' : null);
+  if (!enc) return next();
+  const _json = res.json.bind(res);
+  const _send = res.send.bind(res);
+  let done = false;
+  const compress = (body, contentType) => {
+    if (done) return;
+    const buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
+    if (buf.length < 1024) {
+      if (contentType) res.set('Content-Type', contentType);
+      return _send(buf);
+    }
+    const zipped = enc === 'br' ? zlib.brotliCompressSync(buf) : zlib.gzipSync(buf);
+    res.set('Content-Encoding', enc);
+    res.set('Vary', 'Accept-Encoding');
+    if (contentType) res.set('Content-Type', contentType);
+    done = true;
+    return _send(zipped);
+  };
+  res.json = (obj) => {
+    const ct = 'application/json; charset=utf-8';
+    return compress(JSON.stringify(obj), ct);
+  };
+  res.send = (body) => {
+    if (done) return _send(body);
+    const ct = String(res.get('Content-Type') || '');
+    const isText = /json|text|javascript|css|svg|xml|html/.test(ct) || (typeof body === 'string' && /<|^\{|\[/.test(body.trim().slice(0,1)));
+    if (!isText) return _send(body);
+    return compress(body, ct || (typeof body === 'string' ? 'text/html; charset=utf-8' : undefined));
+  };
+  next();
+});
 
 // Balances, payments and live match state must never be served from a stale
 // browser/WebView cache — a resumed payment reads the authoritative status.
@@ -91,15 +128,22 @@ function requestOrigin(req) {
 app.get('/', (req, res) => res.sendFile(path.join(rootDir, 'index.html')));
 app.get('/index.html', (req, res) => res.sendFile(path.join(rootDir, 'index.html')));
 app.get(['/privacy', '/privacy.html'], (req, res) => res.sendFile(path.join(rootDir, 'privacy.html')));
-const noStoreShell = (res) => {
-  res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
-  res.set('Pragma', 'no-cache');
-  res.set('Expires', '0');
+const staticHeaders = (res, filePath) => {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === '.html') {
+    // Shell must be fresh so new versioned asset URLs are picked up.
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
+    return;
+  }
+  // JS/CSS/images/fonts: long cache; HTML references them with ?v=... so URLs change on release.
+  res.set('Cache-Control', 'public, max-age=31536000, immutable');
 };
-app.use('/assets', express.static(path.join(rootDir, 'assets')));
-app.use('/uploads', express.static(uploadDir));
-app.use('/admin', appOnly, express.static(path.join(rootDir, 'admin'), { setHeaders: noStoreShell, etag: false, lastModified: false }));
-app.use('/user', appOnly, express.static(path.join(rootDir, 'user-app'), { setHeaders: noStoreShell, etag: false, lastModified: false }));
+app.use('/assets', express.static(path.join(rootDir, 'assets'), { setHeaders: staticHeaders, etag: true, lastModified: true, maxAge: '365d', immutable: true }));
+app.use('/uploads', express.static(uploadDir, { etag: true, lastModified: true, maxAge: '7d' }));
+app.use('/admin', appOnly, express.static(path.join(rootDir, 'admin'), { setHeaders: staticHeaders, etag: true, lastModified: true }));
+app.use('/user', appOnly, express.static(path.join(rootDir, 'user-app'), { setHeaders: staticHeaders, etag: true, lastModified: true }));
 
 const imageUpload = multer({
   storage: multer.memoryStorage(),

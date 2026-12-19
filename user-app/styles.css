@@ -605,3 +605,16 @@ textarea.input { min-height: 92px; padding: var(--s3); resize: vertical; }
 .lobby__panel--error h2 { color: #FF8A8D; }
 .lobby__panel--error .lobby__subtle { color: #A7B0C0; }
 
+
+
+/* perf */
+button, a, [role="button"], .btn, .quick__card, .game-card, .match-card, .menu-row, .bottom-nav__item {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn, .quick__card, .game-card, .menu-row, .bottom-nav__item {
+  transition: transform .08s ease-out, opacity .16s ease-out, background-color .16s ease-out, border-color .16s ease-out;
+}
+.btn:active, .quick__card:active, .menu-row:active, .bottom-nav__item:active { transform: scale(0.985); }
+.game-card:active { transform: translateY(0) scale(0.99); }
+img[loading="lazy"] { content-visibility: auto; }

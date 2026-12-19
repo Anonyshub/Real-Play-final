@@ -69,6 +69,15 @@
     const v = Number(n || 0);
     return v.toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' coins';
   }
+  function imgUrl(url, width) {
+    const raw = String(url || '').trim();
+    if (!raw) return '';
+    const m = raw.match(/^(https?:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\/)(.+)$/i);
+    if (!m) return raw;
+    const rest = m[2].replace(/^(f_auto,q_auto[^/]*,?w_\d+\/|f_auto,q_auto[^/]*\/|w_\d+\/)/, '');
+    const w = Math.max(64, Math.min(1600, Number(width) || 800));
+    return m[1] + `f_auto,q_auto,w_${w}/` + rest;
+  }
   function initials(name) {
     const s = String(name || 'RP').trim().split(/\s+/).map((x) => x[0]).join('').slice(0, 2).toUpperCase();
     return s || 'RP';
@@ -144,25 +153,70 @@
     return data;
   }
 
-  function cacheGet(key) {
+  const LS_CACHE_PREFIX = 'rp_cache_';
+  function cacheGet(key, maxAgeMs = 60000) {
     const hit = mem.get(key);
-    if (!hit) return null;
-    if (Date.now() - hit.at > 60000) { mem.delete(key); return null; }
-    return hit.value;
+    if (hit && (Date.now() - hit.at) <= maxAgeMs) return hit.value;
+    if (hit) mem.delete(key);
+    try {
+      const raw = localStorage.getItem(LS_CACHE_PREFIX + key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.at !== 'number') return null;
+      if ((Date.now() - parsed.at) > maxAgeMs) return null;
+      mem.set(key, { at: parsed.at, value: parsed.value });
+      return parsed.value;
+    } catch (_) { return null; }
   }
-  function cacheSet(key, value) { mem.set(key, { at: Date.now(), value }); return value; }
+  function cacheGetStale(key, maxAgeMs = 5 * 60 * 1000) {
+    const hit = mem.get(key);
+    if (hit && (Date.now() - hit.at) <= maxAgeMs) return { value: hit.value, fresh: (Date.now() - hit.at) <= 60000, at: hit.at };
+    try {
+      const raw = localStorage.getItem(LS_CACHE_PREFIX + key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.at !== 'number') return null;
+      if ((Date.now() - parsed.at) > maxAgeMs) return null;
+      mem.set(key, { at: parsed.at, value: parsed.value });
+      return { value: parsed.value, fresh: (Date.now() - parsed.at) <= 60000, at: parsed.at };
+    } catch (_) { return null; }
+  }
+  function cacheSet(key, value) {
+    const entry = { at: Date.now(), value };
+    mem.set(key, entry);
+    try { localStorage.setItem(LS_CACHE_PREFIX + key, JSON.stringify(entry)); } catch (_) {}
+    return value;
+  }
   function cacheDel(prefix) {
     for (const k of [...mem.keys()]) if (k.startsWith(prefix)) mem.delete(k);
+    try {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(LS_CACHE_PREFIX + prefix)) localStorage.removeItem(k);
+      }
+    } catch (_) {}
   }
 
   async function getSettings(force) {
-    if (!force && S.settings) return S.settings;
-    if (!force && cacheGet('settings')) return (S.settings = cacheGet('settings'));
+    if (force) return (S.settings = cacheSet('settings', await request('/api/settings', { auth: false })));
+    if (S.settings) return S.settings;
+    const stale = cacheGetStale('settings', 10 * 60 * 1000);
+    if (stale && stale.value) {
+      S.settings = stale.value;
+      if (!stale.fresh) request('/api/settings', { auth: false }).then((v) => { S.settings = cacheSet('settings', v); }).catch(() => {});
+      return S.settings;
+    }
     return (S.settings = cacheSet('settings', await request('/api/settings', { auth: false })));
   }
   async function getGames(force) {
-    if (!force && S.games) return S.games;
-    if (!force && cacheGet('games')) return (S.games = cacheGet('games'));
+    if (force) return (S.games = cacheSet('games', await request('/api/games', { auth: false })));
+    if (S.games) return S.games;
+    const stale = cacheGetStale('games', 10 * 60 * 1000);
+    if (stale && stale.value) {
+      S.games = stale.value;
+      if (!stale.fresh) request('/api/games', { auth: false }).then((v) => { S.games = cacheSet('games', v); }).catch(() => {});
+      return S.games;
+    }
     return (S.games = cacheSet('games', await request('/api/games', { auth: false })));
   }
   function depositsEnabled() {
@@ -237,23 +291,45 @@
     </div>`;
   }
   async function getBanners(force) {
-    if (!force && S.banners) return S.banners;
-    if (!force && cacheGet('banners')) return (S.banners = cacheGet('banners'));
+    if (force) return (S.banners = cacheSet('banners', await request('/api/banners', { auth: false })));
+    if (S.banners) return S.banners;
+    const stale = cacheGetStale('banners', 10 * 60 * 1000);
+    if (stale && stale.value) {
+      S.banners = stale.value;
+      if (!stale.fresh) request('/api/banners', { auth: false }).then((v) => { S.banners = cacheSet('banners', v); }).catch(() => {});
+      return S.banners;
+    }
     return (S.banners = cacheSet('banners', await request('/api/banners', { auth: false })));
   }
   async function getContests(force) {
-    if (!force && S.contests) return S.contests;
-    return (S.contests = await request('/api/my/contests'));
+    if (force) return (S.contests = cacheSet('contests', await request('/api/my/contests')));
+    if (S.contests) return S.contests;
+    const stale = cacheGetStale('contests', 5 * 60 * 1000);
+    if (stale && stale.value) {
+      S.contests = stale.value;
+      if (!stale.fresh) request('/api/my/contests').then((v) => { S.contests = cacheSet('contests', v); }).catch(() => {});
+      return S.contests;
+    }
+    return (S.contests = cacheSet('contests', await request('/api/my/contests')));
   }
   async function getWallet(force) {
-    if (!force && S.wallet) return S.wallet;
-    const w = await request('/api/my/wallet');
-    S.wallet = w;
-    if (user) {
-      user.wallet_balance = Number(w.balance || 0);
-      localStorage.setItem('rp_user', JSON.stringify(user));
+    const applyWallet = (w) => {
+      S.wallet = w;
+      if (user) {
+        user.wallet_balance = Number(w.balance || 0);
+        localStorage.setItem('rp_user', JSON.stringify(user));
+      }
+      return w;
+    };
+    if (force) return applyWallet(cacheSet('wallet', await request('/api/my/wallet')));
+    if (S.wallet) return S.wallet;
+    const stale = cacheGetStale('wallet', 60 * 1000);
+    if (stale && stale.value) {
+      applyWallet(stale.value);
+      if (!stale.fresh) request('/api/my/wallet').then((w) => { applyWallet(cacheSet('wallet', w)); }).catch(() => {});
+      return S.wallet;
     }
-    return w;
+    return applyWallet(cacheSet('wallet', await request('/api/my/wallet')));
   }
   async function getNotifs(force) {
     if (!force && S.notifs) return S.notifs;
@@ -1021,7 +1097,7 @@
         <div class="banner" id="banner" aria-label="Promotions">
           <div class="banner__track" id="bannerTrack">
             ${banners.map((b, i) => `<div class="banner__slide">
-              <img src="${esc(b.imageUrl)}" alt="Real-Play promotion ${i + 1}" loading="${i === 0 ? 'eager' : 'lazy'}" data-fallback>
+              <img src="${esc(imgUrl(b.imageUrl, 900))}" alt="Real-Play promotion ${i + 1}" loading="${i === 0 ? 'eager' : 'lazy'}" decoding="async" data-fallback>
               <div class="fallback banner__fallback" hidden><span>Real-Play</span></div>
               <div class="banner__shade"></div>
               ${b.linkUrl ? `<button class="banner__more" data-action="banner-link" data-url="${esc(b.linkUrl)}">More details ${icon('chev')}</button>` : ''}
@@ -1044,7 +1120,7 @@
           const openCount = Number(g.upcomingCount || 0);
           const countLabel = openCount > 0 ? `${openCount} open` : 'No matches';
           return `<button class="game-card" data-action="open-game" data-id="${esc(g.id)}" aria-label="${esc(g.title)} contests">
-          <img src="${esc(g.imageUrl)}" alt="${esc(g.title)}" loading="lazy" data-fallback>
+          <img src="${esc(imgUrl(g.imageUrl, 500))}" alt="${esc(g.title)}" loading="lazy" decoding="async" data-fallback>
           <div class="fallback game-card__fallback" hidden>${esc(g.title)}</div>
           <div class="game-card__shade"></div>
           <span class="game-card__name">${esc(g.title)}</span>
@@ -1275,7 +1351,7 @@
       root.innerHTML = `<div class="view view--match-detail">${ptrHtml()}
         <div class="detail-head"><button class="top__back" data-action="back" aria-label="Back">${icon('back')}</button><div><h1>Contest Details #${esc(fresh.match_no || String(fresh.id || id).slice(-6).toUpperCase())}</h1><p>Match information</p></div></div>
         <div class="detail-body">
-          <div class="detail-banner"><img src="${esc(fresh.image_url || matchCover(fresh))}" alt="${esc(fresh.title || 'Match banner')}" loading="lazy" data-fallback><div class="fallback detail-banner__fallback" hidden>${esc(fresh.title || 'REAL PLAY')}</div></div>
+          <div class="detail-banner"><img src="${esc(imgUrl(fresh.image_url || matchCover(fresh), 900))}" alt="${esc(fresh.title || 'Match banner')}" loading="lazy" decoding="async" data-fallback><div class="fallback detail-banner__fallback" hidden>${esc(fresh.title || 'REAL PLAY')}</div></div>
           <div class="detail-status" id="detailStatusCard"><span id="detailCountdown">${esc(statusCard)}</span></div>
           <h2 class="detail-title">${esc(fresh.title || 'Match')} <span>#${esc(fresh.match_no || String(fresh.id || id).slice(-6).toUpperCase())}</span></h2>
           <div class="detail-info">
@@ -1444,7 +1520,7 @@
 
     return `<article class="match" data-match="${esc(t.id)}">
       <div class="match__banner" data-action="open-match-detail" data-id="${esc(t.id)}" role="button" tabindex="0">
-        ${cover ? `<img src="${esc(cover)}" alt="${esc(t.title || 'Match banner')}" loading="lazy" data-fallback>` : ''}
+        ${cover ? `<img src="${esc(imgUrl(cover, 700))}" alt="${esc(t.title || 'Match banner')}" loading="lazy" decoding="async" data-fallback>` : ''}
         <span class="match__id">#${esc(t.match_no || String(t.id || '').slice(-6).toUpperCase())}</span>
       </div>
       <div class="match__body">
@@ -1965,7 +2041,7 @@
         <p class="lobby__instructions">${esc(d.instructions || d.rules || 'Join before the match starts.')}</p>
       </div>
       ${socialStripHtml()}
-      <div class="lobby__refresh" id="lobbyUpdated">Live · updated ${esc(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }))} · refreshes every 6s</div>`;
+      <div class="lobby__refresh" id="lobbyUpdated">Live · updated ${esc(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }))} · refreshes every 60s</div>`;
   }
   async function renderLobby(root, seq, id) {
     if (!id) { navigate('matches/upcoming'); return; }
@@ -1978,7 +2054,7 @@
         lobbyState = d;
         renderLobbyBody(root, d);
         const stamp = root.querySelector('#lobbyUpdated');
-        if (stamp) stamp.textContent = 'Live · updated ' + new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' · refreshes every 6s';
+        if (stamp) stamp.textContent = 'Live · updated ' + new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' · refreshes every 60s';
       } catch (e) {
         if (seq !== renderSeq) return;
         lobbyOffline(root, e.message);
@@ -1986,7 +2062,7 @@
     };
     await load();
     if (seq === renderSeq && lobbyState && lobbyTimer === null) {
-      lobbyTimer = setInterval(load, 6000);
+      lobbyTimer = setInterval(load, 60000);
     }
   }
 
@@ -2842,7 +2918,14 @@
   function setupPullToRefresh() {
     if (setupPullToRefresh.done) return;
     setupPullToRefresh.done = true;
-    document.addEventListener('touchstart', (e) => {
+    // Prefetch contests data when a game card is touched (perf: warm cache before navigation).
+  document.addEventListener('pointerdown', (e) => {
+    const card = e.target && e.target.closest ? e.target.closest('[data-action="open-game"]') : null;
+    if (!card) return;
+    getContests(false).catch(() => {});
+  }, { passive: true });
+
+  document.addEventListener('touchstart', (e) => {
       const ptr = document.querySelector('.ptr');
       if (!ptr || window.scrollY > 0 || e.touches.length !== 1) { ptrStart = null; return; }
       ptrStart = e.touches[0].clientY;
