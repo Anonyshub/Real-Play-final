@@ -302,21 +302,11 @@
       });
     }
 
-    // expand image
-    var expand = $('#expandMedia');
-    var expandImg = $('#expandImg');
-    if (expand && expandImg) {
-      gsap.fromTo(expand,
-        { width: Math.min(window.innerWidth * 0.72, 920) },
-        { width: Math.min(window.innerWidth - 40, 1180), ease: 'none', scrollTrigger: { trigger: expand, start: 'top 80%', end: 'top 20%', scrub: 0.4 } }
-      );
-      gsap.fromTo(expandImg, { scale: 1.08 }, { scale: 1, ease: 'none', scrollTrigger: { trigger: expand, start: 'top 80%', end: 'bottom 30%', scrub: 0.4 } });
-    }
 
-    // horizontal timeline
+    // horizontal timeline (desktop) / vertical reveal (mobile)
     var track = $('#horizTrack');
     var pin = $('#horizPin');
-    if (track && pin && window.innerWidth >= 700) {
+    if (track && pin && window.innerWidth >= 768) {
       var getDistance = function () { return Math.max(0, track.scrollWidth - window.innerWidth + 40); };
       gsap.to(track, {
         x: function () { return -getDistance(); },
@@ -330,6 +320,10 @@
           invalidateOnRefresh: true,
           anticipatePin: 1
         }
+      });
+    } else if (track) {
+      $$('.step', track).forEach(function (el) {
+        gsap.fromTo(el, { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.6, ease: 'power2.out', scrollTrigger: { trigger: el, start: 'top 88%', once: true } });
       });
     }
   }
