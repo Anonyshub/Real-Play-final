@@ -1574,7 +1574,22 @@ app.put('/api/admin/tournaments/:id', adminAuth, requirePerm('manageMatches'), h
   }
   await repo.updateTournament(req.params.id, body);
   await repo.audit(req.admin.username, 'update_tournament', 'tournament', req.params.id, body.status ? { status: body.status } : null);
-  res.json({ success: true });
+  // If admin saved with room visible + credentials, trigger the same IDP release/notification flow.
+  let idp = null;
+  try {
+    const after = await repo.getTournament(req.params.id);
+    if (after && after.roomVisible && after.roomId && after.roomPassword) {
+      // Only release/notify when the request intended to make room visible or changed credentials.
+      const intendedRelease = body.room_visible !== undefined || body.room_id !== undefined || body.room_password !== undefined;
+      if (intendedRelease) {
+        idp = await repo.releaseRoom(req.params.id);
+        if (idp.joinedUserIds && idp.joinedUserIds.length && !idp.pushAlreadySent) {
+          await deliverPush(idp.joinedUserIds, { title: idp.title, body: idp.body, data: { screen: idp.screen || `match:${req.params.id}` } }, idp.eventNotificationId);
+        }
+      }
+    }
+  } catch (_) { /* do not fail the save */ }
+  res.json({ success: true, idp: idp ? { released: !!idp.released, duplicate: !!idp.duplicate, recipients: (idp.joinedUserIds||[]).length } : null });
 }));
 
 app.post('/api/admin/tournaments/:id/duplicate', adminAuth, requirePerm('manageMatches'), h(async (req, res) => {
@@ -1602,14 +1617,21 @@ app.post('/api/admin/tournaments/:id/release-room', adminAuth, requirePerm('mana
     duplicate: !!r.duplicate,
     recipients: (r.joinedUserIds || []).length,
   });
+  let pushResult = { sent: 0, failed: 0, skipped: false };
   if (r.joinedUserIds && r.joinedUserIds.length && !r.pushAlreadySent) {
-    await deliverPush(r.joinedUserIds, {
+    pushResult = await deliverPush(r.joinedUserIds, {
       title: r.title,
       body: r.body,
       data: { screen: r.screen || `match:${req.params.id}` },
     }, r.eventNotificationId);
+  } else if (r.pushAlreadySent) {
+    pushResult.skipped = true;
   }
-  res.json({ success: true, message: r.duplicate ? 'Room details already released for these credentials' : 'Room details released to joined players' });
+  const total = (r.joinedUserIds || []).length;
+  const msg = r.duplicate
+    ? `Room details already released. Push: ${pushResult.sent||0}/${total} sent, ${pushResult.failed||0} failed.`
+    : `IDP sent to ${pushResult.sent||0} of ${total} players, ${pushResult.failed||0} failed.`;
+  res.json({ success: true, message: msg, recipients: total, sent: pushResult.sent||0, failed: pushResult.failed||0, duplicate: !!r.duplicate });
 }));
 
 app.post('/api/admin/tournaments/:id/cancel', adminAuth, requirePerm('manageMatches'), h(async (req, res) => {

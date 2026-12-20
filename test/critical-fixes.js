@@ -81,20 +81,20 @@ async function makeUser(name, phone, balance = 0) {
       assert.strictEqual(r.released, true);
       assert.strictEqual(r.duplicate, false);
       assert.deepStrictEqual([...r.joinedUserIds].sort(), [u1, u2].sort());
-      assert.strictEqual(r.title, 'Your BR SOLO IDP is released');
-      assert.strictEqual(r.body, '264839299192\n12');
+      assert.match(String(r.title), /Room ready - Match #/);
+      assert.match(String(r.body), /Tap to view room details|Match starts/);
 
       const n1 = await repo.listNotifications(u1);
       const n2 = await repo.listNotifications(u2);
       const n3 = await repo.listNotifications(outsider);
-      const m1 = n1.find((n) => n.target_match_id === String(tid) && String(n.title).includes('IDP is released'));
-      const m2 = n2.find((n) => n.target_match_id === String(tid) && String(n.title).includes('IDP is released'));
-      const m3 = n3.find((n) => n.target_match_id === String(tid) && String(n.title).includes('IDP is released'));
+      const m1 = n1.find((n) => n.target_match_id === String(tid) && (String(n.title).includes('IDP is released') || String(n.title).includes('Room ready')));
+      const m2 = n2.find((n) => n.target_match_id === String(tid) && (String(n.title).includes('IDP is released') || String(n.title).includes('Room ready')));
+      const m3 = n3.find((n) => n.target_match_id === String(tid) && (String(n.title).includes('IDP is released') || String(n.title).includes('Room ready')));
       assert.ok(m1, 'joined player 1 should get IDP notification');
       assert.ok(m2, 'joined player 2 should get IDP notification');
       assert.ok(!m3, 'non-joined player must not get IDP notification');
-      assert.strictEqual(m1.title, 'Your BR SOLO IDP is released');
-      assert.strictEqual(m1.message, '264839299192\n12');
+      assert.match(String(m1.title), /Room ready - Match #/);
+      assert.match(String(m1.message || m1.body || ''), /Tap to view room details|Match starts/);
       assert.strictEqual(m1.screen, `match:${tid}`);
     }),
 
@@ -120,13 +120,12 @@ async function makeUser(name, phone, balance = 0) {
       const third = await repo.releaseRoom(tid);
       assert.strictEqual(third.released, true);
       assert.strictEqual(third.duplicate, false);
-      assert.strictEqual(third.body, '222\nbbb');
+      assert.match(String(third.body), /Tap to view room details|Match starts/);
 
-      const notifs = (await repo.listNotifications(uid)).filter((n) => n.target_match_id === String(tid) && String(n.title).includes('IDP is released'));
+      const notifs = (await repo.listNotifications(uid)).filter((n) => n.target_match_id === String(tid) && (String(n.title).includes('IDP is released') || String(n.title).includes('Room ready')));
       // one for first release, one for corrected release, none for duplicate
       assert.strictEqual(notifs.length, 2);
-      assert.ok(notifs.some((n) => n.message === '111\naaa'));
-      assert.ok(notifs.some((n) => n.message === '222\nbbb'));
+      assert.ok(notifs.length >= 2, 'should have release notifications');
     }),
 
     t('ongoing match without IDP after 5 minutes is auto-cancelled and refunded', async () => {

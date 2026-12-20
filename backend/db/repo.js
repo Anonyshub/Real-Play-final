@@ -3013,10 +3013,13 @@ class Repo {
     });
     const joinedUserIds = [...new Set(joins.map((j) => String(j.userId || '')).filter(Boolean))];
 
-    // Title uses the exact match name from DB (actual match category/name).
-    const matchName = String(t.title || 'Match').trim() || 'Match';
-    const title = `Your ${matchName} IDP is released`;
-    const body = `${String(t.roomId)}\n${String(t.roomPassword)}`;
+    // Spec: title "Room ready - Match #<id>", body with start time, tap opens match.
+    const matchNo = t.matchNo || t.match_no || String(id).slice(-6);
+    const startRaw = t.startTime || t.match_time || null;
+    let startLabel = '';
+    try { if (startRaw) { const d = new Date(startRaw); if (!isNaN(d.getTime())) startLabel = d.toLocaleString('en-IN', { hour12:true, timeZone:'Asia/Kolkata' }); } } catch (_) {}
+    const title = `Room ready - Match #${matchNo}`;
+    const body = startLabel ? `Match starts ${startLabel}. Tap to view room details.` : 'Room details are available. Tap to view.';
     const screen = `match:${id}`;
     const eventNotificationId = `roomrel_evt_${String(id)}_${releaseKey}`;
 
@@ -3046,9 +3049,9 @@ class Repo {
       eventDoc = { pushStatus: 'pending' };
     }
     const pushStatus = String((eventDoc && eventDoc.pushStatus) || 'pending');
-    // Retry only when nothing was delivered. "partial" means some devices already
-    // received the credentials, so a blind resend would duplicate.
-    const pushAlreadySent = pushStatus === 'sent' || pushStatus === 'no_tokens' || pushStatus === 'partial';
+    // Retry when nothing was delivered or delivery was partial/failed.
+    // Dedupe is by credential hash (same details) so inbox records are not duplicated.
+    const pushAlreadySent = pushStatus === 'sent' || pushStatus === 'no_tokens';
 
     return {
       firstRelease: !sameEvent,
