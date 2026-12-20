@@ -1225,11 +1225,19 @@ function filterTours(f, el) {
   renderTours();
 }
 
-function fillGameSelect(selectedId) {
+function fillGameSelect(selectedId, currentGameName, isEdit) {
   const sel = document.getElementById('fGame');
   if (!sel) return;
   const hint = document.getElementById('fGameHint');
+  const hasSelected = selectedId && S.games.some(function (g) { return String(g.id) === String(selectedId); });
   if (!S.games.length) {
+    if (isEdit) {
+      sel.disabled = true;
+      const label = currentGameName || 'Current game';
+      sel.innerHTML = '<option value="">' + esc(label) + '</option>';
+      if (hint) hint.textContent = 'Game is unchanged for this match (not editable here).';
+      return;
+    }
     sel.innerHTML = '<option value="">No games yet</option>';
     sel.disabled = true;
     if (hint) hint.innerHTML = 'Add a game first. ' +
@@ -1237,10 +1245,16 @@ function fillGameSelect(selectedId) {
     return;
   }
   sel.disabled = false;
-  sel.innerHTML = S.games.map(function (g) {
+  let opts = '';
+  if (isEdit && !hasSelected) {
+    const label = currentGameName ? (currentGameName + ' (current)') : 'Keep current game';
+    opts += '<option value="" selected>' + esc(label) + '</option>';
+  }
+  opts += S.games.map(function (g) {
     return '<option value="' + esc(g.id) + '"' + (String(g.id) === String(selectedId) ? ' selected' : '') + '>' + esc(g.title) + '</option>';
   }).join('');
-  if (hint) hint.textContent = 'Required. The game title is stored on the match.';
+  sel.innerHTML = opts;
+  if (hint) hint.textContent = isEdit ? 'Game is optional to change when editing. Leave as-is to keep the current game.' : 'Required for new matches. The game title is stored on the match.';
 }
 async function ensureGames() {
   if (S.games.length) return;
@@ -1269,12 +1283,13 @@ async function openTournamentModal() {
   document.getElementById('fStatus').value = 'upcoming';
   document.getElementById('fBanner').value = '';
   const prev = document.getElementById('fBannerPreview'); prev.hidden = true; prev.removeAttribute('src');
-  fillGameSelect('');
+  fillGameSelect('', '', false);
   rpOpenModal('tourModal');
 }
-function editTour(id) {
+async function editTour(id) {
   const t = tours.find(function (x) { return String(x.id) === String(id); });
   if (!t) return;
+  await ensureGames();
   document.getElementById('fId').value = t.id;
   document.getElementById('tourModalTitle').textContent = 'Edit match';
   document.getElementById('fTitle').value = t.title || '';
@@ -1299,7 +1314,7 @@ function editTour(id) {
   document.getElementById('fRules').value = t.rules || '';
   document.getElementById('fUseDefaultRules').checked = !!t.use_default_rules;
   toggleMatchRules();
-  fillGameSelect(t.game_id);
+  fillGameSelect(t.game_id, t.game || t.game_name || '', true);
   rpOpenModal('tourModal');
 }
 function syncTeamFormat() {
@@ -1343,8 +1358,10 @@ async function saveTournament() {
     use_default_rules: document.getElementById('fUseDefaultRules').checked,
   };
   if (!body.title) return toast('Enter a match title.', 'error');
-  if (!body.game_id) return toast('Select a game. Add one under Games if the list is empty.', 'error');
+  if (!id && !body.game_id) return toast('Select a game. Add one under Games if the list is empty.', 'error');
   if (!body.match_time) return toast('Choose a start time.', 'error');
+  // Edit: never force game re-selection. Keep existing game when unchanged/missing from list.
+  if (id && !body.game_id) delete body.game_id;
   try {
     body.position_prizes = parsePrizeInput(document.getElementById('fPrizes').value);
     const r = await apiFetchAdmin(id ? API + '/api/admin/tournaments/' + encodeURIComponent(id) : API + '/api/admin/tournaments', {

@@ -152,7 +152,7 @@ textarea.input{min-height:84px;resize:vertical}
 .modal-x:hover{color:var(--text);border-color:var(--muted-2)}
 .modal-actions{display:flex;gap:8px;margin-top:16px}
 .modal-actions .btn{flex:1}
-#toastWrap{position:fixed;right:16px;bottom:16px;z-index:9998;display:flex;flex-direction:column;gap:8px;pointer-events:none;max-width:380px}
+#toastWrap{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:9998;display:flex;flex-direction:column;gap:8px;pointer-events:none;max-width:min(380px,calc(100vw - 32px))}
 .toast{background:var(--panel);border:1px solid var(--line);border-left:2px solid var(--cyan);color:var(--text);border-radius:var(--r-sm);padding:10px 12px;font-size:12px;line-height:1.45;box-shadow:0 14px 40px rgba(0,0,0,.55);pointer-events:auto;animation:toastIn .16s ease-out}
 .toast.success{border-left-color:var(--ok)} .toast.error{border-left-color:var(--danger)}
 @keyframes toastIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
