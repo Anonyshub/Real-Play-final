@@ -114,6 +114,7 @@ app.use((req, res, next) => {
 function isAppWebView(req) {
   const ua = String(req.headers['user-agent'] || '');
   return /RealPlayAndroid/i.test(ua) ||
+    /RealPlayDesktop/i.test(ua) ||
     /;\s*wv\)/i.test(ua) ||
     String(req.headers['x-realplay-app'] || '') === '1';
 }

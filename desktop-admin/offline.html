@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -14,6 +14,8 @@
     h1{margin:0 0 10px;font-size:22px} p{margin:0 0 10px;color:var(--muted)}
     .status{margin-top:16px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;color:#D7DFE7;background:#0D1218;font-size:14px}
     .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--lime);margin-right:8px;vertical-align:middle;animation:pulse 1.6s ease-in-out infinite}
+    .actions{margin-top:18px}
+    button{background:var(--lime);color:var(--lime-ink);border:0;border-radius:8px;padding:10px 16px;font:600 14px/1 system-ui,sans-serif;cursor:pointer}
     @keyframes pulse{0%,100%{opacity:.25}50%{opacity:1}}
     @media (prefers-reduced-motion: reduce){.dot{animation:none}}
   </style>
@@ -21,10 +23,26 @@
 <body>
   <main class="card">
     <p class="brand">REAL <span>PLAY</span></p>
-    <h1>Cannot reach the server</h1>
-    <p>The admin server is unavailable right now. Render may take about 60 seconds to wake up.</p>
+    <h1 id="title">Cannot open the admin panel</h1>
+    <p id="reason">The admin server is unavailable right now. Render may take about 60 seconds to wake up.</p>
     <p>This app will retry automatically.</p>
-    <div class="status"><span class="dot"></span>Retrying automatically...</div>
+    <div class="status"><span class="dot"></span><span id="statusText">Retrying automatically...</span></div>
+    <div class="actions"><button id="retryBtn" type="button">Retry now</button></div>
   </main>
+  <script>
+    (function(){
+      var q = new URLSearchParams(location.search);
+      var reason = q.get('reason') || '';
+      var code = q.get('code') || '';
+      var title = document.getElementById('title');
+      var reasonEl = document.getElementById('reason');
+      var status = document.getElementById('statusText');
+      if (code) title.textContent = 'Cannot open the admin panel (code ' + code + ')';
+      if (reason) reasonEl.textContent = reason;
+      status.textContent = 'Retrying automatically...';
+      var target = q.get('url') || 'https://realplay-5cui.onrender.com/admin/';
+      document.getElementById('retryBtn').addEventListener('click', function(){ location.href = target; });
+    })();
+  </script>
 </body>
 </html>

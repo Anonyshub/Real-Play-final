@@ -8,6 +8,8 @@
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
+    "check:url": "node check-url.js",
+    "prebuild": "node check-url.js",
     "build": "electron-builder --win nsis --x64",
     "test:smoke": "node smoke-test.js"
   },
