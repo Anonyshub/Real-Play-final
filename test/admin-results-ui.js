@@ -158,12 +158,14 @@ const manifest = () => fs.readFileSync(path.resolve(__dirname, '..', 'android-ad
         { userId: 'b', kills: 0, position: 3 },
         { userId: 'c', kills: 2, position: 2 },
       ]);
+      // Results are sorted by position asc (nulls last), ties by kills desc.
+      assert.deepStrictEqual(rows.map(r => r.userId), ['a', 'c', 'b']);
       assert.strictEqual(rows[0].killReward, 21);
       assert.strictEqual(rows[0].positionReward, 120);
       assert.strictEqual(rows[0].totalReward, 141);
-      assert.strictEqual(rows[1].totalReward, 40);
-      assert.strictEqual(rows[2].positionReward, 0, 'unconfigured position pays zero');
-      assert.strictEqual(rows[2].totalReward, 14);
+      assert.strictEqual(rows[2].totalReward, 40);
+      assert.strictEqual(rows[1].positionReward, 0, 'unconfigured position pays zero');
+      assert.strictEqual(rows[1].totalReward, 14);
       const changed = repo.computeResult(t, [{ userId: 'a', kills: 5, position: 3 }]);
       assert.strictEqual(changed[0].totalReward, 35 + 40, 'changing inputs recalculates');
     }),

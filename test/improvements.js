@@ -142,6 +142,8 @@ let opsToken;
       assert.ok(!/50,000|\d+ tournaments hosted/i.test(r.raw), 'no fake stats');
       const js = fs.readFileSync(path.resolve(__dirname, '..', 'site', 'site.js'), 'utf8');
       assert.ok(r.raw.includes('/api/app-download') || js.includes('/api/app-download'), 'metadata comes from backend');
+      assert.ok(!/SHA-256|sha256|checksum/i.test(r.raw), 'no SHA/checksum on site');
+      assert.ok(!/\b[a-f0-9]{64}\b/i.test(r.raw), 'no 64-char hex hash on site');
     }),
 
     t('privacy page is branded and has no web app links', async () => {

@@ -17,7 +17,6 @@
   var date = '—';
   var pkg = 'com.realplay.user';
   var apkUrl = '';
-  var sha = '';
 
   function setText(id, value) { var el = document.getElementById(id); if (el) el.textContent = value; }
   function setMeta() {
@@ -25,7 +24,6 @@
     setText('metaVersion', version); setText('metaSize', size); setText('metaDate', date); setText('metaPackage', pkg);
     setText('bottomVersion', version); setText('bottomSize', size);
     setText('stickyMeta', 'v' + version + (size && size !== '—' ? ' · ' + size : ''));
-    if (sha) { setText('metaSha', sha); } else { setText('metaSha', 'Not published'); }
   }
   function wireDownloads(url) {
     apkUrl = url;
@@ -63,7 +61,6 @@
       size = info.file_size ? (Number(info.file_size) / 1048576).toFixed(1) + ' MB' : '—';
       date = info.release_date || '—';
       pkg = info.package_id || 'com.realplay.user';
-      sha = info.sha256 || info.sha_256 || '';
       setMeta();
       wireDownloads(info.apk_url);
       if (dlStatus) dlStatus.textContent = 'Signed release · ' + pkg;
