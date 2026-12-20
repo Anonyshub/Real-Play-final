@@ -2,6 +2,7 @@
    Dark control-room palette, one lime accent, flat data surfaces. */
 *{margin:0;padding:0;box-sizing:border-box}
 :root{
+  color-scheme: dark;
   --ink:#0A0E14; --panel:#10151D; --panel-2:#151C26; --panel-3:#1A2230;
   --line:#232C3A; --line-2:#1A2230; --text:#E7ECF3; --muted:#8A97A8; --muted-2:#5F6B7C;
   --lime:#C8F135; --lime-ink:#182000; --lime-dim:rgba(200,241,53,.12);
