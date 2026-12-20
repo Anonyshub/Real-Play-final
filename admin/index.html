@@ -105,6 +105,7 @@
         <h2 id="pageTitle">Dashboard</h2>
       </div>
       <div class="top-actions">
+        <input id="globalSearch" class="input top-search" type="search" placeholder="Search (/)" aria-label="Search" oninput="adminGlobalSearch(this.value)">
         <a href="/user/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm hide-sm">Open user app<svg class="icon"><use href="#i-external"/></svg></a>
         <button onclick="refreshCurrentTab()" class="btn btn-ghost btn-sm">Refresh</button>
       </div>
@@ -179,14 +180,22 @@
           <div class="tab" data-filter="result" onclick="filterTours('result',this)">Result</div>
           <div class="tab" data-filter="cancelled" onclick="filterTours('cancelled',this)">Cancelled</div>
         </div>
-        <div class="card card--flush">
-          <div class="table-wrap">
-            <table class="table">
-              <thead><tr><th>Match</th><th>Game</th><th>Entry / Prize</th><th>Slots</th><th>Start</th><th>Status</th><th>Room</th><th>Actions</th></tr></thead>
-              <tbody id="tourRows"><tr><td colspan="8" class="empty-cell">Loading…</td></tr></tbody>
-            </table>
+                <div class="split-view">
+          <div class="split-main card card--flush">
+            <div class="table-wrap">
+              <table class="table">
+                <thead><tr><th>Match</th><th>Game</th><th>Entry / Prize</th><th>Slots</th><th>Start</th><th>Status</th><th>Room</th><th>Actions</th></tr></thead>
+                <tbody id="tourRows"><tr><td colspan="8" class="empty-cell">Loading...</td></tr></tbody>
+              </table>
+            </div>
+            <div id="tourPager"></div>
           </div>
-          <div id="tourPager"></div>
+          <div class="split-detail">
+            <div class="card" id="matchDetailPanel">
+              <div class="card-head"><h3>Match detail</h3></div>
+              <div id="matchDetailBody" class="split-detail-empty">Select a match to view joined players and details.</div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -3418,6 +3427,25 @@ async function saveFinanceOverride() {
 }
 
 /* release helpers */
+function adminGlobalSearch(q){
+  q = String(q||'').trim().toLowerCase();
+  const tab = RP.tab || 'dash';
+  if(tab === 'users'){
+    const el = document.getElementById('userSearch'); if(el){ el.value = q; el.dispatchEvent(new Event('input',{bubbles:true})); }
+  } else if(tab === 'tournaments'){
+    window.__matchFilter = q; if(typeof renderTournaments==='function') renderTournaments();
+  } else if(tab === 'payments'){
+    window.__paymentFilter = q; if(typeof renderPayments==='function') renderPayments();
+  }
+}
+document.addEventListener('keydown', function(e){
+  const tag = ((e.target && e.target.tagName) || '').toLowerCase();
+  const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target && e.target.isContentEditable);
+  if(e.key === '/' && !typing){ e.preventDefault(); const s=document.getElementById('globalSearch'); if(s) s.focus(); }
+  if((e.ctrlKey || e.metaKey) && (e.key === 'r' || e.key === 'R')){ e.preventDefault(); refreshCurrentTab(); }
+  if(e.key === 'Escape'){ closeDrawer(); if(typeof closeJoinedPlayers==='function') closeJoinedPlayers(); if(typeof rpCloseModal==='function'){ rpCloseModal('tourModal'); rpCloseModal('gameModal'); rpCloseModal('bannerModal'); rpCloseModal('resultModal'); } }
+});
+
 async function refreshCurrentTab() {
   const tab = RP.tab || 'dash';
   const btn = document.querySelector('.top-actions [onclick="refreshCurrentTab()"]');

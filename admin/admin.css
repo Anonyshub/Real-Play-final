@@ -300,3 +300,31 @@ textarea.input{min-height:84px;resize:vertical}
   .player-selected{padding:12px;min-height:48px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+
+/* Desktop workbench (>=1024px) */
+@media (min-width: 1024px){
+  .sidebar{width:248px;position:sticky;top:0;height:100vh;transform:none !important;box-shadow:none}
+  .drawer-x{display:none !important}
+  .topbar{padding:0 24px;height:60px}
+  .page{padding:20px 24px 40px}
+  .split-view{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(340px,.9fr);gap:16px;align-items:start}
+  .split-view > .split-main{min-width:0}
+  .split-view > .split-detail{min-width:0;position:sticky;top:76px}
+  .split-detail .card{margin:0}
+  .split-detail-empty{padding:28px 18px;color:var(--muted);font-size:13px;border:1px dashed var(--line);border-radius:var(--r-sm);background:rgba(255,255,255,.02)}
+  .table-wrap{overflow:auto}
+  .table{min-width:100%}
+  .top-search{width:280px;max-width:32vw}
+}
+@keyframes rpFadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes rpDrawerIn{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+.page > .card, .page > .stat-grid > .stat, .page > .split-view > *{animation:rpFadeUp .18s ease both}
+.stat-num{font-variant-numeric:tabular-nums}
+.drawer-panel{animation:rpDrawerIn .2s ease both}
+.btn:active,.action:active,.nav-item:active{transform:translateY(1px)}
+.btn:focus-visible,.action:focus-visible,.nav-item:focus-visible,.input:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.nav-item:hover{background:rgba(255,255,255,.04)}
+tr:hover td{background:rgba(255,255,255,.02)}
+@media (prefers-reduced-motion: reduce){
+  .page > .card, .page > .stat-grid > .stat, .page > .split-view > *, .drawer-panel, .toast{animation:none !important}
+}
