@@ -1424,7 +1424,8 @@ function resultValidation() {
   return errors;
 }
 function collectResults() {
-  return resultRowsData.filter(function (r) { return !r.removed; }).map(function (r) {
+  const ordered = sortResultRows(resultRowsData);
+  return ordered.filter(function (r) { return !r.removed; }).map(function (r) {
     const c = calcRow(r);
     return {
       userId: String(r.userId), username: r.username || '', inGameName: r.inGameName || '',
@@ -1515,6 +1516,19 @@ function updateRowCalculation(i) {
   const c = calcRow(row);
   cell.innerHTML = money(c.killReward) + ' kills + ' + money(c.positionReward) + ' place = <b>' + money(c.totalReward) + '</b>';
 }
+function sortResultRows(rows){
+  return (rows||[]).slice().sort((a,b)=>{
+    const ap = (a.position===''||a.position==null||a.position===undefined) ? null : Number(a.position);
+    const bp = (b.position===''||b.position==null||b.position===undefined) ? null : Number(b.position);
+    const apBad = ap==null || Number.isNaN(ap);
+    const bpBad = bp==null || Number.isNaN(bp);
+    if(apBad && bpBad) return (Number(b.kills||0) - Number(a.kills||0)) || String(a.username||'').localeCompare(String(b.username||''));
+    if(apBad) return 1;
+    if(bpBad) return -1;
+    if(ap !== bp) return ap-bp;
+    return (Number(b.kills||0) - Number(a.kills||0)) || String(a.username||'').localeCompare(String(b.username||''));
+  });
+}
 function renderResultRows() {
   const box = document.getElementById('resultRows');
   if (!box) return;
@@ -1551,6 +1565,12 @@ function renderResultRows() {
       renderResultCounter();
       renderResultState();
     };
+    if (input.dataset.resField === 'position') {
+      input.onblur = function () {
+        resultRowsData = sortResultRows(resultRowsData);
+        renderResultRows();
+      };
+    }
   });
   renderResultCounter();
   renderResultState();
@@ -1766,11 +1786,13 @@ function closeResultModal() {
 function formatResultPreview(r) {
   return '<div class="res-row"><span class="name">' + esc(r.username || r.userId) + '</span>' +
     '<span class="mono">#' + esc(r.position == null ? '—' : r.position) + '</span>' +
-    '<span class="mono">' + esc(r.kills) + ' kills</span>' +
+    '<span class="mono">' + esc(r.kills) + ' ' + (Number(r.kills) === 1 ? 'kill' : 'kills') + '</span>' +
     '<span class="money mono">' + money(r.totalReward) + '</span><span></span></div>';
 }
 async function saveResultsDraft() {
   if (!resultTourId || resultPublished) return;
+  resultRowsData = sortResultRows(resultRowsData);
+  renderResultRows();
   const btn = document.getElementById('saveDraftBtn');
   if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
   const rows = resultRowsData.map(function (r) {

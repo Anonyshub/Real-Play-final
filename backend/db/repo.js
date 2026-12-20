@@ -396,6 +396,14 @@ function normalizeResultRows(t, results, { allowTies = false } = {}) {
       username: row.username || '',
       inGameName: row.inGameName || row.in_game_name || row.game_id || '',
     };
+  }).sort((a, b) => {
+    const ap = (a.position == null || Number.isNaN(Number(a.position))) ? null : Number(a.position);
+    const bp = (b.position == null || Number.isNaN(Number(b.position))) ? null : Number(b.position);
+    if (ap == null && bp == null) return (Number(b.kills || 0) - Number(a.kills || 0));
+    if (ap == null) return 1;
+    if (bp == null) return -1;
+    if (ap !== bp) return ap - bp;
+    return (Number(b.kills || 0) - Number(a.kills || 0));
   });
 }
 
