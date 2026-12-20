@@ -29,3 +29,6 @@ dist/
 !downloads/*.apk
 realplay.jks
 *.jks
+
+desktop-admin/node_modules/
+desktop-admin/dist/

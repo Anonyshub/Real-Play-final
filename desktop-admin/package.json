@@ -1,0 +1,49 @@
+{
+  "name": "realplay-admin-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "REAL PLAY admin desktop shell",
+  "main": "main.js",
+  "author": "REAL PLAY",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win nsis --x64",
+    "test:smoke": "node smoke-test.js"
+  },
+  "devDependencies": {
+    "electron": "^31.7.7",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.realplay.admin.desktop",
+    "productName": "REAL PLAY Admin",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "offline.html",
+      "assets/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "RealPlay-Admin-Setup.exe",
+      "shortcutName": "REAL PLAY Admin"
+    }
+  }
+}
