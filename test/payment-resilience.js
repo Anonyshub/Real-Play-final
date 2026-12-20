@@ -156,7 +156,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       assert.ok(u.includes('payPollDelay') && u.includes('payPollUntil'), 'backoff state');
       assert.ok(u.includes('Math.min(5000') && u.includes('payPollDelay * 1.5'), 'backoff grows to 5s');
       assert.ok(u.includes('PAY_POLL_WINDOW_MS'), '3-minute window');
-      assert.ok(!/location\.reload\(/.test(u), 'no full page reload on resume');
+      const reloads = (u.match(/location\.reload\(/g) || []).length;
+    const inBuildCheck = /checkBuild[\s\S]*?location\.reload\(/.test(u);
+    assert.ok(reloads === 0 || (reloads === 1 && inBuildCheck), 'no full page reload on resume (except build-id self-update)');
       assert.ok(adminSrc().includes('Recheck pending'), 'admin recheck button exists');
     }),
   ];

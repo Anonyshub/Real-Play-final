@@ -12,6 +12,25 @@
 
   let token = localStorage.getItem('rp_token') || '';
   let user = safeJson(localStorage.getItem('rp_user')) || null;
+
+  // Self-update: if server build differs, reload once (no loop).
+  (async function checkBuild() {
+    try {
+      const r = await fetch('/api/health', { cache: 'no-store' });
+      if (!r.ok) return;
+      const d = await r.json();
+      const server = String((d && d.build) || '');
+      const local = String(window.__RP_BUILD__ || '');
+      if (server && server !== 'dev' && local && server !== local) {
+        const key = 'rp_reload_' + server;
+        const last = Number(localStorage.getItem(key) || 0);
+        if (!last || (Date.now() - last) > 30000) {
+          localStorage.setItem(key, String(Date.now()));
+          location.reload();
+        }
+      }
+    } catch (_) {}
+  })();
   const mem = new Map();
   let renderSeq = 0;
   let slideTimer = null;
@@ -2111,7 +2130,7 @@
           ${kind === 'toggle' ? `<span class="switch${showNotice ? ' is-on' : ''}" id="noticeSwitch" role="switch" aria-checked="${showNotice}"></span>` : icon('chev', 'chev')}
         </button>`).join('')}
       </div>
-      <div style="height:16px"></div>
+      <div class="build-stamp" style="padding:10px 16px 18px;font-family:var(--font-mono);font-size:10px;letter-spacing:.08em;color:#7E8A96;text-align:center">build ${esc(window.__RP_BUILD__ || 'dev')}</div>
     </div>`;
     attachImageFallbacks(root);
   }
@@ -2321,6 +2340,7 @@
         <button class="btn btn--ghost" data-action="profile-email" style="grid-column:1/-1">${verified ? 'Change email' : 'Add email'}</button>
         <button class="btn btn--ghost" data-action="go" data-to="page/change-password" style="grid-column:1/-1">Change password</button>
       </div>
+      <div class="build-stamp" style="padding:14px 0 4px;font-family:var(--font-mono);font-size:10px;letter-spacing:.08em;color:#9AA7B3;text-align:center">build ${esc(window.__RP_BUILD__ || 'dev')}</div>
     </div></div>`;
   }
 

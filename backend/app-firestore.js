@@ -501,7 +501,9 @@ app.get('/api/ping', (req, res) => {
   sweepPendingPayments().catch(() => {}); // throttled, never blocks readiness
   res.json({ ok: true, ping: true, time: new Date().toISOString() });
 });
-app.get('/api/health', (req, res) => res.json({ ok: true, backend: repo.backendName, manualDeposits: MANUAL_DEPOSITS, time: new Date().toISOString() }));
+const APP_BUILD = String(process.env.APP_BUILD || '20261220a').slice(0, 20);
+const COMMIT_ID = String(process.env.RENDER_GIT_COMMIT || process.env.BUILD_ID || 'dev').slice(0, 12);
+app.get('/api/health', (req, res) => res.json({ ok: true, build: APP_BUILD, commit: COMMIT_ID, backend: repo.backendName, manualDeposits: MANUAL_DEPOSITS, time: new Date().toISOString() }));
 
 // Public server clock used only to offset countdown timers; no user data.
 app.get('/api/server-time', (req, res) => res.json({ now: Date.now(), iso: new Date().toISOString() }));
