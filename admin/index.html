@@ -979,8 +979,14 @@ async function apiFetchAdmin(url, opts) {
   const headers = Object.assign({}, opts.headers || {});
   if (!(opts.body instanceof FormData)) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = 'Bearer ' + token;
+  const forceNoCache = !!(opts.noCache || window.__adminNoCache);
+  const cacheMode = opts.cache || (forceNoCache ? 'no-store' : 'default');
+  if (forceNoCache) {
+    const sep = url.includes('?') ? '&' : '?';
+    url = url + sep + '_ts=' + Date.now();
+  }
   let r;
-  try { r = await fetch(url, Object.assign({}, opts, { headers })); }
+  try { r = await fetch(url, Object.assign({}, opts, { headers, cache: cacheMode })); }
   catch (e) { throw new Error('Network issue. Check the connection and retry.'); }
   if (r.status === 401) { logout(true); toast('Session expired. Sign in again.', 'error'); throw new Error('Session expired'); }
   const text = await r.text();
@@ -3398,18 +3404,24 @@ async function saveFinanceOverride() {
 async function refreshCurrentTab() {
   const tab = RP.tab || 'dash';
   const btn = document.querySelector('.top-actions [onclick="refreshCurrentTab()"]');
-  if (btn) { btn.disabled = true; btn.textContent = 'Refreshing…'; }
+  const oldText = btn ? btn.textContent : 'Refresh';
+  if (btn) { btn.disabled = true; btn.textContent = 'Loading...'; }
+  window.__adminNoCache = true;
   try {
     if (tab === 'dash') await loadData();
     else {
       await loadData().catch(function () {});
       await switchTab(tab, { fromPop: true });
     }
-    toast('Refreshed.', 'success');
+    const t = new Date();
+    const hh = String(t.getHours()).padStart(2, '0');
+    const mm = String(t.getMinutes()).padStart(2, '0');
+    toast('Updated ' + hh + ':' + mm, 'success');
   } catch (e) {
-    toast('Refresh failed: ' + e.message, 'error');
+    toast('Refresh failed: ' + (e && e.message ? e.message : e), 'error');
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = 'Refresh'; }
+    window.__adminNoCache = false;
+    if (btn) { btn.disabled = false; btn.textContent = oldText || 'Refresh'; }
   }
 }
 function refreshWebsite() {
