@@ -1200,7 +1200,8 @@ function renderTours() {
       '<td>' + room + '</td>' +
       '<td><div class="btn-group">' +
         '<button class="btn btn-ghost btn-sm" onclick="editTour(\'' + esc(t.id) + '\')">Edit</button>' +
-        (canResult ? '<button class="btn btn-ghost btn-sm" onclick="openResults(\'' + esc(t.id) + '\')">Result</button>' : '') +
+        '<button class="btn btn-ghost btn-sm" onclick="openJoinedPlayers(\'' + esc(t.id) + '\',' + Number(t.slots_total || 0) + ')">Players</button>' +
+              (canResult ? '<button class="btn btn-ghost btn-sm" onclick="openResults(\'' + esc(t.id) + '\')">Result</button>' : '') +
         (t.room_id && !t.room_visible ? '<button class="btn btn-sm" onclick="releaseRoom(\'' + esc(t.id) + '\')">Release</button>' : '') +
         '<button class="btn btn-ghost btn-sm" onclick="duplicateTour(\'' + esc(t.id) + '\')">Copy</button>' +
         ((t.status === 'upcoming' || t.status === 'ongoing') ? '<button class="btn btn-ghost btn-sm" onclick="cancelTour(\'' + esc(t.id) + '\')">Cancel</button>' : '') +
@@ -3487,6 +3488,137 @@ document.addEventListener('click', function (e) {
   }
 });
 </script>
+
+<style id="joinedPlayersStyles">
+#joinedPlayersModal .jp-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+#joinedPlayersModal .jp-meta{font-family:'JetBrains Mono',monospace;font-size:12px;color:#9AA7B6}
+#joinedPlayersModal .jp-search{width:100%;margin:8px 0 10px;padding:10px 12px;border-radius:8px;border:1px solid #26313D;background:#0D1218;color:#EDF2F6;font:inherit;font-size:13px}
+#joinedPlayersModal .jp-list{max-height:52vh;overflow:auto;border:1px solid #1E2833;border-radius:10px}
+#joinedPlayersModal .jp-row{display:grid;grid-template-columns:72px minmax(0,1fr) minmax(0,1fr) 84px 92px 140px;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid #1A222C;font-size:12px}
+#joinedPlayersModal .jp-row:last-child{border-bottom:0}
+#joinedPlayersModal .jp-row.jp-headrow{position:sticky;top:0;background:#10151B;color:#9AA7B6;font-size:10px;letter-spacing:.08em;text-transform:uppercase;font-family:'JetBrains Mono',monospace;z-index:1}
+#joinedPlayersModal .jp-name{color:#EDF2F6;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#joinedPlayersModal .jp-sub{color:#9AA7B6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#joinedPlayersModal .jp-badge{display:inline-block;padding:3px 8px;border-radius:999px;font-size:10px;font-family:'JetBrains Mono',monospace;border:1px solid #2A3A2A;color:#B8E04A;background:rgba(184,224,74,.08)}
+#joinedPlayersModal .jp-badge.muted{color:#9AA7B6;border-color:#2A3340;background:transparent}
+#joinedPlayersModal .jp-empty{padding:18px 12px;color:#9AA7B6;font-size:13px}
+#joinedPlayersModal .jp-remove{padding:6px 10px;border-radius:6px;border:1px solid #5A2A2A;background:#2A1416;color:#FFB4B4;font-size:11px;cursor:pointer}
+#joinedPlayersModal .jp-remove:disabled{opacity:.5;cursor:not-allowed}
+@media (max-width:800px){#joinedPlayersModal .jp-row{grid-template-columns:56px minmax(0,1fr) 84px 90px; } #joinedPlayersModal .jp-hide-m{display:none}}
+</style>
+
+<div id="joinedPlayersModal" class="modal" style="display:none">
+  <div class="modal-card" style="max-width:980px;width:min(980px,96vw)">
+    <div class="jp-head">
+      <div>
+        <h3 style="margin:0">Joined Players</h3>
+        <div class="jp-meta" id="jpMeta">Joined 0 / 0</div>
+      </div>
+      <button class="btn btn-ghost btn-sm" onclick="closeJoinedPlayers()">Close</button>
+    </div>
+    <input id="jpSearch" class="jp-search" type="text" placeholder="Search name, username, or slot..." oninput="filterJoinedPlayers()">
+    <div class="jp-list" id="jpList">
+      <div class="jp-row jp-headrow"><div>Slot</div><div>In-game name</div><div class="jp-hide-m">Username</div><div>Type</div><div class="jp-hide-m">Join time</div><div>Action</div></div>
+      <div class="jp-empty" id="jpEmpty">No players have joined this match yet.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+let _jpRows = [];
+let _jpMatchId = null;
+let _jpSlotsTotal = 0;
+let _jpRenderSeq = 0;
+
+function _jpEsc(s){ return String(s==null?'':s).replace(/[&<>"']/g, c=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+function _jpSlotLabel(j){
+  const slots = Array.isArray(j.slot_numbers) ? j.slot_numbers : (j.slot_number ? [j.slot_number] : []);
+  const n = slots.length ? slots[0] : null;
+  const teamSize = Number(j.team_size || 1);
+  if(!n) return '-';
+  if(teamSize <= 1) return 'Solo ' + n;
+  const teamNo = Math.floor((Number(n)-1)/teamSize) + 1;
+  const slotInTeam = ((Number(n)-1) % teamSize) + 1;
+  const label = teamSize === 4 ? 'Squad' : (teamSize === 2 ? 'Duo' : 'Team');
+  return label + ' ' + teamNo + ' / ' + slotInTeam;
+}
+function _jpTime(v){
+  if(!v) return '-';
+  try { const d = new Date(v); if(isNaN(d.getTime())) return String(v); return d.toLocaleString('en-IN',{hour12:true}); } catch(_){ return String(v); }
+}
+function _jpMatchesSearch(j, q){
+  if(!q) return true;
+  const slot = _jpSlotLabel(j).toLowerCase();
+  const hay = [j.in_game_name, j.username, slot, String((j.slot_numbers||[]).join(' '))].join(' ').toLowerCase();
+  return hay.startsWith(q) || hay.includes(q);
+}
+
+function openJoinedPlayers(matchId, slotsTotal){
+  _jpMatchId = String(matchId||'');
+  _jpSlotsTotal = Number(slotsTotal||0);
+  const m = document.getElementById('joinedPlayersModal');
+  if(m) m.style.display = 'flex';
+  loadJoinedPlayers();
+}
+function closeJoinedPlayers(){
+  const m = document.getElementById('joinedPlayersModal');
+  if(m) m.style.display = 'none';
+  _jpMatchId = null; _jpRows = [];
+}
+
+async function loadJoinedPlayers(){
+  if(!_jpMatchId) return;
+  const seq = ++_jpRenderSeq;
+  try {
+    const rows = await apiFetchAdmin(API + '/api/admin/tournaments/' + encodeURIComponent(_jpMatchId) + '/joins');
+    if(seq !== _jpRenderSeq) return;
+    _jpRows = Array.isArray(rows) ? rows.slice() : [];
+    _jpRows.sort((a,b)=>{
+      const sa = Array.isArray(a.slot_numbers)&&a.slot_numbers.length ? Number(a.slot_numbers[0]) : 999999;
+      const sb = Array.isArray(b.slot_numbers)&&b.slot_numbers.length ? Number(b.slot_numbers[0]) : 999999;
+      if(sa!==sb) return sa-sb;
+      return String(a.username||'').localeCompare(String(b.username||''));
+    });
+    renderJoinedPlayers();
+  } catch(e){
+    const list = document.getElementById('jpList');
+    if(list) list.innerHTML = '<div class="jp-row jp-headrow"><div>Slot</div><div>In-game name</div><div class="jp-hide-m">Username</div><div>Type</div><div class="jp-hide-m">Join time</div><div>Action</div></div><div class="jp-empty">Could not load joined players.</div>';
+  }
+}
+
+function filterJoinedPlayers(){ renderJoinedPlayers(); }
+
+function renderJoinedPlayers(){
+  const list = document.getElementById('jpList');
+  const meta = document.getElementById('jpMeta');
+  const q = String((document.getElementById('jpSearch')||{}).value||'').trim().toLowerCase();
+  const rows = _jpRows.filter(j=>_jpMatchesSearch(j,q));
+  if(meta) meta.textContent = 'Joined ' + _jpRows.length + ' / ' + (_jpSlotsTotal || 0);
+  if(!list) return;
+  const head = '<div class="jp-row jp-headrow"><div>Slot</div><div>In-game name</div><div class="jp-hide-m">Username</div><div>Type</div><div class="jp-hide-m">Join time</div><div>Action</div></div>';
+  if(!rows.length){
+    list.innerHTML = head + '<div class="jp-empty">' + (_jpRows.length ? 'No players match this search.' : 'No players have joined this match yet.') + '</div>';
+    return;
+  }
+  list.innerHTML = head + rows.map(j => {
+    const slot = _jpSlotLabel(j);
+    const name = _jpEsc(j.in_game_name || j.game_id || '-');
+    const user = _jpEsc(j.username || '-');
+    const type = j.is_payer ? '<span class="jp-badge">Paid</span>' : '<span class="jp-badge muted">Teammate</span>';
+    const time = _jpEsc(_jpTime(j.joined_at));
+    const uid = _jpEsc(j.user_id || '');
+    return '<div class="jp-row" data-user-id="'+uid+'">'
+      + '<div class="mono" style="color:#C8D3DE">'+_jpEsc(slot)+'</div>'
+      + '<div class="jp-name" title="'+name+'">'+name+'</div>'
+      + '<div class="jp-sub jp-hide-m" title="'+user+'">'+user+'</div>'
+      + '<div>'+type+'</div>'
+      + '<div class="jp-sub jp-hide-m">'+time+'</div>'
+      + '<div><button class="jp-remove" disabled title="Remove endpoint not available">Remove</button></div>'
+      + '</div>';
+  }).join('');
+}
+</script>
+
 </body>
 </html>
 
